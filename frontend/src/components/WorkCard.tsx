@@ -7,6 +7,7 @@ import { CoverPlaceholder } from "@/components/CoverPlaceholder";
 import { useCoverSlot } from "@/components/coverSlots";
 import { Icon } from "@/components/Icon";
 import { typeLabel } from "@/lib/contentType";
+import { coverSizes } from "@/lib/cover";
 import { bytes } from "@/lib/format";
 
 export type CardWork = {
@@ -26,6 +27,8 @@ export type CardWork = {
 
 // A crowded card says which languages, not every one of them: the rest are counted.
 const SHOWN_LANGUAGES = 3;
+// The widest a card's cover is drawn (`--shelf-card-width` on My Shelf); it only chooses which size to fetch.
+const CARD_COVER_WIDTH = 190;
 
 /**
  * One logical Work, in three sizes (Master §32.6, and the approved reference).
@@ -84,7 +87,7 @@ export function WorkCard({ work, size = "standard", onOpen, busy = false, proble
       <span className="workcard__face">
         <CoverPlaceholder title={work.title} className="workcard__blank" />
         {showCover && nearViewport && slot.granted &&
-          <img src={work.cover_url!} alt="" loading="lazy" decoding="async"
+          <img {...coverSizes(work.cover_url!, CARD_COVER_WIDTH)} src={work.cover_url!} alt="" loading="lazy" decoding="async"
                onError={() => { slot.release(); setFailed(work.cover_url ?? null); }}
                // A lazy-loading placeholder (a 1×1 pixel) is not a cover: show the designed placeholder.
                onLoad={(event) => {

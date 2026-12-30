@@ -588,6 +588,21 @@ async def engagement(request: Request, unit_id: str, body: EngagementBody):
     return {"reading_unit_id": unit_id, "queued": queued}
 
 
+class ReadAheadBody(BaseModel):
+    page: int | None = Field(default=None, ge=1, le=100_000)
+    limit: int | None = Field(default=None, ge=1, le=50)
+
+
+@router.post("/reader/units/{unit_id}/read-ahead", status_code=202)
+async def read_ahead(request: Request, unit_id: str, body: ReadAheadBody):
+    """§26.18: have the pages from here on ready, in the background and never more than the setting allows."""
+    try:
+        services(request).reader.read_ahead.follow(unit_id, page=body.page, limit=body.limit)
+    except ValueError as exc:
+        return error(404, "UNIT_NOT_FOUND", str(exc))
+    return {"reading_unit_id": unit_id}
+
+
 @router.post("/reader/works/{work_id}/leave")
 async def leave_work(request: Request, work_id: str):
     return {"work_id": work_id, "canceled": await services(request).reader.leaving_work(work_id)}

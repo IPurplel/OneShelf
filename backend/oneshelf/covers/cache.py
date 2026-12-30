@@ -1,183 +1,151 @@
-"""Covers kept on this device, sized for display (Master §26.20 pattern; PERFORMANCE_STUDY.md §3.1).
+"""Cover Cache: covers already fetched, kept on disk with the smaller sizes the interface shows.
 
-Before this, every browser, device or cleared browser cache asked the source again for every cover, at the
-source's own rate limit, and got the full-size image (up to 4 MiB) for a card 200 pixels wide. Now:
-
-- An image is fetched once, through the source's network policy exactly as before, checked, and reduced to
-  at most COVER_WIDTH pixels wide (WebP). Only that reduced copy is kept and served.
-- A listing whose cover had to be looked up (`listing_key` requests run the source's `work` recipe) keeps the
-  answer, so the next request is one image fetch, or none, instead of a page and an image. A listing that has
-  no cover is remembered for a day, so it is not asked again on every scroll.
-
-Like the Reader Cache, this is never library state: it is rebuildable, bounded by size and age, and keyed by
-a hash, never by a path or a name a source chose. Nothing here widens what can be fetched: the cache only
-ever holds what the cover route already fetched and validated.
+Every source limits how often it may be asked, and a cover waits in that same queue. Keeping each one means a
+source is asked for it once, not once per browser. The files are the whole cache: rebuildable, bounded, and
+named only by a hash, so what was searched for never becomes a history (§7, C15). There is no index to keep
+in step, and a hit writes nothing to a database.
 """
 from __future__ import annotations
 
 import hashlib
 import io
-import sqlite3
+import logging
+import os
 import threading
 import time
-import warnings
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageOps
 
-from oneshelf.integrity.validators import _IMAGE_SLOTS, _looks_like_html
+from oneshelf.settings.defaults import DEFAULTS
 
-COVER_WIDTH = 600                          # two to three times a card's width: sharp on high-density screens
-COVER_MAX_HEIGHT = 6 * COVER_WIDTH
-WEBP_QUALITY = 82
-DEFAULT_TTL = 30 * 24 * 3600.0
-NEGATIVE_TTL = 24 * 3600.0
-DEFAULT_CAP_BYTES = 512 * 1024**2
-_MEDIA = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
+logger = logging.getLogger(__name__)
 
-
-def cover_key(source_id: str, url: str) -> str:
-    return hashlib.sha256(f"{source_id}\0{url}".encode("utf-8")).hexdigest()
+# What the interface asks for: a card, a card on a dense screen, and the wide artwork behind the hero.
+WIDTHS = (240, 480, 1080)
+WEBP_QUALITY = 80
+# "Used recently" needs no more precision than this, so most hits do not touch the disk to say so.
+TOUCH_INTERVAL_SECONDS = 24 * 3600
 
 
-def prepare_cover(data: bytes) -> tuple[bytes, str] | None:
-    """The image as it will be shown: checked like any image, and reduced when it is wider than needed.
-
-    None when it is not a usable image. Runs on a worker thread (see `prepare_cover_off_loop`); at most four
-    images are decoded at once, shared with every other image check, and Pillow's decompression-bomb guard
-    is an error here, as it is in the integrity validator.
-    """
-    if not data or _looks_like_html(data):
-        return None
-    with _IMAGE_SLOTS:
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", Image.DecompressionBombWarning)
-                with Image.open(io.BytesIO(data)) as probe:
-                    probe.verify()
-                with Image.open(io.BytesIO(data)) as image:
-                    media = _MEDIA.get(image.format or "")
-                    width, height = image.size
-                    if media is None or width < 1 or height < 1:
-                        return None
-                    if width <= COVER_WIDTH and height <= COVER_MAX_HEIGHT:
-                        image.load()                       # a full decode: the bytes are what they claim
-                        return data, media
-                    image.draft("RGB", (COVER_WIDTH, max(1, height * COVER_WIDTH // width)))   # JPEG: decode small
-                    image.load()
-                    image.thumbnail((COVER_WIDTH, COVER_MAX_HEIGHT))
-                    if image.mode not in ("RGB", "RGBA"):
-                        image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info
-                                              else "RGB")
-                    out = io.BytesIO()
-                    image.save(out, "WEBP", quality=WEBP_QUALITY, method=4)
-                    return out.getvalue(), "image/webp"
-        except Exception:      # Pillow raises many exception types for corrupt or hostile data
-            return None
+def resized(data: bytes, width: int) -> bytes:
+    """The image no wider than `width`, as WebP; the original bytes whenever that would not be smaller."""
+    with Image.open(io.BytesIO(data)) as image:
+        if getattr(image, "is_animated", False):
+            return data
+        image.draft("RGB", (width * 2, 1))              # JPEG only: skip decoding detail nobody will see
+        profile = image.info.get("icc_profile")
+        upright = ImageOps.exif_transpose(image)
+        if upright.mode not in ("RGB", "RGBA"):
+            transparent = "A" in upright.getbands() or "transparency" in upright.info
+            upright = upright.convert("RGBA" if transparent else "RGB")
+        if upright.width > width:
+            height = max(1, round(upright.height * width / upright.width))
+            upright = upright.resize((width, height), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        upright.save(out, "WEBP", quality=WEBP_QUALITY, method=4, icc_profile=profile)
+    return out.getvalue() if out.tell() < len(data) else data
 
 
-async def prepare_cover_off_loop(data: bytes) -> tuple[bytes, str] | None:
-    import asyncio
-
-    return await asyncio.to_thread(prepare_cover, data)
+@dataclass(frozen=True)
+class CachedCover:
+    body: bytes
+    etag: str
+    expired: bool
 
 
 class CoverCache:
-    def __init__(self, blob_dir: str | Path, index_path: str | Path, *, ttl_seconds: float = DEFAULT_TTL,
-                 cap_bytes: int = DEFAULT_CAP_BYTES, clock: Callable[[], float] = time.time) -> None:
-        self.blob_dir = Path(blob_dir)
-        self.blob_dir.mkdir(parents=True, exist_ok=True)
-        Path(index_path).parent.mkdir(parents=True, exist_ok=True)
-        self.ttl, self.cap_bytes, self.clock = ttl_seconds, cap_bytes, clock
+    def __init__(self, directory: str | Path, *, ttl_seconds: float | None = None, cap_bytes: int | None = None,
+                 clock: Callable[[], float] = time.time) -> None:
+        self.directory = Path(directory)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.ttl = ttl_seconds if ttl_seconds is not None else DEFAULTS.cover_cache.ttl.total_seconds()
+        self.cap_bytes = cap_bytes if cap_bytes is not None else DEFAULTS.cover_cache.cap_bytes
+        self.clock = clock
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(str(index_path), isolation_level=None, check_same_thread=False)
-        self._conn.execute("PRAGMA journal_mode = WAL")
-        self._conn.execute(
-            "CREATE TABLE IF NOT EXISTS cover_images (key TEXT PRIMARY KEY, path TEXT NOT NULL,"
-            " media_type TEXT NOT NULL, size INTEGER NOT NULL, created_at REAL NOT NULL, last_used_at REAL NOT NULL)")
-        self._conn.execute("CREATE INDEX IF NOT EXISTS cover_images_used ON cover_images (last_used_at)")
-        # A listing's cover address as its `work` recipe gave it; '' records that it has none.
-        self._conn.execute(
-            "CREATE TABLE IF NOT EXISTS cover_lookups (source_id TEXT NOT NULL, listing_key TEXT NOT NULL,"
-            " language TEXT NOT NULL, url TEXT NOT NULL, saved_at REAL NOT NULL,"
-            " PRIMARY KEY (source_id, listing_key, language))")
-        self._total = self._conn.execute("SELECT coalesce(sum(size), 0) FROM cover_images").fetchone()[0]
+        self._total: int | None = None                   # measured on the first write, then kept in step
 
-    # -- images ------------------------------------------------------------------------------------
+    @staticmethod
+    def key(source_id: str, url: str) -> str:
+        return hashlib.sha256(f"{source_id}|{url}".encode("utf-8")).hexdigest()
 
-    def get(self, key: str) -> tuple[bytes, str] | None:
-        now = self.clock()
-        with self._lock:
-            row = self._conn.execute("SELECT path, media_type, size, created_at FROM cover_images WHERE key = ?",
-                                     (key,)).fetchone()
-            if row is None:
-                return None
-            path = Path(row[0])
-            if now - row[3] > self.ttl or not path.is_file():
-                self._drop(key, path, row[2])
-                return None
-            self._conn.execute("UPDATE cover_images SET last_used_at = ? WHERE key = ?", (now, key))
+    @staticmethod
+    def etag(body: bytes) -> str:
+        return f'"{hashlib.sha256(body).hexdigest()[:24]}"'
+
+    def _path(self, key: str, width: int | None) -> Path:
+        return self.directory / key[:2] / (f"{key}.{width}" if width else key)
+
+    def has(self, key: str, width: int | None = None) -> bool:
+        return self._path(key, width).is_file()
+
+    def get(self, key: str, width: int | None = None) -> CachedCover | None:
+        path = self._path(key, width)
         try:
-            return path.read_bytes(), row[1]
+            body, stat = path.read_bytes(), path.stat()
         except OSError:
             return None
-
-    def put(self, key: str, data: bytes, media_type: str) -> None:
+        if not body:                                     # a write cut short by a power loss
+            path.unlink(missing_ok=True)
+            return None
         now = self.clock()
-        path = self.blob_dir / key[:2] / key
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".part")
-        tmp.write_bytes(data)
-        tmp.replace(path)
-        with self._lock:
-            old = self._conn.execute("SELECT size FROM cover_images WHERE key = ?", (key,)).fetchone()
-            self._conn.execute(
-                "INSERT INTO cover_images (key, path, media_type, size, created_at, last_used_at) VALUES (?,?,?,?,?,?)"
-                " ON CONFLICT(key) DO UPDATE SET path=excluded.path, media_type=excluded.media_type,"
-                " size=excluded.size, created_at=excluded.created_at, last_used_at=excluded.last_used_at",
-                (key, str(path), media_type, len(data), now, now))
-            self._total += len(data) - (old[0] if old else 0)
-            self._evict()
+        # mtime is when it was fetched; atime is when it was last used, set here because a mount may not keep it.
+        if now - stat.st_atime > TOUCH_INTERVAL_SECONDS:
+            try:
+                os.utime(path, (now, stat.st_mtime))
+            except OSError:
+                pass
+        return CachedCover(body, self.etag(body), now - stat.st_mtime > self.ttl)
 
-    def _drop(self, key: str, path: Path, size: int) -> None:
-        path.unlink(missing_ok=True)
-        self._conn.execute("DELETE FROM cover_images WHERE key = ?", (key,))
-        self._total -= size
+    def put(self, key: str, body: bytes, width: int | None = None) -> None:
+        """Best effort: a full or read-only disk costs the caching, never the cover."""
+        path = self._path(key, width)
+        staged = path.with_name(f"{path.name}.{threading.get_ident()}.part")
+        now = self.clock()
+        try:
+            path.parent.mkdir(exist_ok=True)
+            with self._lock:
+                previous = path.stat().st_size if path.is_file() else 0
+                staged.write_bytes(body)
+                os.utime(staged, (now, now))
+                os.replace(staged, path)
+                if self._total is None:
+                    self._total = sum(size for _, size, _ in self._files())
+                else:
+                    self._total += len(body) - previous
+                if self._total > self.cap_bytes:
+                    self._evict()
+        except OSError as exc:
+            staged.unlink(missing_ok=True)
+            logger.warning("a cover could not be cached: %s", type(exc).__name__)
+
+    def forget_sizes(self, key: str) -> None:
+        """The original changed: its smaller sizes are made again from the new one."""
+        for width in WIDTHS:
+            self._path(key, width).unlink(missing_ok=True)
+
+    def _files(self) -> list[tuple[float, int, Path]]:
+        found = []
+        for path in self.directory.glob("*/*"):
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            found.append((stat.st_atime, stat.st_size, path))
+        return found
 
     def _evict(self) -> None:
-        if self._total <= self.cap_bytes:
-            return
-        for key, path, size in self._conn.execute(
-                "SELECT key, path, size FROM cover_images ORDER BY last_used_at").fetchall():
-            if self._total <= self.cap_bytes:
+        """Least recently used first, down to nine tenths of the cap so the next write does not evict again."""
+        files = sorted(self._files())
+        total = sum(size for _, size, _ in files)
+        for _, size, path in files:
+            if total <= self.cap_bytes * 0.9:
                 break
-            self._drop(key, Path(path), size)
-
-    # -- listing lookups ---------------------------------------------------------------------------
-
-    def lookup(self, source_id: str, listing_key: str, language: str) -> str | None:
-        """The cover address a listing's `work` recipe gave ('' when it gave none), or None if not known."""
-        with self._lock:
-            row = self._conn.execute("SELECT url, saved_at FROM cover_lookups WHERE source_id = ? AND listing_key = ?"
-                                     " AND language = ?", (source_id, listing_key, language)).fetchone()
-        if row is None:
-            return None
-        url, saved = row
-        if self.clock() - saved > (self.ttl if url else NEGATIVE_TTL):
-            return None
-        return url
-
-    def remember_lookup(self, source_id: str, listing_key: str, language: str, url: str) -> None:
-        with self._lock:
-            self._conn.execute(
-                "INSERT INTO cover_lookups (source_id, listing_key, language, url, saved_at) VALUES (?,?,?,?,?)"
-                " ON CONFLICT(source_id, listing_key, language) DO UPDATE SET url=excluded.url, saved_at=excluded.saved_at",
-                (source_id, listing_key, language, url, self.clock()))
+            path.unlink(missing_ok=True)
+            total -= size
+        self._total = total
 
     def total_bytes(self) -> int:
-        return self._total
-
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
+        return sum(size for _, size, _ in self._files())

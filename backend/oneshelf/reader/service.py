@@ -28,6 +28,7 @@ from oneshelf.plugins.runtime import AuthRequired, CapabilityError, PageTemporar
 from oneshelf.goals.service import record_reading
 from oneshelf.reader.cache import ReaderCache
 from oneshelf.reader.page_image import normalize_page_image
+from oneshelf.reader.read_ahead import ReadAhead
 from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.storage.paths import resolve_within
 from oneshelf.storage.roots import get_root
@@ -77,6 +78,8 @@ class PageData:
 class _DescriptorGate:
     lock: asyncio.Lock
     waiters: int = 0
+    priority: Priority = Priority.HEALTH          # the most urgent of those waiting for this list
+    loading: asyncio.Task | None = None
 
 
 @dataclass
@@ -123,6 +126,11 @@ class ProgressState:
     revision: int
 
 
+def _pages_in(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    return sorted((info for info in archive.infolist() if _is_image_entry(info)),
+                  key=lambda info: _natural_key(info.filename))
+
+
 class ReaderService:
     def __init__(self, conn: sqlite3.Connection, sources, cache: ReaderCache, downloads=None, *,
                  settings: Settings | None = None, events=None) -> None:
@@ -138,8 +146,15 @@ class ReaderService:
         self._public_refusals: OrderedDict[str, float] = OrderedDict()
         self._refusal_clock = time.monotonic
         self._page_fetches: dict[tuple[str, str, str], _PageFlight] = {}
-        self._revalidated: dict[str, float] = {}             # unit -> when its page list was last re-asked for
         self._background: set[asyncio.Task] = set()
+        self.read_ahead = ReadAhead(self)
+
+    async def aclose(self) -> None:
+        await self.read_ahead.aclose()
+        background = list(self._background)
+        for task in background:
+            task.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
 
     # -- unit context ------------------------------------------------------------------------------
 
@@ -213,16 +228,37 @@ class ReaderService:
     @staticmethod
     def _archive_pages(path: Path) -> list[zipfile.ZipInfo]:
         with zipfile.ZipFile(path) as archive:
-            entries = [info for info in archive.infolist() if _is_image_entry(info)]
-        return sorted(entries, key=lambda info: _natural_key(info.filename))
+            return _pages_in(archive)
 
-    @classmethod
-    def _archive_page(cls, path: Path, index: int) -> bytes:
-        names = cls._archive_pages(path)
-        if index > len(names):
-            raise IndexError("page index exceeds page count")
+    @staticmethod
+    def _archive_page(path: Path, index: int) -> bytes:
         with zipfile.ZipFile(path) as archive:
-            return archive.read(names[index - 1])
+            pages = _pages_in(archive)
+            if index > len(pages):
+                raise IndexError("page index exceeds page count")
+            return archive.read(pages[index - 1])
+
+    # -- reading ahead (§26.18) ----------------------------------------------------------------------
+
+    async def downloaded_page_count(self, unit_id: str) -> int | None:
+        """How many pages the unit's downloaded archive has; None when its pages come from the source."""
+        asset = self._local_asset(unit_id, "cbz")
+        if asset is None:
+            return None
+        return len(await asyncio.to_thread(self._archive_pages, self._local_path(asset)))
+
+    def read_from_source(self, unit: sqlite3.Row) -> bool:
+        """Whether asking the source for this unit now is reading it, and not an error or a needless request."""
+        return (unit["source_id"] != "local" and unit["track_availability"] != "unavailable"
+                and self._source_available(unit["source_id"]) and not self._file_only(unit["source_id"])
+                and self._local_asset(unit["unit_id"]) is None)
+
+    def next_unit(self, unit: sqlite3.Row) -> str | None:
+        """The next unit in Source Track order, never "chapter + 1" (INV-24)."""
+        row = self.conn.execute(
+            "SELECT id FROM reading_units WHERE track_id = ? AND source_order > ? AND availability != 'unavailable'"
+            " ORDER BY source_order LIMIT 1", (unit["track_id"], unit["source_order"])).fetchone()
+        return row["id"] if row is not None else None
 
     # -- pages -------------------------------------------------------------------------------------
 
@@ -238,7 +274,7 @@ class ReaderService:
         if asset is not None:
             path = self._local_path(asset)
             if path.is_file():
-                return open_text_container(path), "local"
+                return await asyncio.to_thread(open_text_container, path), "local"
         unit = self._unit(unit_id)
         if self._source_available(unit["source_id"]) and not self._reads_text(unit["source_id"]):
             raise FileNotFoundError("this reading unit has no text")
@@ -282,18 +318,23 @@ class ReaderService:
             self._public_refusals.popitem(last=False)
         self._record(unit["source_id"], "failure", "expired_link")
 
-    async def _online_descriptors(self, unit_id: str, *, stale: list | None = None) -> list:
+    async def _online_descriptors(self, unit_id: str, *, stale: list | None = None,
+                                  priority: Priority = Priority.READER) -> list:
         gate = self._descriptor_gates.setdefault(unit_id, _DescriptorGate(asyncio.Lock()))
         gate.waiters += 1
+        gate.priority = min(gate.priority, priority)
+        governor = getattr(self.sources, "governor", None)
+        if gate.loading is not None and governor is not None:
+            governor.promote(gate.loading, gate.priority)     # someone is now waiting for what was read ahead
         try:
             async with gate.lock:
-                return await self._load_online_descriptors(unit_id, stale=stale)
+                return await self._load_online_descriptors(unit_id, gate, stale=stale)
         finally:
             gate.waiters -= 1
             if gate.waiters == 0:
                 self._descriptor_gates.pop(unit_id, None)
 
-    async def _load_online_descriptors(self, unit_id: str, *, stale: list | None) -> list:
+    async def _load_online_descriptors(self, unit_id: str, gate: _DescriptorGate, *, stale: list | None) -> list:
         if stale is not None:
             self._check_public_refusal(unit_id)
         unit = self._unit(unit_id)
@@ -328,59 +369,55 @@ class ReaderService:
                                  or (stale is not None and held[1] is not stale)):
             self._descriptors.move_to_end(unit_id)
             return held[1]
-        if stale is None and self.cache is not None:
-            # Stale-while-revalidate: a unit read before opens at once from the page list kept with its cached
-            # pages, and the source is asked for a fresh list in the background, at read-ahead priority (so a
-            # host under pressure is not asked at all). A link that has since expired still comes back here
-            # with `stale` set, which goes to the source in the foreground as before (I-107).
-            stored = held[1] if held is not None else None
-            if stored is None:
-                kept = self.cache.get_descriptors(unit["source_id"], unit["source_unit_key"])
-                stored = [ResourceDescriptor(**d) for d in kept] if kept else None
-            if stored:
-                self._descriptors[unit_id] = (time.monotonic(), stored)
-                self._descriptors.move_to_end(unit_id)
-                self._revalidate_later(unit_id, unit)
-                return stored
-        entries = await self._fetch_descriptors(unit, Priority.READER)
+        if stale is None:
+            # A unit read before opens at once from the page list kept with its cached pages. When that list is
+            # old, the source is asked for a fresh one in the background, at read-ahead priority (so a host under
+            # pressure is not asked at all). A link that has since expired still comes back here with `stale` set,
+            # which goes to the source in the foreground (I-107).
+            kept = await asyncio.to_thread(self._kept_descriptors, unit)
+            if kept is not None:
+                entries, age, settled = kept
+                self._hold_descriptors(unit_id, entries, time.monotonic() - age)
+                if not settled:
+                    self._revalidate_later(unit_id, unit, entries)
+                return entries
+        entries = await self._fetch_descriptors(unit, gate.priority, gate)
         self._remember_descriptors(unit_id, unit, entries)
         return entries
 
-    def _revalidate_later(self, unit_id: str, unit: sqlite3.Row) -> None:
-        """Ask the source for a fresh page list once, in the background; at most once per TTL per unit."""
-        now = time.monotonic()
-        last = self._revalidated.get(unit_id)
-        if last is not None and now - last < DESCRIPTOR_TTL_SECONDS:
-            return
-        self._revalidated[unit_id] = now
-        while len(self._revalidated) > DESCRIPTOR_CACHE_UNITS:
-            self._revalidated.pop(next(iter(self._revalidated)))
-
+    def _revalidate_later(self, unit_id: str, unit: sqlite3.Row, shown: list) -> None:
+        """Ask the source for a fresh page list, in the background. Once: the kept list then counts as held."""
         async def revalidate() -> None:
             try:
                 entries = await self._fetch_descriptors(unit, Priority.READ_AHEAD)
             except Exception:        # deferred, rate limited, offline: the kept list stays, and is tried again later
-                self._revalidated.pop(unit_id, None)
                 return
-            self._remember_descriptors(unit_id, unit, entries)
+            held = self._descriptors.get(unit_id)
+            if held is None or held[1] is shown:         # else a newer list arrived meanwhile
+                self._remember_descriptors(unit_id, unit, entries)
 
         task = asyncio.create_task(revalidate())
         self._background.add(task)
         task.add_done_callback(self._background.discard)
 
     def _remember_descriptors(self, unit_id: str, unit: sqlite3.Row, entries: list) -> None:
-        self._descriptors[unit_id] = (time.monotonic(), entries)
-        self._descriptors.move_to_end(unit_id)
-        while len(self._descriptors) > DESCRIPTOR_CACHE_UNITS:
-            self._descriptors.popitem(last=False)
+        self._hold_descriptors(unit_id, entries, time.monotonic())
         if self.cache is not None:
             self.cache.put_descriptors(unit["source_id"], unit["source_unit_key"], [asdict(e) for e in entries])
 
-    async def _fetch_descriptors(self, unit: sqlite3.Row, priority: Priority) -> list:
-        result = await self.sources.run(unit["source_id"], "reader",
-                                        {"unit_key": unit["source_unit_key"], "url": unit["url_hint"],
-                                         "language": unit["language"]},
-                                        priority=priority)
+    async def _fetch_descriptors(self, unit: sqlite3.Row, priority: Priority, gate: _DescriptorGate | None = None) -> list:
+        # A task of its own, so that being promoted ends with this list and not with whoever asked for it.
+        asking = asyncio.create_task(self.sources.run(
+            unit["source_id"], "reader",
+            {"unit_key": unit["source_unit_key"], "url": unit["url_hint"], "language": unit["language"]},
+            priority=priority))
+        if gate is not None:
+            gate.loading = asking
+        try:
+            result = await asking
+        finally:
+            if gate is not None:
+                gate.loading = None
         entries = list(result.entries)
         if not entries:
             # Never remembered: the next request asks again rather than showing an empty unit until restart.
@@ -393,31 +430,62 @@ class ReaderService:
                                   f"({result.evidence.stop_reason})")
         return entries
 
+    def _hold_descriptors(self, unit_id: str, entries: list, since: float) -> None:
+        self._descriptors[unit_id] = (since, entries)
+        self._descriptors.move_to_end(unit_id)
+        while len(self._descriptors) > DESCRIPTOR_CACHE_UNITS:
+            self._descriptors.popitem(last=False)
+
+    def _kept_descriptors(self, unit: sqlite3.Row) -> tuple[list, float, bool] | None:
+        """The stored page list, how old to consider it, and whether the source need not be asked about it.
+
+        It need not while the list is as fresh as one held in memory would be (a restart changes nothing), nor
+        for as long as every page on it is still here: such a unit opens without any request, and a source that
+        signs its links anew each time cannot make the pages that are here look like pages that are not.
+        """
+        if self.cache is None:
+            return None
+        source_id, unit_key = unit["source_id"], unit["source_unit_key"]
+        age = self.cache.descriptors_age(source_id, unit_key)
+        stored = self.cache.get_descriptors(source_id, unit_key) if age is not None else None
+        if not stored:
+            return None
+        try:
+            entries = [ResourceDescriptor(**d) for d in stored]
+        except TypeError:           # written by another version of OneShelf: ask the source
+            return None
+        if 0 <= age < DESCRIPTOR_TTL_SECONDS:
+            return entries, age, True
+        urls = [d.url for d in entries]
+        return entries, 0.0, None not in urls and not self.cache.missing(source_id, unit_key, urls)
+
     async def page(self, unit_id: str, index: int, *, timeout: float | None = None,
                    prefetch: bool = False) -> PageData:
         if index < 1:
             raise IndexError("page index must be at least 1")
         asset = self._local_asset(unit_id, "cbz")
         if asset is not None:
-            # Opening, listing and inflating the archive is disk and CPU work: off the event loop.
-            return PageData(index, await asyncio.to_thread(self._archive_page, self._local_path(asset), index),
-                            "local")
+            # Off the loop: a page is a disk read, and on a NAS a slow one must not hold up everything else.
+            data = await asyncio.to_thread(self._archive_page, self._local_path(asset), index)
+            return PageData(index, data, "local")
         unit = self._unit(unit_id)
         if unit["source_id"] == "local":
             raise FileNotFoundError("this local reading unit has no image pages; open its file instead")
-        descriptors = await self._online_descriptors(unit_id)
+        descriptors = await self._online_descriptors(
+            unit_id, priority=Priority.READ_AHEAD if prefetch else Priority.READER)
         if index > len(descriptors):
             raise IndexError("page index exceeds page count")
         descriptor = descriptors[index - 1]
         if descriptor.url is None:
             raise ValueError("this reading unit is text, not pages; open it in the Book Reader")
-        cached = self.cache.get(unit["source_id"], unit["source_unit_key"], descriptor.url)
-        if cached is not None:
-            return PageData(index, cached, "cache")
+        key = (unit["source_id"], unit["source_unit_key"], descriptor.url)
+        if key not in self._page_fetches:       # what is on its way here is not here yet
+            cached = await asyncio.to_thread(self.cache.get, *key)
+            if cached is not None:
+                return PageData(index, cached, "cache")
         if not self._source_available(unit["source_id"]):
             raise SourceUnavailable("this page was never cached, and its source is disabled or not installed")
         self._check_public_refusal(unit_id)
-        key = (unit["source_id"], unit["source_unit_key"], descriptor.url)
         flight = self._page_fetches.get(key)
         if flight is None:
             task = asyncio.create_task(self._fetch_online_page(unit, descriptor.url, index,
@@ -455,6 +523,9 @@ class ReaderService:
 
     def _cancel_orphan_page(self, key: tuple[str, str, str], flight: _PageFlight) -> None:
         flight.orphan_timer = None
+        governor = getattr(self.sources, "governor", None)
+        if governor is not None and governor.holds(flight.task):
+            return      # the source has already been asked: throwing the answer away would cost asking again
         if self._page_fetches.get(key) is flight and flight.interests == 0 and not flight.task.done():
             self._page_fetches.pop(key)
             flight.task.cancel()
@@ -504,7 +575,7 @@ class ReaderService:
         problem = await validate_image_off_loop(data)
         if problem:
             raise ValueError(f"page {index}: {problem}")
-        self.cache.put(source, unit["source_unit_key"], url, data)
+        await asyncio.to_thread(self.cache.put, source, unit["source_unit_key"], url, data)
         self._public_refusals.pop(unit["unit_id"], None)
         return data
 
@@ -688,6 +759,7 @@ class ReaderService:
 
     async def leaving_work(self, work_id: str) -> int:
         """Not-yet-started read-ahead jobs are cancelled; the current unit may finish (§19)."""
+        self.read_ahead.leave(work_id)
         if self.downloads is None:
             return 0
         current = self._reading.pop(work_id, None)

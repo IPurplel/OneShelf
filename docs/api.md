@@ -64,6 +64,7 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 | `POST /api/mappings/{merge,split,unlink,never-match}` | Durable user decisions about identity; they always win over source refreshes. |
 | `GET /api/discover/sources` | Sources that can be browsed, with the lists each offers (`latest`, `trending`). See ADR 0004. |
 | `GET /api/discover/list?source=…&kind=latest\|trending&page=1..50` | One page of a source's own list, grouped into Works like search results, each with `on_shelf`. Returns `has_more` and `cached`. `422 INVALID_FEED`, `404 SOURCE_UNAVAILABLE`, `429 RATE_LIMITED`, `502 SOURCE_FAILED` (with `category`). |
+| `GET /api/covers?source=…&url=…` · `?source=…&listing_key=…[&language=…]` `[&w=240\|480\|1080]` | A cover, through the source's own network policy, and kept on this device after the first time. `w` asks for a display width (WebP, never enlarged); without it the source's own file. Answers `ETag` / `304`. `422 INVALID_URL`, `422 INVALID_SIZE`, `403`/`502 COVER_UNAVAILABLE`, `413 COVER_TOO_LARGE`, `415 NOT_AN_IMAGE`, `429 RATE_LIMITED`, `503 SOURCE_BUSY` with `Retry-After` while the source is under pressure. |
 | `GET /api/discover/random?from=sources[&source=…]` · `?from=library[&mood=…][&content_type=…][&exclude=<work id>,<work id>…]` | A surprise: a work from a source's list that is not on the shelf (`reason`: source and list), or, from the shelf, what to read for a `mood`: `continue` (started, most recently read first; `reason.remaining` chapters left), `short` (few chapters left, a one-shot or a paper; `reason.remaining`), `light` (a comic; `reason.content_type`) or `fresh` (the default: not started yet). `exclude` lists works already shown; `more` says whether another is left. `{"item": null, "reason": null, "more": false}` when there is none. |
 
 ## Downloads and reading (§16–19, §26–27)
@@ -74,6 +75,7 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 | `POST /api/downloads/{batch}/{pause,resume,retry-failed,cancel}` · `/reorder` · `POST /api/downloads/jobs/{job}/{retry,cancel}` | Control durable jobs. |
 | `DELETE /api/downloads/history` | Clear history only; content and progress are untouched. |
 | `GET /api/reader/units/{id}/pages` · `/pages/{index}` | Page list and page bytes, served with `Content-Security-Policy: sandbox`, `nosniff`, `no-store`. |
+| `POST /api/reader/units/{id}/read-ahead` | `{page?, limit?}`: have the pages from `page` on (default: where reading would resume) ready in the Reader Cache, going on into the next unit. In the background, one at a time, never more than `reader.preload_next`; answers `202` at once. |
 | `POST /api/reader/units/{id}/progress` · `/mark-read` · `/mark-unread` · `/engagement` · `POST /api/reader/works/{id}/leave` | Progress with a monotonic revision (stale tabs cannot rewind it), explicit read state, engagement for auto-download, and leaving a work. |
 
 ## Shelf, follow and attention (§20–23, §30, §44)

@@ -107,18 +107,12 @@ class ShelfService:
                 if ev["detected_at"] > completed[ev["work_id"]]:
                     releases_map[ev["work_id"]] = releases_map.get(ev["work_id"], 0) + 1
 
-        last_read_map: dict[str, str | None] = {wid: None for wid in work_ids}
-        for row in self.conn.execute(
-                f"SELECT t.work_id, max(rs.updated_at) AS last_read FROM reading_state rs"
-                f" JOIN reading_units u ON u.id = rs.reading_unit_id"
-                f" JOIN source_tracks t ON t.id = u.track_id"
-                f" WHERE t.work_id IN ({ph}) AND rs.read_state != 'unread'"
-                f" GROUP BY t.work_id", work_ids).fetchall():
-            last_read_map[row["work_id"]] = row["last_read"]
-
-        fraction_map: dict[str, float] = {wid: 0.0 for wid in work_ids}
+        # One walk over the units and one over the files: each covers every unit of every Work shown.
+        last_read_map: dict[str, str | None] = {}
+        fraction_map: dict[str, float] = {}
         for row in self.conn.execute(
                 f"SELECT t.work_id,"
+                f" max(CASE WHEN rs.read_state != 'unread' THEN rs.updated_at END) AS last_read,"
                 f" count(CASE WHEN rs.read_state = 'read' THEN 1 END) AS read_count,"
                 f" count(*) AS total"
                 f" FROM reading_units u"
@@ -126,24 +120,20 @@ class ShelfService:
                 f" LEFT JOIN reading_state rs ON rs.reading_unit_id = u.id"
                 f" WHERE t.work_id IN ({ph})"
                 f" GROUP BY t.work_id", work_ids).fetchall():
-            fraction_map[row["work_id"]] = (row["read_count"] / row["total"]) if row["total"] > 0 else 0.0
+            last_read_map[row["work_id"]] = row["last_read"]
+            fraction_map[row["work_id"]] = row["read_count"] / row["total"]
 
-        bytes_map: dict[str, int] = {wid: 0 for wid in work_ids}
+        bytes_map: dict[str, int] = {}
+        downloaded_map: dict[str, int] = {}
         for row in self.conn.execute(
-                f"SELECT t.work_id, coalesce(sum(a.size_bytes), 0) AS total_bytes FROM assets a"
+                f"SELECT t.work_id, coalesce(sum(a.size_bytes), 0) AS total_bytes,"
+                f" count(DISTINCT CASE WHEN a.integrity = 'ok' THEN a.reading_unit_id END) AS units"
+                f" FROM assets a"
                 f" JOIN reading_units u ON u.id = a.reading_unit_id"
                 f" JOIN source_tracks t ON t.id = u.track_id"
                 f" WHERE t.work_id IN ({ph})"
                 f" GROUP BY t.work_id", work_ids).fetchall():
             bytes_map[row["work_id"]] = row["total_bytes"]
-
-        downloaded_map: dict[str, int] = {wid: 0 for wid in work_ids}
-        for row in self.conn.execute(
-                f"SELECT t.work_id, count(DISTINCT a.reading_unit_id) AS units FROM assets a"
-                f" JOIN reading_units u ON u.id = a.reading_unit_id"
-                f" JOIN source_tracks t ON t.id = u.track_id"
-                f" WHERE t.work_id IN ({ph}) AND a.integrity = 'ok'"
-                f" GROUP BY t.work_id", work_ids).fetchall():
             downloaded_map[row["work_id"]] = row["units"]
 
         covers = work_covers(self.conn, work_ids)

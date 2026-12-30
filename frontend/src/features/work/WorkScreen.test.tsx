@@ -34,6 +34,33 @@ const DETAILS = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("Getting ready to read", () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function staying(details: unknown) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = mockApi([get("/api/works/w1", details)]);
+    renderWithProviders(<WorkScreen workId="w1" />);
+    await screen.findByRole("heading", { name: "The Irregular Chronicle" });
+    const asked = () => calls.filter((call) => call.url.endsWith("/read-ahead"));
+    expect(asked()).toHaveLength(0);                      // passing through asks a source for nothing
+    await act(async () => {});                             // the page has settled, and only then does time pass
+    act(() => { vi.advanceTimersByTime(1000); });
+    return asked();
+  }
+
+  it("has the page reading would open on fetched, and only that page", async () => {
+    const asked = await staying({ ...DETAILS, selected_track_id: "t-ar" });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ method: "POST", url: "/api/reader/units/u2/read-ahead", body: { limit: 1 } });
+  });
+
+  it("asks for nothing when the chapter is already on this device", async () => {
+    const units = DETAILS.units.map((unit) => ({ ...unit, downloaded: true }));
+    expect(await staying({ ...DETAILS, selected_track_id: "t-ar", units })).toHaveLength(0);
+  });
+});
+
 describe("Deleting downloads", () => {
   it("deletes one chapter's file after saying what stays, and reloads the list", async () => {
     const calls = mockApi([get("/api/works/w1", DETAILS),

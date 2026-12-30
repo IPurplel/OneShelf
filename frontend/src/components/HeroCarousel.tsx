@@ -6,6 +6,7 @@ import { CoverPlaceholder } from "@/components/CoverPlaceholder";
 import { useI18n } from "@/i18n/i18n";
 import { useReducedMotion } from "@/lib/motion";
 import { typeLabel } from "@/lib/contentType";
+import { coverBackdrop, coverSizes } from "@/lib/cover";
 
 export type HeroSlide = {
   work_id: string | null;
@@ -113,11 +114,11 @@ function SlideCard({ slide }: { slide: HeroSlide }) {
 
   return (
     <section className="hero hero-carousel__slide" role="group" aria-roledescription="slide" aria-label={slide.title}>
-      {cover && <img className="hero__art" src={cover} alt="" aria-hidden="true" onError={() => setFailedCover(cover)} />}
+      {cover && <img className="hero__art" src={coverBackdrop(cover)} alt="" aria-hidden="true" onError={() => setFailedCover(cover)} />}
       <div className="hero__inner">
         <span className="hero__cover" aria-hidden="true">
           {cover
-            ? <img src={cover} alt="" onError={() => setFailedCover(cover)} />
+            ? <img {...coverSizes(cover, 158)} src={cover} alt="" onError={() => setFailedCover(cover)} />
             : <CoverPlaceholder title={slide.title} className="hero__blank workcard__blank" />}
         </span>
         <div className="hero__body">

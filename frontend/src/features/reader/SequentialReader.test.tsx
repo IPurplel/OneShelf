@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { WorkDetails } from "@/api/types";
 import { ReaderScreen } from "./ReaderScreen";
 import { renderWithProviders } from "@/test/render";
 import { TestProviders } from "@/test/providers";
@@ -628,6 +629,28 @@ describe("Sequential Reader", () => {
     expect(Math.max(...prefetched)).toBe(45);                  // 30 + 15
     expect(prefetched).not.toContain(30);                      // the page itself is already on screen
     expect(screen.getAllByRole("img", { name: /page \d/i })).toHaveLength(1);
+  });
+
+  it("has the server read ahead of the page on screen, in Long Strip too, once that page is here", async () => {
+    const calls = longStub({ ...PROGRESS, read_state: "partial", fraction: 0.5, locator: { page: 30 }, revision: 2 });
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    const asked = () => calls.filter((call) => call.url === "/api/reader/units/u2/read-ahead");
+    const page = await screen.findByRole("img", { name: /page 30/i });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(asked()).toHaveLength(0);                           // nothing competes with the page being waited for
+
+    fireEvent.load(page);
+    act(() => { vi.advanceTimersByTime(300); });
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    expect(asked()[0]!.body).toEqual({ page: 31 });
+  });
+
+  it("shows the work it was handed instead of asking for it again", async () => {
+    const calls = stub();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" trackId="t1" details={WORK as unknown as WorkDetails} />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    expect(screen.getByText("The Irregular Chronicle")).toBeInTheDocument();
+    expect(calls.some((call) => call.url.startsWith("/api/works/"))).toBe(false);
   });
 
   it("waits for the first visible page before starting background preloads", async () => {

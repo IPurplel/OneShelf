@@ -8,31 +8,33 @@ governor at a background priority. The body must decode as an image within a siz
 with the same sandbox and nosniff headers as reader pages. This is not a general proxy: a source id is
 required, and nothing outside that source's allowlist can be reached.
 
-To ask the source as little as possible (PERFORMANCE_STUDY.md §3.1):
-- the image is kept on this device, reduced to display size (covers/cache.py), and served from there;
-- a listing's looked-up cover address is kept too, so a known listing costs no `work` request;
-- requests for the same cover at the same time share one fetch;
-- a request whose page went away (a card scrolled past) stops, unless another request still wants it.
+A cover is fetched once and kept on this device (`oneshelf/covers`). `w` asks for one of a few display widths:
+a card is drawn 150 to 190 pixels wide, and the source's own file is often fifty times larger than that needs.
+The image a listing's page names is remembered too, and that it names none for a day. A request whose page went
+away (a card scrolled past) gives up its place in the source's queue.
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import math
+import time
+from collections.abc import Awaitable
+from functools import partial
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Query, Request, Response
 
-from oneshelf.covers.cache import cover_key, prepare_cover_off_loop
-from oneshelf.downloads.engine import detect_image_suffix
+from oneshelf.covers.cache import WIDTHS
+from oneshelf.covers.service import CoverProblem
+from oneshelf.db.connection import transaction
 from oneshelf.net.governor import Priority
-from oneshelf.net.http import ResponseTooLarge
 from oneshelf.plugins.manager import PluginUnavailable
 from oneshelf.plugins.runtime import AuthRequired, CapabilityError, RateLimited, TrafficDeferred
 
 router = APIRouter(prefix="/api")
 
 MAX_COVER_BYTES = 4 * 1024 * 1024
-MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp"}
 _SECURITY_HEADERS = {
     "Content-Security-Policy": "sandbox; default-src 'none'",
     "X-Content-Type-Options": "nosniff",
@@ -40,105 +42,62 @@ _SECURITY_HEADERS = {
 }
 HEADERS_URL = {**_SECURITY_HEADERS, "Cache-Control": "private, max-age=604800, immutable"}
 HEADERS_LISTING = {**_SECURITY_HEADERS, "Cache-Control": "private, max-age=86400, stale-while-revalidate=86400"}
-CAPABILITY_ORDER = ("work", "search", "reader", "catalog")
+# Which image a listing's own page names, kept with the other discovery answers and for as long.
+LISTING_COVER = "listing_cover"
+NO_COVER_SECONDS = 24 * 3600
 DISCONNECT_POLL_SECONDS = 0.05
 
-# Fetches in progress, shared by every request that wants the same cover at the same time.
-_flights: dict[str, tuple[asyncio.Task, list[int]]] = {}
+
+class _Gone(Exception):
+    """Whoever asked is no longer waiting."""
 
 
 def _error(status: int, code: str, message: str, *, retry_after: float | None = None) -> Response:
-    cache = "private, max-age=3600" if status in (413, 415) else "no-store"
-    headers = {"Cache-Control": cache}
+    headers = {"Cache-Control": "private, max-age=3600" if status in (413, 415) else "no-store"}
     if retry_after is not None:
-        headers["Retry-After"] = str(max(1, int(retry_after + 0.999)))
+        headers["Retry-After"] = str(max(1, math.ceil(retry_after)))
     return Response(json.dumps({"error": {"code": code, "message": message}}), status_code=status,
                     media_type="application/json", headers=headers)
 
 
-def _image(data: bytes, media_type: str, headers: dict[str, str]) -> Response:
-    return Response(data, media_type=media_type, headers=headers)
-
-
-async def _fetch_image(s, source: str, package, url: str, headers: dict[str, str]) -> Response:
-    capability = next((c for c in CAPABILITY_ORDER if c in package.manifest.capabilities), None)
-    if capability is None:
-        return _error(404, "NO_COVER", "This source has no recipe that could carry a cover.")
-    # Image hosts sometimes want what the source's own pages send (a Referer, say): whatever the source's
-    # recipes declare for their resources, nothing more.
-    resource_headers: dict[str, str] = {}
-    for name in reversed(CAPABILITY_ORDER):
-        if name in package.recipes:
-            resource_headers.update(package.recipes[name].resource_headers)
-    try:
-        response = await s.source_service.fetch_resource(source, url, capability=capability,
-                                                         priority=Priority.READ_AHEAD, max_bytes=MAX_COVER_BYTES,
-                                                         headers=resource_headers or None)
-    except ResponseTooLarge:
-        return _error(413, "COVER_TOO_LARGE", "The cover is larger than OneShelf accepts.")
-    except AuthRequired:
-        return _error(404, "SESSION_REQUIRED", "This cover needs a connected account.")
-    except TrafficDeferred as exc:
-        return _error(503, "SOURCE_BUSY", "The source is busy; the cover waits.", retry_after=exc.retry_after)
-    except RateLimited:
-        return _error(429, "RATE_LIMITED", "The source is rate limited.")
-    except (ValueError, RuntimeError, OSError) as exc:        # policy refusals, redirects away, network failures
-        status = 403 if type(exc).__name__ in ("DisallowedTarget", "BlockedDestination", "DomainRuleError") else 502
-        return _error(status, "COVER_UNAVAILABLE", "The cover could not be fetched within this source's policy.")
-    if response.status != 200:
-        return _error(404, "COVER_UNAVAILABLE", f"The source answered {response.status}.")
-    if MEDIA_TYPES.get(detect_image_suffix(response.body)) is None:
-        return _error(415, "NOT_AN_IMAGE", "The source did not return an image.")
-    prepared = await prepare_cover_off_loop(response.body)      # full decode, then sized for display
-    if prepared is None:
-        return _error(415, "NOT_AN_IMAGE", "The source did not return an image.")
-    data, media_type = prepared
-    cache = getattr(s, "cover_cache", None)
-    if cache is not None:
-        await asyncio.to_thread(cache.put, cover_key(source, url), data, media_type)
-    return _image(data, media_type, headers)
-
-
-async def _image_response(request: Request, s, source: str, package, url: str, *,
-                          headers: dict[str, str] = HEADERS_URL) -> Response:
-    cache = getattr(s, "cover_cache", None)
-    key = cover_key(source, url)
-    if cache is not None:
-        kept = await asyncio.to_thread(cache.get, key)
-        if kept is not None:
-            return _image(kept[0], kept[1], headers)
-    return await _shared(request, f"image\0{key}", lambda: _fetch_image(s, source, package, url, headers))
-
-
-async def _shared(request: Request, key: str, start) -> Response:
-    """One fetch for everyone asking for `key` now; stopped when nobody is waiting for it any more."""
-    flight = _flights.get(key)
-    if flight is None or flight[0].done():
-        task = asyncio.ensure_future(start())
-        flight = (task, [0])
-        _flights[key] = flight
-        task.add_done_callback(lambda done, k=key, f=flight: _flights.pop(k, None) if _flights.get(k) is f else None)
-    task, interest = flight
-    interest[0] += 1
+async def _while_wanted(request: Request, work: Awaitable):
+    """The result of `work`, stopped as soon as the browser no longer wants it."""
+    task = asyncio.ensure_future(work)
     try:
         while not task.done():
-            if await request.is_disconnected():
-                return Response(status_code=204, headers={"Cache-Control": "no-store"})
             await asyncio.wait({task}, timeout=DISCONNECT_POLL_SECONDS)
-        response = task.result()
-        # Every waiter gets its own response object with the same body and headers.
-        return Response(response.body, status_code=response.status_code, media_type=response.media_type,
-                        headers={k: v for k, v in response.headers.items() if k.lower() != "content-length"})
+            if not task.done() and await request.is_disconnected():
+                raise _Gone
+        return task.result()
     finally:
-        interest[0] -= 1
-        if interest[0] == 0 and not task.done():
-            task.cancel()
+        task.cancel()
+
+
+async def _image_response(request: Request, source: str, package, url: str, width: int | None, *,
+                          headers: dict[str, str] = HEADERS_URL) -> Response:
+    try:
+        cover = await _while_wanted(request, request.app.state.services.covers.get(
+            source, package, url, width, max_bytes=MAX_COVER_BYTES))
+    except CoverProblem as problem:
+        return _error(problem.status, problem.code, problem.message, retry_after=problem.retry_after)
+    headers = {**headers, "ETag": cover.etag}
+    if cover.etag in [tag.strip().removeprefix("W/") for tag in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    return Response(cover.body, media_type=cover.media_type, headers=headers)
 
 
 @router.get("/covers")
 async def cover(request: Request, source: str = "", url: str = "", listing_key: str = "", language: str = "",
                 alt_source: list[str] = Query(default=[]), alt_listing_key: list[str] = Query(default=[]),
-                alt_language: list[str] = Query(default=[])):
+                alt_language: list[str] = Query(default=[]), w: int | None = None):
+    try:
+        return await _cover(request, source, url, listing_key, language, alt_source, alt_listing_key, alt_language, w)
+    except _Gone:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+async def _cover(request: Request, source: str, url: str, listing_key: str, language: str, alt_source: list[str],
+                 alt_listing_key: list[str], alt_language: list[str], w: int | None) -> Response:
     if request.headers.get("sec-fetch-site") == "cross-site":
         return _error(403, "CROSS_SITE", "Covers are only served to this library's own pages.")
     if (bool(url) == bool(listing_key) or len(listing_key) > 512 or len(language) > 35
@@ -147,6 +106,8 @@ async def cover(request: Request, source: str = "", url: str = "", listing_key: 
             or any(not src or len(src) > 64 or not key or len(key) > 512 or len(lang) > 35
                    for src, key, lang in zip(alt_source, alt_listing_key, alt_language))):
         return _error(422, "INVALID_URL", "Provide one cover URL or up to five valid listing keys.")
+    if w is not None and w not in WIDTHS:
+        return _error(422, "INVALID_SIZE", f"A cover comes in these widths: {', '.join(map(str, WIDTHS))}.")
     if url:
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname or len(url) > 2048:
@@ -156,10 +117,9 @@ async def cover(request: Request, source: str = "", url: str = "", listing_key: 
             package = s.plugins.load_active(source)
         except PluginUnavailable:
             return _error(404, "SOURCE_UNAVAILABLE", "No active source by that id.")
-        return await _image_response(request, s, source, package, url)
+        return await _image_response(request, source, package, url, w)
 
     s = request.app.state.services
-    cache = getattr(s, "cover_cache", None)
     candidates = [(source, listing_key, language), *zip(alt_source, alt_listing_key, alt_language)]
     last_error = _error(404, "NO_COVER", "No grouped listing has a cover.")
     for candidate_source, key, candidate_language in candidates:
@@ -170,57 +130,62 @@ async def cover(request: Request, source: str = "", url: str = "", listing_key: 
         recipe = package.recipes.get("work")
         if recipe is None or "listing_key" not in recipe.inputs or "cover_url" not in recipe.extract.fields:
             continue
+        # The answer from last time saves asking for the page again. When its image is gone, the page is read anew.
+        kept = s.cache.get(candidate_source, package.version, LISTING_COVER, f"{key}|{candidate_language}") or {}
+        if time.time() < kept.get("none_until", 0):
+            last_error = _error(404, "NO_COVER", "This listing has no cover.")
+            continue
+        remembered = kept.get("url")
+        if remembered:
+            response = await _image_response(request, candidate_source, package, remembered, w,
+                                             headers=HEADERS_LISTING)
+            if response.status_code in (200, 304):
+                return response
+            if response.status_code in (429, 503):       # only busy: reading its page would ask for more, not less
+                last_error = response
+                continue
         inputs = {"listing_key": key}
         if "language" in recipe.inputs:
             inputs["language"] = candidate_language or package.manifest.defaults.language or "und"
-        found_url = (await asyncio.to_thread(cache.lookup, candidate_source, key, inputs.get("language", ""))
-                     if cache is not None else None)
-        if found_url is None:
-            try:
-                details = await s.source_service.run(candidate_source, "work", inputs,
-                                                     priority=Priority.READ_AHEAD)
-            except AuthRequired:
-                last_error = _error(404, "SESSION_REQUIRED", "This cover needs a connected account.")
-                continue
-            except TrafficDeferred as exc:
-                last_error = _error(503, "SOURCE_BUSY", "The source is busy; the cover waits.",
-                                    retry_after=exc.retry_after)
-                continue
-            except RateLimited:
-                last_error = _error(429, "RATE_LIMITED", "The source is rate limited.")
-                continue
-            except (CapabilityError, ValueError, RuntimeError, OSError):
-                last_error = _error(502, "COVER_UNAVAILABLE", "The cover could not be fetched within this source's policy.")
-                continue
-            found_url = getattr(details, "cover_url", None) or ""
-            parts = urlsplit(found_url)
-            if parts.scheme not in ("http", "https") or not parts.hostname or len(found_url) > 2048:
-                found_url = ""
-            if cache is not None:
-                await asyncio.to_thread(cache.remember_lookup, candidate_source, key, inputs.get("language", ""),
-                                        found_url)
-            if found_url:
-                _remember_listing_cover(s, candidate_source, key, found_url)
-        if not found_url:
+        try:
+            details = await _while_wanted(request, s.covers.shared(
+                ("listing", candidate_source, key, inputs.get("language", "")),
+                partial(s.source_service.run, candidate_source, "work", inputs, priority=Priority.READ_AHEAD)))
+        except AuthRequired:
+            last_error = _error(404, "SESSION_REQUIRED", "This cover needs a connected account.")
+            continue
+        except TrafficDeferred as exc:
+            last_error = _error(503, "SOURCE_BUSY", "The source is busy; the cover waits.", retry_after=exc.retry_after)
+            continue
+        except RateLimited:
+            last_error = _error(429, "RATE_LIMITED", "The source is rate limited.")
+            continue
+        except (CapabilityError, ValueError, RuntimeError, OSError):
+            last_error = _error(502, "COVER_UNAVAILABLE", "The cover could not be fetched within this source's policy.")
+            continue
+        found_url = getattr(details, "cover_url", None) or ""
+        parts = urlsplit(found_url)
+        if parts.scheme not in ("http", "https") or not parts.hostname or len(found_url) > 2048:
+            s.cache.put(candidate_source, package.version, LISTING_COVER, f"{key}|{candidate_language}",
+                        {"none_until": time.time() + NO_COVER_SECONDS})
             last_error = _error(404, "NO_COVER", "This listing has no cover.")
             continue
-        response = await _image_response(request, s, candidate_source, package, found_url, headers=HEADERS_LISTING)
-        if response.status_code == 200:
-            return response
-        if response.status_code == 204:       # the page went away
+        response = await _image_response(request, candidate_source, package, found_url, w, headers=HEADERS_LISTING)
+        if response.status_code in (200, 304):
+            s.cache.put(candidate_source, package.version, LISTING_COVER, f"{key}|{candidate_language}",
+                        {"url": found_url})
+            _remember_for_library(s, candidate_source, key, found_url)
             return response
         last_error = response
     return last_error
 
 
-def _remember_listing_cover(s, source_id: str, listing_key: str, url: str) -> None:
+def _remember_for_library(s, source_id: str, listing_key: str, url: str) -> None:
     """A listing the library already holds keeps the cover it was found to have, as opening it would
     (api/discovery.py: _open_details). Presentation only (INV-28); an existing cover is never replaced."""
-    from oneshelf.db.connection import transaction
-
     try:
         with transaction(s.conn):
-            s.conn.execute("UPDATE source_listings SET cover_url = COALESCE(cover_url, ?)"
-                           " WHERE source_id = ? AND source_listing_key = ?", (url, source_id, listing_key))
+            s.conn.execute("UPDATE source_listings SET cover_url = ? WHERE source_id = ? AND source_listing_key = ?"
+                           " AND cover_url IS NULL", (url, source_id, listing_key))
     except Exception:          # a busy database must not cost the person their cover
         pass

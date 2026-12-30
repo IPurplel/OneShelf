@@ -18,6 +18,7 @@ import type { ReaderSettings } from "./settings";
 import { readerLink, workLink } from "./links";
 import { useProgress } from "./useProgress";
 import { PagePreloads } from "./pagePreloads";
+import { readAhead } from "./readAhead";
 
 type Page = { index: number; label: string | null; url: string | null };
 type PagesResponse = { reading_unit_id: string; pages: Page[] };
@@ -571,6 +572,15 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
     pool.update(band.map((page) => page.index), visibleIndexes, foregroundPage);
   }, [id, pages, index, visible.length, settings.mode, readyUnit,
       preload.preload_next, preload.preload_previous, loaded]);
+
+  // The server reads ahead of the page on screen, once that page is here: into the next chapter too, and in
+  // Long Strip as well, where the browser itself only loads what is about to be scrolled to.
+  const ahead = index + (settings.mode === "long_strip" ? 1 : visible.length) + 1;
+  useEffect(() => {
+    if (readyUnit !== id || pages.length === 0) return;
+    const timer = setTimeout(() => readAhead(id, { page: ahead }), 250);
+    return () => clearTimeout(timer);
+  }, [id, readyUnit, pages.length, ahead]);
 
   const currentPreloads = preloads.current?.unitId === id ? preloads.current : null;
 

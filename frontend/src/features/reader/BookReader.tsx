@@ -9,6 +9,7 @@ import type { Epub } from "./epub";
 import { BookSettings } from "./BookSettings";
 import { HighlightPane } from "./HighlightPane";
 import { PdfView } from "./PdfView";
+import { readAhead } from "./readAhead";
 import { openTextUnit } from "./textUnit";
 import { BOOK_TYPE, DEFAULT_SETTINGS, loadSettings, saveSettings } from "./settings";
 import type { ReaderSettings } from "./settings";
@@ -69,6 +70,7 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
         if (!live) return;
         setContentDirection(opened.direction);
         setBook(opened);
+        readAhead(unitId);                       // the next chapter of a novel, while this one is read
       } catch (error) {
         if (live) setFailure(errorText(error));
       }

@@ -935,8 +935,8 @@ def test_a_unit_read_before_reopens_from_its_kept_page_list_and_refreshes_in_the
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
             await reader.page(unit, 1)
-            reader._descriptors.clear()                    # a restart, or the 30-minute memory running out
-            reader._revalidated.clear()
+            reader._descriptors.clear()                    # a restart, some hours later
+            cache.clock = lambda: time.time() + 3 * 3600
             original = env.service.run
             priorities = []
             gate = asyncio.Event()

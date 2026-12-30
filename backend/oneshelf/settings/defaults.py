@@ -130,6 +130,10 @@ class Defaults:
     reader_cache: CacheDefaults = field(
         default_factory=lambda: CacheDefaults(ttl=timedelta(days=7), cap_bytes=5 * GiB)
     )
+    # Covers rarely change under the same address, and an old one is shown while it is fetched again.
+    cover_cache: CacheDefaults = field(
+        default_factory=lambda: CacheDefaults(ttl=timedelta(days=30), cap_bytes=512 * MiB)
+    )
     auto_download: AutoDownloadDefaults = field(default_factory=AutoDownloadDefaults)
     reader: ReaderDefaults = field(default_factory=ReaderDefaults)
     downloads: DownloadDefaults = field(default_factory=DownloadDefaults)

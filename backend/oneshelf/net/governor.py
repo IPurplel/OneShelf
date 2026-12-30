@@ -326,6 +326,14 @@ class TrafficGovernor:
                 waiter.priority = priority
         self._dispatch()
 
+    def holds(self, task: asyncio.Task) -> bool:
+        """Whether this task's request is being answered now: past the queue, and already counted by the source."""
+        return any(lease.task is task for lease in self._leases)
+
+    def queued(self, task: asyncio.Task) -> bool:
+        """Whether this task is still waiting its turn: the source has not been asked for it yet."""
+        return any(waiter.task is task for waiter in self._waiters)
+
     def _shed(self, source: str, host: str, retry_after: float) -> TrafficShed:
         self._host(source, host).stats.shed += 1
         return TrafficShed(source, host, retry_after)

@@ -25,7 +25,7 @@ from oneshelf.api.generator import router as generator_router
 from oneshelf.api.library import router as library_router
 from oneshelf.api.shelf import router as shelf_router
 from oneshelf.api.storage import router as storage_router
-from oneshelf.api.covers import router as covers_router
+from oneshelf.api.covers import MAX_COVER_BYTES, router as covers_router
 from oneshelf.api.stats import router as stats_router
 from oneshelf.api.goals import router as goals_router
 from oneshelf.api.tags import router as tags_router
@@ -54,12 +54,13 @@ from oneshelf.reader.cache import ReaderCache
 from oneshelf.reader.service import ReaderService
 from oneshelf.api.sources import router as sources_router
 from oneshelf.catalog.trust import CatalogTrust
+from oneshelf.covers.cache import CoverCache
+from oneshelf.covers.service import CoverService, CoverWarmer
 from oneshelf.discovery.discover import DiscoverService
 from oneshelf.discovery.home import HomeService
 from oneshelf.search.cache import DiscoveryCache
 from oneshelf.search.service import SearchService
 from oneshelf.search.url_resolve import UrlResolver
-from oneshelf.covers.cache import CoverCache
 from oneshelf.net.governor import TrafficGovernor
 from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.net.lazy_browser import LazyBrowser
@@ -113,7 +114,7 @@ class Services:
     settings: Settings | None = None
     diagnostics: DiagnosticsStore | None = None
     discover: DiscoverService | None = None
-    cover_cache: CoverCache | None = None
+    covers: CoverService | None = None
 
 
 @dataclass(frozen=True)
@@ -216,6 +217,15 @@ def _bundled_summary(outcomes) -> dict:
     }
 
 
+class _HashedAssets(StaticFiles):
+    """The built files carry a content hash in their names, so a browser may keep them for good."""
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 def _mount_web_interface(app: FastAPI, web_root: str | None) -> None:
     """Serve the built SPA from this origin, under every boundary the API already has.
 
@@ -231,7 +241,7 @@ def _mount_web_interface(app: FastAPI, web_root: str | None) -> None:
         return
 
     index = root / "index.html"
-    app.mount("/assets", StaticFiles(directory=root / "assets", check_dir=False), name="assets")
+    app.mount("/assets", _HashedAssets(directory=root / "assets", check_dir=False), name="assets")
 
     @app.get("/{path:path}", include_in_schema=False)
     async def interface(path: str) -> Response:
@@ -283,8 +293,8 @@ def create_app(config: AppConfig) -> FastAPI:
         logging.getLogger("oneshelf").addHandler(diagnostics_handler)
         engine = DownloadEngine(conn, source_service, plugins, governor, settings=settings, events=app.state.bus)
         reader_cache = ReaderCache(Path(config.data_dir) / "reader-cache", Path(config.data_dir) / "cache.db")
-        cover_cache = CoverCache(Path(config.data_dir) / "cover-cache", Path(config.data_dir) / "cache.db")
         reader = ReaderService(conn, source_service, reader_cache, engine, settings=settings, events=app.state.bus)
+        covers = CoverService(source_service, governor, CoverCache(Path(config.data_dir) / "cover-cache"))
         catalog = CatalogTrust(conn)
         backups = BackupService(conn, config.db_path, backup_dir=Path(config.data_dir) / "backups")
         notifications = NotificationService(conn, events=app.state.bus)
@@ -309,12 +319,14 @@ def create_app(config: AppConfig) -> FastAPI:
             settings,
             diagnostics,
             DiscoverService(conn, source_service, plugins, cache),
-            cover_cache)
+            covers)
         runner = DownloadRunner(engine)
         await runner.start()
         await follow_runner.start()
         backup_runner = BackupRunner(backups, notifications=notifications)
         await backup_runner.start()
+        cover_warmer = CoverWarmer(conn, plugins, covers, max_bytes=MAX_COVER_BYTES)
+        await cover_warmer.start()
         try:
             yield
         finally:
@@ -324,11 +336,13 @@ def create_app(config: AppConfig) -> FastAPI:
             await runner.stop()
             await follow_runner.stop()
             await backup_runner.stop()
+            await cover_warmer.stop()
+            await covers.aclose()
+            await reader.aclose()
             await source_service.aclose()
             await browser.aclose()
             cache.close()
             reader_cache.close()
-            cover_cache.close()
             store.close()
             logging.getLogger("oneshelf").removeHandler(diagnostics_handler)
             conn.close()

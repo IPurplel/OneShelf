@@ -108,6 +108,18 @@ def test_reading_online_is_not_a_download(api):
     assert client.get("/api/downloads").json()["batches"] == []   # INV-07
 
 
+def test_reading_ahead_is_asked_for_and_never_waited_for(api):
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit = unit_ids(client, tmp_path, ["irr-1"])[0]
+    assert client.post(f"/api/reader/units/{unit}/read-ahead", json={"page": 2, "limit": 1}).status_code == 202
+    deadline = time.monotonic() + 10
+    while client.get(f"/api/reader/units/{unit}/pages/2?prefetch=1").headers["X-OneShelf-Origin"] != "cache":
+        assert time.monotonic() < deadline
+    assert client.post("/api/reader/units/nope/read-ahead", json={}).status_code == 404
+    assert client.post(f"/api/reader/units/{unit}/read-ahead", json={"page": 0}).status_code == 422
+
+
 def test_i73_reader_page_indices_are_one_based_over_http(api):
     client, tmp_path = api
     prepare(client, tmp_path)

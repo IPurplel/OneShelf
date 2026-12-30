@@ -1,1 +1,1 @@
-"""Cover cache: covers kept on this device, sized for display (PERFORMANCE_STUDY.md §3.1)."""
+"""Covers kept on this device: the cache, the display sizes and the background warm-up."""

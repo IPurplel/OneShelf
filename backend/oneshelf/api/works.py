@@ -10,6 +10,7 @@ import json
 import sqlite3
 
 from fastapi import APIRouter, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from oneshelf.library import overrides
@@ -167,7 +168,8 @@ async def work_details(request: Request, work_id: str, track_id: str | None = No
                           (work_id, selected["language"])).fetchone() if selected else None
     aliases = [r[0] for r in conn.execute("SELECT title FROM work_aliases WHERE work_id = ?", (work_id,))]
 
-    return {
+    # Already plain values: encoded once, directly, because a work can have a thousand units.
+    return JSONResponse({
         "work": {
             "id": work["id"],
             "title": work["display_title"],
@@ -200,7 +202,7 @@ async def work_details(request: Request, work_id: str, track_id: str | None = No
         "cover_url": work_cover(conn, work_id, selected["id"] if selected else None),
         "units": units,
         "continue_unit_id": _continue_unit(units),
-    }
+    })
 
 
 class WorkPatch(BaseModel):

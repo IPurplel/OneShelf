@@ -66,6 +66,21 @@ class ReaderCache:
                 return None
             return json.loads(row[0])
 
+    def descriptors_age(self, source_id: str, unit_key: str) -> float | None:
+        with self._lock:
+            row = self._conn.execute("SELECT saved_at FROM reader_descriptors WHERE source_id = ? AND unit_key = ?",
+                                     (source_id, unit_key)).fetchone()
+        return None if row is None else self.clock() - row[0]
+
+    def missing(self, source_id: str, unit_key: str, urls: list[str]) -> set[str]:
+        """Which of these are not kept, without opening them or counting as a use."""
+        keys = {self.key(source_id, unit_key, url, None): url for url in urls}
+        with self._lock:
+            kept = {row[0] for row in self._conn.execute(
+                "SELECT key FROM reader_cache WHERE key IN (SELECT value FROM json_each(?)) AND created_at >= ?",
+                (json.dumps(list(keys)), self.clock() - self.ttl))}
+        return {url for key, url in keys.items() if key not in kept}
+
     def protect(self, unit_keys: list[str] | set[str]) -> None:
         """Units currently open in the Reader are never evicted (§42 Reader Cache)."""
         self._protected = set(unit_keys)

@@ -18,8 +18,10 @@ import { RemoveFromShelf } from "@/features/shelf/RemoveFromShelf";
 import type { RemovalSummary } from "@/features/shelf/RemoveFromShelf";
 import { readerLink } from "@/features/reader/links";
 import { preloadReader } from "@/features/reader/preload";
+import { readAhead } from "@/features/reader/readAhead";
 import { bytes, isolate } from "@/lib/format";
 import { typeLabel } from "@/lib/contentType";
+import { coverSizes } from "@/lib/cover";
 import { WorkNotes } from "./WorkNotes";
 import { type BulkDownload, useBulkDownload } from "./useBulkDownload";
 import { ShelvesPicker } from "@/features/shelf/ShelvesPicker";
@@ -93,6 +95,16 @@ export function WorkScreen({ workId }: { workId?: string }) {
   // Shown at once and kept if the library agrees; a refusal puts it back (the reload reads the truth).
   const [autoDownload, setAutoDownload] = useState<boolean | null>(null);
   useEffect(() => { setAutoDownload(null); }, [id, data?.follow.auto_download]);
+  // Someone who stays on this page is about to read: the first page they would see is fetched now, and no more.
+  const opening = data?.continue_unit_id ?? null;
+  const openingTrack = data?.tracks.find((track) => track.id === selectedTrackId) ?? null;
+  const readable = opening !== null && openingTrack?.kind === "source" && !listingOnly(openingTrack)
+    && !archivedTrack(openingTrack) && data?.units.find((unit) => unit.id === opening)?.downloaded === false;
+  useEffect(() => {
+    if (!readable || opening === null) return;
+    const timer = setTimeout(() => readAhead(opening, { limit: 1 }), 800);
+    return () => clearTimeout(timer);
+  }, [readable, opening]);
   const selectedAttempt = catalogAttempt?.trackId === selectedTrackId ? catalogAttempt
     : openedAttempt?.trackId === selectedTrackId ? openedAttempt : null;
 
@@ -720,7 +732,7 @@ function WorkCover({ url, title }: { url: string | null; title: string }) {
   return (
     <div className="work__cover" aria-hidden="true">
       {url && failed !== url
-        ? <img src={url} alt="" onError={() => setFailed(url)} />
+        ? <img {...coverSizes(url, 180)} src={url} alt="" onError={() => setFailed(url)} />
         : <CoverPlaceholder title={title} className="work__blank" />}
     </div>
   );

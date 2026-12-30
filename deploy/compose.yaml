@@ -45,7 +45,7 @@ services:
     volumes:
       # Read-only view prevents a pre-release updater from hiding legacy nested files.
       - ${ONESHELF_DATA_PATH:-./volumes/data}:/legacy-data:ro,z
-      - ${ONESHELF_DATA_PATH:-./volumes/data}:/data:z           # oneshelf.db, cache.db, secrets.db, staging, diagnostics
+      - ${ONESHELF_DATA_PATH:-./volumes/data}:/data:z           # oneshelf.db, cache.db, cover-cache, secrets.db, staging, diagnostics
       - ${ONESHELF_PLUGIN_PATH:-./volumes/plugins}:/data/plugins:z   # installed .osp packages
       - ${ONESHELF_KEYS_PATH:-./volumes/keys}:/keys:z           # the session key: its own volume, backed up separately
       - ${ONESHELF_CONTENT_PATH:-./volumes/content}:/content:z  # a storage root for downloaded and imported content
