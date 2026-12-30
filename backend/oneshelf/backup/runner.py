@@ -37,7 +37,12 @@ class BackupRunner:
 
     async def _loop(self) -> None:
         while True:
-            await self.run_once()
+            try:
+                await self.run_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # a failing pass must never end the schedule, or surface at shutdown
+                logger.exception("backup pass failed")
             await asyncio.sleep(self.interval_seconds)
 
     async def stop(self) -> None:
