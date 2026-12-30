@@ -342,8 +342,11 @@ def create_app(config: AppConfig) -> FastAPI:
         pending = max(0, max(m.version for m in MIGRATIONS) - version)
         roots = []
         if services is not None:
-            roots = [{"id": r.id, "name": r.name, "available": check_availability(r).available}
-                     for r in list_roots(services.conn)]
+            # A plain `def` route runs in a worker thread, so it reads through its own connection: a query
+            # half-read here on the shared one would make the event loop's next transaction fail as locked.
+            with open_database(config.db_path) as conn:
+                roots = [{"id": r.id, "name": r.name, "available": check_availability(r).available}
+                         for r in list_roots(conn)]
         return {
             "ready": services is not None and pending == 0,
             "schema_version": version,

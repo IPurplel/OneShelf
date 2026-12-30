@@ -41,9 +41,15 @@ def lan(app):
 
 
 @pytest.fixture
-def remote(app):
-    with TestClient(app, client=REMOTE_PEER) as client:
-        yield client
+def remote(app, lan):
+    """A second peer of the same running application, on its event loop, as in production.
+
+    Entering a second TestClient would start the application twice: two event loops in two threads, both
+    using the services (and the one database connection) of whichever started last.
+    """
+    client = TestClient(app, client=REMOTE_PEER)
+    client.portal = lan.portal
+    return client
 
 
 @pytest.fixture
