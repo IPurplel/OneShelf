@@ -1048,3 +1048,62 @@ def test_cancelling_a_download_cancels_every_page_in_flight(environment, monkeyp
 
     seen = run(scenario())
     assert seen["now"] == 0 and seen["cancelled"] == 3
+
+
+# -- one long download must not hold up the others (seen live 2026-12-31: a 64-page chapter at one page every
+# three seconds kept a WEBTOON and a Tapas chapter queued until it was finished, with three places free) --------
+
+def test_a_download_added_while_a_slow_one_runs_starts_at_once(environment, monkeypatch):
+    from oneshelf.downloads.runner import DownloadRunner
+
+    async def scenario():
+        async with environment() as env:
+            await env.add_work("irregular", "The Irregular Chronicle")
+            await env.add_work("manual", "The Manual", content_type="book")
+            real, slow_started = env.engine._process, asyncio.Event()
+            slow = env.engine.enqueue([env.unit_id("irr-1")])
+
+            async def process(job, report):
+                if job["batch_id"] == slow:
+                    slow_started.set()
+                    await asyncio.sleep(60)
+                await real(job, report)
+
+            monkeypatch.setattr(env.engine, "_process", process)
+            runner = DownloadRunner(env.engine, idle_seconds=0.02)
+            await runner.start()
+            try:
+                await asyncio.wait_for(slow_started.wait(), 5)
+                quick = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+                for _ in range(500):
+                    if env.job_rows(quick)[0]["state"] == "COMPLETED":
+                        break
+                    await asyncio.sleep(0.02)
+                return env.job_rows(quick)[0]["state"], len(env.engine._tasks)
+            finally:
+                await runner.stop()
+                assert not env.engine._tasks          # stopping the runner stops what it started
+
+    state, still_running = run(scenario())
+    assert state == "COMPLETED" and still_running == 1
+
+
+def test_a_long_series_does_not_take_every_place_from_another_source(environment):
+    async def scenario():
+        async with environment() as env:
+            await env.add_work("irregular", "The Irregular Chronicle")
+            await env.add_work("manual", "The Manual", content_type="book")
+            series = [r[0] for r in env.db.execute(
+                "SELECT u.id FROM reading_units u JOIN source_tracks t ON t.id = u.track_id"
+                " WHERE t.listing_key = 'irregular' ORDER BY u.source_unit_key LIMIT 3").fetchall()]
+            env.engine.enqueue(series)
+            env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+            env.db.execute("UPDATE source_tracks SET source_id = 'other.source' WHERE listing_key = 'manual'")
+            manual = env.unit_id("manual-1")
+            first_two = [job["reading_unit_id"] for job in env.engine._runnable_jobs(2)]
+            everything = [job["reading_unit_id"] for job in env.engine._runnable_jobs(10)]
+            return series, manual, first_two, everything
+
+    series, manual, first_two, everything = run(scenario())
+    assert first_two == [series[0], manual]                       # one each, not two of the series
+    assert everything == [series[0], manual, *series[1:]]         # and the series keeps its own order

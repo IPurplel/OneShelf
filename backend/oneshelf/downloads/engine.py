@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import time
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -248,22 +249,45 @@ class DownloadEngine:
 
     # -- scheduling --------------------------------------------------------------------------------
 
+    @property
+    def free_slots(self) -> int:
+        return max(0, self.concurrency - len(self._tasks))
+
     def _runnable_jobs(self, limit: int) -> list[sqlite3.Row]:
+        """The next jobs to start, in queue order within a source and shared out between sources.
+
+        A source paces its own downloads, so more of its chapters at once do not arrive sooner; taking every place
+        for one long series only kept the downloads of all other sources waiting for it (seen live 2026-12-31).
+        """
         now = utcnow_iso()
         placeholders = ",".join("?" * len(RUNNABLE_STATES))
-        rows = self.conn.execute(
-            f"SELECT j.* FROM download_jobs j JOIN download_batches b ON b.id = j.batch_id"
+        candidates = self.conn.execute(
+            f"SELECT id, state, source_id FROM (SELECT j.id, j.state, j.queue_position, t.source_id,"
+            f" row_number() OVER (PARTITION BY t.source_id ORDER BY j.queue_position) AS place"
+            f" FROM download_jobs j JOIN download_batches b ON b.id = j.batch_id"
+            f" JOIN reading_units u ON u.id = j.reading_unit_id JOIN source_tracks t ON t.id = u.track_id"
             f" WHERE j.state IN ({placeholders}) AND b.paused = 0"
-            f" AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)"
-            f" ORDER BY j.queue_position LIMIT ?", (*RUNNABLE_STATES, now, limit)).fetchall()
-        runnable = []
-        for row in rows:
+            f" AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)) WHERE place <= ?"
+            f" ORDER BY queue_position", (*RUNNABLE_STATES, now, limit + self.concurrency)).fetchall()
+        waiting: dict[str, list[str]] = {}
+        for row in candidates:
             if row["id"] in self._tasks:
                 continue
-            if row["state"] == "WAITING_FOR_SESSION" and not self._session_ready(row):
+            if row["state"] == "WAITING_FOR_SESSION" and not self._session_ready(self.job(row["id"])):
                 continue
-            runnable.append(row)
-        return runnable
+            waiting.setdefault(row["source_id"], []).append(row["id"])
+        running = list(self._tasks)
+        held = Counter(row[0] for row in self.conn.execute(
+            "SELECT t.source_id FROM download_jobs j JOIN reading_units u ON u.id = j.reading_unit_id"
+            f" JOIN source_tracks t ON t.id = u.track_id WHERE j.id IN ({','.join('?' * len(running))})", running))
+        chosen: list[sqlite3.Row] = []
+        while waiting and len(chosen) < limit:
+            source_id = min(waiting, key=lambda s: held[s])          # the first in the queue wins a tie
+            chosen.append(self.job(waiting[source_id].pop(0)))
+            held[source_id] += 1
+            if not waiting[source_id]:
+                del waiting[source_id]
+        return chosen
 
     def _session_ready(self, job: sqlite3.Row) -> bool:
         contract = ExtractionContract.from_json(job["extraction_contract_json"])
@@ -278,11 +302,8 @@ class DownloadEngine:
             return None
         return max(0.0, (datetime.fromisoformat(row[0]) - datetime.now(UTC)).total_seconds())
 
-    async def run_once(self, limit: int | None = None) -> RunReport:
-        report = RunReport()
-        jobs = self._runnable_jobs(limit or self.concurrency)
-        if not jobs:
-            return report
+    def start_jobs(self, limit: int, report: RunReport) -> list[asyncio.Task]:
+        """Start up to `limit` of the next jobs and return their tasks, without waiting for any of them."""
         semaphore = asyncio.Semaphore(self.concurrency)
 
         async def guarded(job):
@@ -298,11 +319,15 @@ class DownloadEngine:
                 self._tasks.pop(job["id"], None)
 
         tasks = []
-        for job in jobs:
+        for job in self._runnable_jobs(limit):
             task = asyncio.create_task(guarded(job))
             self._tasks[job["id"]] = task
             tasks.append(task)
-        await asyncio.gather(*tasks)
+        return tasks
+
+    async def run_once(self, limit: int | None = None) -> RunReport:
+        report = RunReport()
+        await asyncio.gather(*self.start_jobs(limit or self.concurrency, report))
         return report
 
     async def run_until_idle(self, *, max_seconds: float = 30) -> RunReport:
