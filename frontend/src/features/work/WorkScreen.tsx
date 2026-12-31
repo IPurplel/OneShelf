@@ -102,7 +102,8 @@ export function WorkScreen({ workId }: { workId?: string }) {
   const openingTrack = data?.tracks.find((track) => track.id === selectedTrackId) ?? null;
   // The reader opens with what this page already knows, and the chapter about to be opened is got ready.
   useLayoutEffect(() => chapters.hold(id), [id]);
-  useEffect(() => {
+  // Before the page can be pressed: a source that only lists its works has no chapter to get ready.
+  useLayoutEffect(() => {
     if (data !== null && data.selected_track_id !== null) chapters.rememberDetails(id, data.selected_track_id, data);
   }, [id, data]);
   const readable = opening !== null && openingTrack?.kind === "source" && !listingOnly(openingTrack)
