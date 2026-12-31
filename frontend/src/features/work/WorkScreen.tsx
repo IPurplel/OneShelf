@@ -108,10 +108,11 @@ export function WorkScreen({ workId }: { workId?: string }) {
   const selectedAttempt = catalogAttempt?.trackId === selectedTrackId ? catalogAttempt
     : openedAttempt?.trackId === selectedTrackId ? openedAttempt : null;
 
-  const refreshCatalog = useCallback(async (selected: Track) => {
+  const refreshCatalog = useCallback(async (selected: Track, first = false) => {
     setCatalogAttempt({ trackId: selected.id, status: "checking", reason: null });
     try {
-      const result = await api.post<CatalogRefresh>(`/api/tracks/${selected.id}/catalog/refresh`);
+      const result = await api.post<CatalogRefresh>(`/api/tracks/${selected.id}/catalog/refresh`,
+        first ? { first: true } : undefined);
       const status = result.state === "incomplete" || result.state === "suspicious" ? result.state
         : result.state === "trusted" || result.state === "unchanged" || result.state === "recovered"
           ? result.unit_count > 0 ? "loaded" : "empty" : "failed";
@@ -133,7 +134,7 @@ export function WorkScreen({ workId }: { workId?: string }) {
     if (alreadyChecked.current.has(key)) return;
     alreadyChecked.current.add(key);
     if (openedAttempt?.trackId === selected.id) return;
-    void refreshCatalog(selected);
+    void refreshCatalog(selected, true);
   }, [data, id, openedAttempt?.trackId, refreshCatalog, trackId]);
 
   if (error !== null) {

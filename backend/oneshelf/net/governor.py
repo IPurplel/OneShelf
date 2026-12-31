@@ -208,6 +208,7 @@ class TrafficGovernor:
         self._seq = itertools.count()
         self._timer: asyncio.TimerHandle | None = None
         self._promoted: WeakKeyDictionary[asyncio.Task, Priority] = WeakKeyDictionary()
+        self._joined: WeakKeyDictionary[asyncio.Task, asyncio.Task] = WeakKeyDictionary()
         self._rng = rng or random.random
 
     # -- configuration --------------------------------------------------------------------------
@@ -325,10 +326,26 @@ class TrafficGovernor:
         """Raise a queued request's priority, including one that has not reached its lease yet."""
         priority = Priority(priority)
         self._promoted[task] = min(priority, self._promoted.get(task, priority))
+        self._raise_queued(task, priority)
+        joined = self._joined.get(task)
+        if joined is not None:
+            self._raise_queued(joined, priority)
+
+    def _raise_queued(self, task: asyncio.Task, priority: Priority) -> None:
         for waiter in self._waiters:
             if waiter.task is task and priority < waiter.priority:
                 waiter.priority = priority
         self._dispatch()
+
+    def join(self, task: asyncio.Task, other: asyncio.Task, priority: Priority) -> None:
+        """`task` now waits for the request `other` has queued instead of making its own: that one request
+        gets the higher of the two priorities, also when `task` is promoted later. Nothing else `other` does
+        afterwards is raised."""
+        self._joined[task] = other
+        self._raise_queued(other, min(Priority(priority), self._promoted.get(task, Priority(priority))))
+
+    def part(self, task: asyncio.Task) -> None:
+        self._joined.pop(task, None)
 
     def holds(self, task: asyncio.Task) -> bool:
         """Whether this task's request is being answered now: past the queue, and already counted by the source."""

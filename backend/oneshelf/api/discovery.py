@@ -439,8 +439,14 @@ async def track_languages(request: Request, track_id: str):
             "languages": list(dict.fromkeys(details.available_languages or []))}
 
 
+class RefreshBody(BaseModel):
+    # The Work page's own first look at a list the library does not have yet. It may use the page the source sent
+    # a moment ago for the work's details; without it, this is a person's refresh and always asks the source.
+    first: bool = False
+
+
 @router.post("/tracks/{track_id}/catalog/refresh")
-async def refresh_catalog(request: Request, track_id: str):
+async def refresh_catalog(request: Request, track_id: str, body: RefreshBody | None = None):
     s = services(request)
     row = s.conn.execute(
         "SELECT t.source_id, t.language, l.source_listing_key FROM source_tracks t"
@@ -452,7 +458,8 @@ async def refresh_catalog(request: Request, track_id: str):
     try:
         package = s.plugins.load_active(row["source_id"])
         result = await s.source_service.run(row["source_id"], "catalog",
-                                            {"listing_key": row["source_listing_key"], "language": row["language"]})
+                                            {"listing_key": row["source_listing_key"], "language": row["language"]},
+                                            fresh=body is None or not body.first)
     except PluginUnavailable as exc:
         return error(409, "SOURCE_UNAVAILABLE", str(exc))
     except AuthRequired:

@@ -438,6 +438,9 @@ describe("Work Details", () => {
     await user.click(await screen.findByRole("button", { name: /refresh chapter list/i }));
     await waitFor(() => expect(calls.filter((c) => c.url === "/api/tracks/t-ar/catalog/refresh"
                                                && c.method === "POST")).toHaveLength(2));
+    // The page's own first look may share what the source just sent; what a person asks for never does.
+    expect(calls.filter((c) => c.url === "/api/tracks/t-ar/catalog/refresh").map((c) => c.body))
+      .toEqual([{ first: true }, undefined]);
     expect(screen.getByRole("status")).toHaveTextContent(/no readable chapters/i);
   });
 
