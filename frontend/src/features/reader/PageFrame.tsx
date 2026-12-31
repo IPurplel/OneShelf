@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useRef } from "react";
 
 import { useI18n } from "@/i18n/i18n";
 import type { HeldPage } from "./pageImage";
@@ -16,16 +16,22 @@ export const PageFrame = memo(function PageFrame({ index, label, slot, src, held
   onShown: (index: number, image: HTMLImageElement) => void; onBroken: (index: number) => void;
 }) {
   const { t } = useI18n();
-  const here = loaded || held !== undefined;
-  const size = held !== undefined && held.width > 0 ? { width: held.width, height: held.height } : {};
+  // A page already asked for by its own address stays that request: when a copy of it arrives by another way
+  // meanwhile, changing the address would start the picture over.
+  const address = useRef(src);
+  const asking = address.current !== undefined && !address.current.startsWith("blob:");
+  if (!(asking && (src === undefined || src.startsWith("blob:")))) address.current = src;
+  const copy = address.current === held?.url ? held : undefined;
+  const here = loaded || copy !== undefined;
+  const size = copy !== undefined && copy.width > 0 ? { width: copy.width, height: copy.height } : {};
   return (
     <div data-page={index} data-page-slot={slot} data-loaded={here ? "true" : "false"}
          /* §26.24: the page keeps its place while it loads, so nothing under it moves. */
          className={`reader__frame${here ? "" : " reader__page--skeleton"}`}
-         style={strip && !(here && held !== undefined) ? { minBlockSize: `${height}px` } : undefined}>
-      <img className="reader__page" src={src} {...size}
+         style={strip && copy === undefined ? { minBlockSize: `${height}px` } : undefined}>
+      <img className="reader__page" src={address.current} {...size}
            alt={t("reader.page", { index: label ?? index })}
-           decoding={held !== undefined ? "sync" : "async"}
+           decoding={copy !== undefined ? "sync" : "async"}
            loading={strip && !opening ? "lazy" : "eager"}
            fetchPriority={strip && !opening ? "auto" : "high"}
            onLoad={(event) => onShown(index, event.currentTarget)}

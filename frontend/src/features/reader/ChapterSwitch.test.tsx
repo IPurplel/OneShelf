@@ -98,6 +98,18 @@ it("shows the frame, the new title and a place for the page while a chapter has 
   expect(await image(1)).toHaveAttribute("src", expect.stringContaining("/units/u3/pages/1"));
 });
 
+it("does not start a page over when a copy of it arrives while it is being loaded", async () => {
+  let open: (response: Response) => void = () => {};
+  answers["/api/reader/units/u2/pages/1"] = () => new Promise((resolve) => { open = resolve; });
+  await openFirst();
+  go(/chapter 2/i);
+  expect(await image(1)).toHaveAttribute("src", "/api/reader/units/u2/pages/1");
+  open(new Response(new Blob(["page"])));
+  await waitFor(() => expect(chapters.page("u2", 1)).toBeDefined());
+  await wait(50);
+  expect(source(1)).toBe("/api/reader/units/u2/pages/1");
+});
+
 it("does not carry a finished chapter's end card, page or failure into the next", async () => {
   await openFirst();
   fireEvent.keyDown(window, { key: "End" });

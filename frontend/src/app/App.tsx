@@ -54,7 +54,8 @@ function Layout() {
         <main id="main" ref={mainRef} className="layout__main" tabIndex={-1}>
           <m.div
             key={screen}
-            initial={{ opacity: 0 }}
+            // A page to read is not faded in: it is what was asked for, and it is often here already.
+            initial={screen === "/read" ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={TRANSITION_EASE}
           >
