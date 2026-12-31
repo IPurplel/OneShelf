@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import * as m from "motion/react-m";
 
@@ -16,6 +16,8 @@ import { ExportWizard } from "@/features/export/ExportWizard";
 import { ModalSurface } from "@/components/ModalSurface";
 import { RemoveFromShelf } from "@/features/shelf/RemoveFromShelf";
 import type { RemovalSummary } from "@/features/shelf/RemoveFromShelf";
+import { chapterIntent } from "@/features/reader/chapterIntent";
+import { chapters } from "@/features/reader/chapterMemory";
 import { readerLink } from "@/features/reader/links";
 import { preloadReader } from "@/features/reader/preload";
 import { readAhead } from "@/features/reader/readAhead";
@@ -98,13 +100,23 @@ export function WorkScreen({ workId }: { workId?: string }) {
   // Someone who stays on this page is about to read: the first page they would see is fetched now, and no more.
   const opening = data?.continue_unit_id ?? null;
   const openingTrack = data?.tracks.find((track) => track.id === selectedTrackId) ?? null;
+  // The reader opens with what this page already knows, and the chapter about to be opened is got ready.
+  useLayoutEffect(() => chapters.hold(id), [id]);
+  useEffect(() => {
+    if (data !== null && data.selected_track_id !== null) chapters.rememberDetails(id, data.selected_track_id, data);
+  }, [id, data]);
   const readable = opening !== null && openingTrack?.kind === "source" && !listingOnly(openingTrack)
     && !archivedTrack(openingTrack) && data?.units.find((unit) => unit.id === opening)?.downloaded === false;
   useEffect(() => {
     if (!readable || opening === null) return;
-    const timer = setTimeout(() => readAhead(opening, { limit: 1 }), 800);
+    const timer = setTimeout(() => readAhead(opening, { limit: 1, next_pages: 0 }), 800);
     return () => clearTimeout(timer);
   }, [readable, opening]);
+  useEffect(() => {
+    if (opening === null) return;
+    const timer = setTimeout(() => chapters.warm(opening), 800);
+    return () => clearTimeout(timer);
+  }, [opening, selectedTrackId]);
   const selectedAttempt = catalogAttempt?.trackId === selectedTrackId ? catalogAttempt
     : openedAttempt?.trackId === selectedTrackId ? openedAttempt : null;
 
@@ -282,7 +294,7 @@ export function WorkScreen({ workId }: { workId?: string }) {
           <div className="work__actions">
             {continueUnit && !listingOnly(current) && (
               <span className="work__primary">
-                <Link className="button button--primary" to={readerLink(continueUnit, id, data.selected_track_id)}>
+                <Link className="button button--primary" {...chapterIntent} to={readerLink(continueUnit, id, data.selected_track_id)}>
                   {units.some((unit) => unit.read_state !== "unread") ? t("work.continue") : t("work.read")}
                 </Link>
                 {nextTitle && <span className="work__next" dir="auto">{nextTitle}</span>}
@@ -509,7 +521,7 @@ function UnitIndex({ units, workId, trackId, downloadable, track, attempt, onRet
       )}
     </div>
     {deletion.dialog}
-    <ul className="units" aria-label={t("work.units")}>
+    <ul className="units" aria-label={t("work.units")} {...chapterIntent}>
       {units.map((unit) => (
         <li key={unit.id} className="units__row">
           <Link className="units__link" to={readerLink(unit.id, workId, trackId)}>
