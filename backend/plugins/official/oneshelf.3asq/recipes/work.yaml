@@ -8,5 +8,14 @@ response:
 extract:
   fields:
     title: {css: "meta[property='og:title']::attr(content)", required: true, transforms: [trim]}
-    cover_url: {css: "meta[property='og:image']::attr(content)", transforms: [trim, normalize_url]}
+    # og:image is the file as it was uploaded, at times over 4 MiB, which OneShelf refuses as a cover. The page
+    # offers the same cover in several sizes: the one 1024 pixels high is taken, or the first address (the full
+    # file) where a small cover has no such size, or og:image where the page lists no sizes.
+    cover_url:
+      xpath: "//div[contains(@class, 'summary_image')]//img/@data-srcset | //meta[@property='og:image'][not(//div[contains(@class, 'summary_image')]//img/@data-srcset)]/@content"
+      transforms:
+        - trim
+        - regex_replace: {pattern: '^(?:.*\s)?(\S+-[0-9]+x1024\.[A-Za-z]+)(?:\s.*)?$', replacement: '\1'}
+        - regex_replace: {pattern: '\s.*$', replacement: ''}
+        - normalize_url
     description: {css: "meta[property='og:description']::attr(content)", transforms: [trim]}

@@ -15,7 +15,8 @@ cases:
     min_items: 5
     complete: true
     fields_present: [unit_key, title, url, number]
-    first: {unit_key: '1', number: '0'}
+    first: {unit_key: '1', number: '0',
+            url: 'https://www.webtoons.com/en/fantasy/tower-of-god/season-1-ep-0/viewer?title_no=95&episode_no=1'}
 # A server that answers with fewer episodes than asked for (here two at a time): the list follows the cursor it is
 # given, so none is lost. Counting pages by the size asked for would jump to cursor=1000 and drop the rest.
 - capability: catalog

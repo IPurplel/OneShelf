@@ -4,8 +4,12 @@ url_patterns:
     capability: work
     id_group: 1
 rate_limit:
+  # MangaDex publishes its limit: about 5 requests a second for each address, as a guaranteed minimum
+  # (api.mangadex.org/docs/2-limitations, read 2027-01-01). This stays at a fifth of it over time; up to three
+  # requests may follow one another, so opening a series does not wait a second between each.
   requests_per_minute: 60
   concurrency: 2
+  burst: 3
   resources:
     requests_per_minute: 180
     concurrency: 3

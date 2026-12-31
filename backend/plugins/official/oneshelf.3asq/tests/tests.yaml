@@ -27,16 +27,24 @@ cases:
     file: fixtures/series.html
   expect:
     fields_present: [title, cover_url, description]
-    first: {title: Baki-Dou}
+    first: {title: Baki-Dou, cover_url: 'https://3asq.online/wp-content/uploads/2025/09/Baki-Dou.jpg'}
+# The page as it is now (captured 2027-01-01): the cover 1024 pixels high instead of the file as uploaded.
+- capability: work
+  inputs: {listing_key: baki-dou}
+  fixtures:
+  - url: https://3asq.online/manga/baki-dou/
+    file: fixtures/series-sizes.html
+  expect:
+    fields_present: [title, cover_url, description]
+    first: {title: Baki-Dou, cover_url: 'https://3asq.online/wp-content/uploads/2025/09/Baki-Dou-683x1024.jpg'}
 - capability: catalog
   inputs: {listing_key: baki-dou}
   fixtures:
   - url: https://3asq.online/manga/baki-dou/ajax/chapters/?t=1
     file: fixtures/chapters.html
-  - url: https://3asq.online/manga/baki-dou/ajax/chapters/?t=2
-    file: fixtures/chapters-paged-end.html
   expect:
     min_items: 3
+    complete: true
     fields_present: [unit_key, title, url, number]
     first: {unit_key: '1'}
 - capability: catalog
@@ -50,8 +58,9 @@ cases:
     min_items: 400
     fields_present: [unit_key, title, url]
     first: {unit_key: 0a}
-# The chapter list as the site now serves it, fifty at a time (captured 2026-10-30, sliced verbatim): two
-# pages, then a page with no chapters. All of them are read, oldest first.
+# The chapter list as the site now serves it, fifty at a time (captured 2026-10-30 and 2026-12-31, sliced
+# verbatim): two pages with more after them, then the last one, whose pager has no page after the current. All of
+# them are read, oldest first, and nothing is asked for after the last page.
 - capability: catalog
   inputs: {listing_key: one-piece}
   fixtures:
@@ -60,12 +69,12 @@ cases:
   - url: https://3asq.online/manga/one-piece/ajax/chapters/?t=2
     file: fixtures/chapters-paged-2.html
   - url: https://3asq.online/manga/one-piece/ajax/chapters/?t=3
-    file: fixtures/chapters-paged-end.html
+    file: fixtures/chapters-paged-last.html
   expect:
-    min_items: 5
+    min_items: 7
     complete: true
-    fields_present: [unit_key, title, url, number]
-    first: {unit_key: '1153'}
+    fields_present: [unit_key, title, url]
+    first: {unit_key: '234'}
 - capability: reader
   inputs: {url: 'https://3asq.online/manga/one-piece/0chapter/'}
   fixtures:

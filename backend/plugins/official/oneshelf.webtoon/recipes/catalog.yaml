@@ -22,7 +22,9 @@ extract:
     # what OneShelf keeps (INV-24), so the episode number is read where the source puts it.
     number: {json: "$.episodeTitle", transforms: [{regex_extract: {pattern: "Ep\\.?\\s*([0-9]+(?:\\.[0-9]+)?)", group: 1}}]}
     volume: {json: "$.episodeTitle", transforms: [{regex_extract: {pattern: "Season\\s*([0-9]+)", group: 1}}]}
-    url: {json: "$.viewerLink", transforms: [normalize_url]}
+    # The link has no host. On m.webtoons.com it only redirects to the same address on www.webtoons.com, which
+    # costs every chapter a second trip (3.75 s against 2.25 s, one try each, 2027-01-01; the same 52 images).
+    url: {json: "$.viewerLink", transforms: [{regex_replace: {pattern: "^/", replacement: "https://www.webtoons.com/"}}, normalize_url]}
     release_date: {json: "$.exposureDateMillis"}
 pagination:
   mode: next_link

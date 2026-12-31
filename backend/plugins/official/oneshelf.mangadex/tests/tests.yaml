@@ -43,7 +43,7 @@ cases:
 - capability: catalog
   inputs: {listing_key: 0b531d71-f321-462d-b7ca-d056564bf8b3, language: en}
   fixtures:
-  - url: https://api.mangadex.org/manga/0b531d71-f321-462d-b7ca-d056564bf8b3/feed?limit=100&offset=0&translatedLanguage[]=en&order[chapter]=asc&order[volume]=asc&includeExternalUrl=0
+  - url: https://api.mangadex.org/manga/0b531d71-f321-462d-b7ca-d056564bf8b3/feed?limit=500&offset=0&translatedLanguage[]=en&order[chapter]=asc&order[volume]=asc&includeExternalUrl=0
     file: fixtures/feed.json
   expect:
     min_items: 1
