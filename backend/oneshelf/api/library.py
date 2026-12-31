@@ -6,6 +6,7 @@ import json
 import math
 import sqlite3
 import zipfile
+from collections.abc import Callable, Coroutine
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
@@ -367,7 +368,9 @@ DOWNLOAD_REQUIRED = "This book has to be downloaded before it can be read."
 async def reader_pages(request: Request, unit_id: str):
     s = services(request)
     try:
-        pages = await s.reader.pages(unit_id)
+        pages = await _while_wanted(request, s.reader.pages(unit_id), asked=lambda: s.reader.on_its_way(unit_id, None))
+        if pages is None:
+            return Response(status_code=204, headers=CONTENT_HEADERS)
     except DownloadRequired:
         return error(409, "DOWNLOAD_REQUIRED", DOWNLOAD_REQUIRED)
     except SourceUnavailable as exc:
@@ -387,28 +390,43 @@ async def reader_pages(request: Request, unit_id: str):
     return {"reading_unit_id": unit_id, "pages": [asdict(p) for p in pages]}
 
 
+async def _while_wanted(request: Request, answering: Coroutine, *, asked: Callable[[], bool] | None = None):
+    """The answer, or None when the browser has gone: what it asked for then gives up its place in the source's
+    queue, so the chapter someone left never goes before the one they opened. With `asked` saying that the source
+    is answering already, it is left to finish: it is kept for the next time, and asking twice costs more."""
+    task = asyncio.create_task(answering)
+    try:
+        while not task.done():
+            if await request.is_disconnected():
+                if asked is not None and asked():
+                    _finishing.add(task)
+                    task.add_done_callback(_finished)
+                return None
+            await asyncio.wait({task}, timeout=0.05)
+        return await task
+    finally:
+        if not task.done() and task not in _finishing:
+            task.cancel()
+            await asyncio.wait({task})
+
+
+_finishing: set[asyncio.Task] = set()
+
+
+def _finished(task: asyncio.Task) -> None:
+    _finishing.discard(task)
+    if not task.cancelled():
+        task.exception()             # nobody is there to be told
+
+
 @router.get("/reader/units/{unit_id}/pages/{index}")
 async def reader_page(request: Request, unit_id: str, index: int, prefetch: bool = False):
     s = services(request)
     known = _known_etags(request)
     try:
-        if prefetch:
-            page_task = asyncio.create_task(s.reader.page(unit_id, index, prefetch=True, known=known))
-            try:
-                while not page_task.done():
-                    if await request.is_disconnected():
-                        return Response(status_code=204, headers=CONTENT_HEADERS)
-                    await asyncio.wait({page_task}, timeout=0.05)
-                page = await page_task
-            finally:
-                if not page_task.done():
-                    page_task.cancel()
-                    try:
-                        await page_task
-                    except asyncio.CancelledError:
-                        pass
-        else:
-            page = await s.reader.page(unit_id, index, prefetch=False, known=known)
+        page = await _while_wanted(request, s.reader.page(unit_id, index, prefetch=prefetch, known=known))
+        if page is None:
+            return Response(status_code=204, headers=CONTENT_HEADERS)
     except TrafficDeferred as exc:
         # A prefetch held back because the source's host is under pressure: the page loop waits and tries
         # again later (pagePreloads.ts honours Retry-After on a 503), instead of adding to the pressure.

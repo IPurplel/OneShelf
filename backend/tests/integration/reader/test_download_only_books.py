@@ -68,8 +68,12 @@ def _add_pdf(env) -> None:
         (new_id(), env.unit, env.root.id, relative, len(content), hashlib.sha256(content).hexdigest(), now, now))
 
 
+async def _still_there():
+    return False
+
+
 def _request(reader):
-    return SimpleNamespace(headers={}, app=SimpleNamespace(state=SimpleNamespace(services=SimpleNamespace(reader=reader))))
+    return SimpleNamespace(headers={}, is_disconnected=_still_there, app=SimpleNamespace(state=SimpleNamespace(services=SimpleNamespace(reader=reader))))
 
 
 def _reader_signals(db) -> list:

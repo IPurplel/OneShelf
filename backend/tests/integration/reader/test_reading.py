@@ -34,6 +34,13 @@ from tests.fixtures.builders import png_bytes
 from tests.fixtures.library import library  # noqa: F401
 
 
+def _request():
+    async def is_disconnected():
+        return False
+
+    return SimpleNamespace(headers={}, is_disconnected=is_disconnected)
+
+
 @pytest.fixture
 def reading(db, tmp_path):
     @asynccontextmanager
@@ -100,7 +107,7 @@ def test_incomplete_reader_group_is_never_served_or_cached(reading, monkeypatch)
             assert cache.count() == 0
             from oneshelf.api import library as library_api
             monkeypatch.setattr(library_api, "services", lambda request: SimpleNamespace(reader=reader))
-            response = await library_api.reader_pages(None, unit)
+            response = await library_api.reader_pages(_request(), unit)
             assert response.status_code == 502
             body = json.loads(response.body)
             assert "incomplete_result" in str(body) and "pages" not in body
@@ -859,7 +866,7 @@ def test_reader_api_keeps_authenticated_failures_separate(monkeypatch):
     from oneshelf.plugins.runtime import AuthRequired
     async def page(*args, **kwargs): raise AuthRequired()
     monkeypatch.setattr(library_api,"services",lambda request: SimpleNamespace(reader=SimpleNamespace(page=page)))
-    response = run(library_api.reader_page(SimpleNamespace(headers={}),"unit",1))
+    response = run(library_api.reader_page(_request(),"unit",1))
     assert response.status_code == 409
     assert json.loads(response.body)["error"]["code"] == "SESSION_REQUIRED"
 
