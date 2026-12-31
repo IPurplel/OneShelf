@@ -320,7 +320,7 @@ class ReaderService:
 
     def listed(self, unit_id: str) -> list | None:
         """The unit's page list when a fresh one is held here, without asking for it. An old one does for the
-        pages kept with it, but the links in it may have expired (Tapas signs them for an hour), and reading
+        pages kept with it, but the links in it may have expired (some are signed for an hour), and reading
         ahead does not ask a source for what it will refuse: the list is renewed first."""
         held = self._descriptors.get(unit_id)
         if held is None or time.monotonic() - held[0] >= DESCRIPTOR_TTL_SECONDS or unit_id in self._renewals:
