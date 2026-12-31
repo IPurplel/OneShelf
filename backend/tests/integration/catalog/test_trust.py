@@ -213,3 +213,22 @@ def test_losing_units_from_a_catalogue_larger_than_sqlites_variable_limit(db, tr
     gone = db.execute("SELECT count(*) FROM reading_units WHERE track_id = ? AND availability = 'unavailable'",
                       (track,)).fetchone()[0]
     assert gone == 10
+
+
+@pytest.mark.parametrize("before", [1, 3, 300])
+def test_an_empty_answer_never_replaces_a_known_list_by_itself(db, trust, track, before):
+    """A maintenance page or a bot check answers 200 with nothing on it, and goes on doing so for hours."""
+    trust.refresh(track, complete(units(before)), plugin_version="1.0.0")
+    for _ in range(3):
+        outcome = trust.refresh(track, complete([]), plugin_version="1.0.0")
+        assert outcome.state == "suspicious" and outcome.lost == before
+    assert trust.trusted_catalog(track).unit_count == before
+    assert all(r["missing_since"] is None for r in unit_rows(db, track))
+    assert trust.refresh(track, complete(units(before)), plugin_version="1.0.0").state == "unchanged"
+
+
+def test_an_empty_list_can_still_be_trusted_by_the_person(db, trust, track):
+    trust.refresh(track, complete(units(3)), plugin_version="1.0.0")
+    outcome = trust.refresh(track, complete([]), plugin_version="1.0.0")
+    trust.trust_catalog(track, outcome.snapshot_id)
+    assert trust.trusted_catalog(track).unit_count == 0

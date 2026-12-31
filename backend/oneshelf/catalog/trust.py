@@ -105,9 +105,13 @@ class CatalogTrust:
                 self._clear_candidates(track_id)
                 return RefreshOutcome("unchanged", current["id"], len(units), len(current_keys), 0, evidence=evidence)
 
-            if self._is_suspicious(current_keys, lost):
+            # A list that comes back empty is far more often a maintenance page or a bot check answered with 200
+            # than a work that lost every unit, however short it was. It is held for the person to decide, and a
+            # second empty answer proves nothing more: the same page is still up.
+            emptied = bool(current_keys) and not new_keys
+            if emptied or self._is_suspicious(current_keys, lost):
                 candidate = self._snapshot(track_id, "suspicious")
-                if candidate is not None and set(self._keys(candidate["id"])) == set(new_keys):
+                if not emptied and candidate is not None and set(self._keys(candidate["id"])) == set(new_keys):
                     self._promote(track_id, snapshot_id, units)
                     return RefreshOutcome("recovered", snapshot_id, len(units), len(current_keys), len(lost), evidence=evidence)
                 self.conn.execute("UPDATE catalog_snapshots SET trust = 'suspicious' WHERE id = ?", (snapshot_id,))
