@@ -1,6 +1,6 @@
 /** The API client. Same-origin, cookie-carrying, and honest about failure (Master §46). */
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
+  constructor(readonly status: number, readonly code: string, message: string, readonly category?: string) {
     super(message);
     this.name = "ApiError";
   }
@@ -30,7 +30,8 @@ async function request<T>(method: string, path: string, options: { body?: unknow
   if (!response.ok) {
     const error = payload?.error ?? {};
     throw new ApiError(response.status, error.code ?? "REQUEST_FAILED",
-      error.message || response.statusText || `Could not complete the request (HTTP ${response.status}).`);
+      error.message || response.statusText || `Could not complete the request (HTTP ${response.status}).`,
+      typeof error.category === "string" ? error.category : undefined);
   }
   return payload as T;
 }

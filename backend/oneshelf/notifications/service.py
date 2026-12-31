@@ -48,6 +48,7 @@ DOWNLOAD_FAILURE_SUMMARIES = {
     "auth_failure": "The source needs you to sign in again before it can be downloaded.",
     "rate_limit": "The source asked OneShelf to slow down. Try again in a little while.",
     "transport": "The source could not be reached. Nothing was saved; try again later.",
+    "access_refused": "The source refused to give it. It may now be for members only, or closed to apps.",
     "media_invalid": "The source sent pages that could not be verified, so nothing was saved.",
     "storage_full": "There is not enough free space where downloads are kept.",
     "storage_unavailable": "The storage location cannot be reached right now.",

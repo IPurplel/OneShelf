@@ -304,6 +304,20 @@ def test_reader_page_reports_source_failures(api, monkeypatch, failure, status, 
         assert "source failed" not in response.json()["error"]["message"]
 
 
+def test_a_failed_source_is_explained_by_what_happened():
+    import json
+
+    from oneshelf.api.sources import source_failed
+
+    def said(category):
+        return json.loads(source_failed(CapabilityError(category, "engine words")).body)["error"]["message"]
+
+    assert "your network may block it" in said("transport")
+    assert "members only" in said("access_refused") and "in a moment" not in said("access_refused")
+    assert "in a moment" in said("server_error")
+    assert all("engine words" not in said(c) and c not in said(c) for c in ("transport", "access_refused", "server_error"))
+
+
 def test_local_pdf_pages_report_unavailable_instead_of_server_error(api):
     client, tmp_path = api
     pdf = make_pdf(tmp_path / "book.pdf")

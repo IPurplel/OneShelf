@@ -228,6 +228,20 @@ describe("Search regressions", () => {
     expect(document.querySelector(".search__retries")?.textContent).toBe("Try failed again");
   });
 
+  it("says why each source failed, one line per reason", async () => {
+    await startSearch("partial");
+    act(() => FakeEventSource.last!.emit("partial", { ...COMPLETE, source_status: {
+      noor: { state: "failed", category: "transport" }, other: { state: "failed", category: "transport" },
+      standard: { state: "failed", category: "access_refused" }, odd: { state: "failed", category: "parser_failure" },
+    } }));
+    const lines = [...document.querySelectorAll(".search__reasons li")].map(line => line.textContent);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^noor, other: the connection failed.*your network may block it/);
+    expect(lines[1]).toMatch(/^standard: the site refused the request/);
+    expect(lines[2]).toMatch(/^odd: OneShelf couldn't read the answer/);
+    expect(document.querySelector(".search__reasons")?.textContent).not.toMatch(/transport|access_refused|parser_failure/);
+  });
+
   it("clears results and status on empty submission, and ignores late stream events", async () => {
     const { user, box } = await startSearch();
     const old = FakeEventSource.last!;

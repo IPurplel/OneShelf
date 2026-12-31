@@ -9,6 +9,7 @@ import { useResource } from "@/api/useApi";
 import { ResultCard } from "./ResultCard";
 import { Icon } from "@/components/Icon";
 import { useI18n } from "@/i18n/i18n";
+import type { StringKey } from "@/i18n/strings";
 import { TRANSITION_EASE, useReducedMotion } from "@/lib/motion";
 import { CATEGORIES, categoryLabel, languageLabel, parseScopes } from "./scopes";
 
@@ -17,6 +18,12 @@ type InstalledSource = { id: string; name: string; state: string; capabilities?:
 // Shown only until the installed sources are known (or if they cannot be read).
 const FALLBACK_CATEGORIES = ["Manga", "Books", "Journal", "Academic books", "Children's books", "Manuscripts"];
 const FALLBACK_LANGUAGES = ["AR"];
+
+/** Why a source gave nothing, by the engine's category: a site that refuses is not a site that is down. */
+const FAILURE_REASONS: Record<string, StringKey> = {
+  transport: "search.reason.transport", timeout: "search.reason.timeout", server_error: "search.reason.server",
+  access_refused: "search.reason.refused", rate_limit: "search.reason.rate", auth_failure: "search.reason.auth",
+};
 
 /**
  * The quick scopes offered are the categories and languages of the sources that can actually search,
@@ -154,8 +161,15 @@ export function SearchScreen() {
     }
   };
 
-  const failedSources = Object.entries(update?.source_status ?? {})
-    .filter(([, status]) => status.state === "failed").map(([id]) => id);
+  const failures = Object.entries(update?.source_status ?? {})
+    .flatMap(([id, status]) => status.state === "failed" ? [{ id, category: status.category }] : []);
+  const failedSources = failures.map(({ id }) => id);
+  // One line per reason, however many sources share it.
+  const reasons = new Map<StringKey, string[]>();
+  for (const { id, category } of failures) {
+    const reason = FAILURE_REASONS[category ?? ""] ?? "search.reason.changed";
+    reasons.set(reason, [...reasons.get(reason) ?? [], sourceName(id)]);
+  }
 
   return (
     <section className="screen">
@@ -226,6 +240,13 @@ export function SearchScreen() {
           && (categories.length > 0 || languages.length > 0)
           ? t("search.noScopeSources")
           : <>{t("search.noSources")} <Link to="/sources">{t("search.addSource")}</Link></>}</p>
+      )}
+
+      {reasons.size > 0 && (
+        <ul className="search__reasons">
+          {[...reasons].map(([reason, names]) =>
+            <li key={reason}>{t(reason, { source: names.join(language === "ar" ? "، " : ", ") })}</li>)}
+        </ul>
       )}
 
       {failedSources.length > 0 && (

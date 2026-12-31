@@ -332,7 +332,7 @@ class RecipeRuntime:
             raise AuthRequired()
         if response.status not in recipe.response.expect_status:
             category = ("server_error" if response.status >= 500 else "not_found" if response.status in (404, 410)
-                        else "unexpected_response")
+                        else "access_refused" if response.status in (401, 403) else "unexpected_response")
             raise _PageFailure(category, f"HTTP {response.status}")
         if len(response.body) >= PARSE_OFF_LOOP_BYTES:
             # A large page takes tens of milliseconds to parse; on a worker thread the server keeps answering.

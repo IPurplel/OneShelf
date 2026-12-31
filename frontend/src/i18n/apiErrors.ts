@@ -54,6 +54,12 @@ const MESSAGES: Record<string, StringKey> = {
   REMAP_REFUSED: "error.code.migrationRefused",
 };
 
+/** Failures of a source where "try again in a moment" would send the reader the wrong way. */
+const SOURCE_FAILURES: Record<string, StringKey> = {
+  transport: "error.source.transport",
+  access_refused: "error.source.refused",
+};
+
 /**
  * Codes whose English server text is engine wording ("parser_failure: …", "No reading unit by that id."):
  * these read from the interface's own sentence in English too. Every other English error keeps the
@@ -65,7 +71,7 @@ const ENGLISH_TOO = new Set(["SOURCE_FAILED", "RATE_LIMITED", "SESSION_REQUIRED"
 export function apiErrorText(error: unknown, language: Language,
                              t: (key: StringKey) => string): string {
   if (!(error instanceof ApiError)) return t("state.offline");
-  const key = MESSAGES[error.code];
+  const key = (error.code === "SOURCE_FAILED" ? SOURCE_FAILURES[error.category ?? ""] : undefined) ?? MESSAGES[error.code];
   if (language === "en") return key && ENGLISH_TOO.has(error.code) ? t(key) : error.message;
   return t(key ?? "state.requestFailed");
 }

@@ -620,3 +620,11 @@ def test_a_numbered_list_that_ends_on_its_last_page_needs_api_15_and_a_page_size
         last_page_package(tmp_path, step=None)
     with pytest.raises(PackageError, match="next selector"):
         last_page_package(tmp_path, next=None)
+
+
+@pytest.mark.parametrize("status,category", [(401, "access_refused"), (403, "access_refused"), (404, "not_found"),
+                                             (418, "unexpected_response"), (503, "server_error")])
+def test_a_public_page_that_is_refused_says_so(tmp_path, status, category):
+    """Standard Ebooks closed its catalogue feed to non-members in 2026: a 401 on a source without accounts."""
+    result = run(RecipeRuntime(package(tmp_path), MemoryFetcher({S + "1": (status, "no")})), "search", query="moon", page=1)
+    assert [i.category for i in result.evidence.issues] == [category] and not result.complete
