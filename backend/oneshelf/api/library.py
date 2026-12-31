@@ -24,6 +24,7 @@ from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.plugins.manager import PluginUnavailable
 from oneshelf.plugins.runtime import AuthRequired, CapabilityError, PageTemporarilyRefused, RateLimited, TrafficDeferred
 from oneshelf.reader.alternatives import alternatives
+from oneshelf.reader.read_ahead import NEXT_PAGES
 from oneshelf.reader.service import DownloadRequired, MarkOperationConflict, SourceUnavailable, StaleProgress
 
 router = APIRouter(prefix="/api")
@@ -600,13 +601,16 @@ async def engagement(request: Request, unit_id: str, body: EngagementBody):
 class ReadAheadBody(BaseModel):
     page: int | None = Field(default=None, ge=1, le=100_000)
     limit: int | None = Field(default=None, ge=1, le=50)
+    # How many first pages of the next unit are made ready before the deep part of this one.
+    next_pages: int = Field(default=NEXT_PAGES, ge=0, le=3)
 
 
 @router.post("/reader/units/{unit_id}/read-ahead", status_code=202)
 async def read_ahead(request: Request, unit_id: str, body: ReadAheadBody):
     """§26.18: have the pages from here on ready, in the background and never more than the setting allows."""
     try:
-        services(request).reader.read_ahead.follow(unit_id, page=body.page, limit=body.limit)
+        services(request).reader.read_ahead.follow(unit_id, page=body.page, limit=body.limit,
+                                                   next_pages=body.next_pages)
     except ValueError as exc:
         return error(404, "UNIT_NOT_FOUND", str(exc))
     return {"reading_unit_id": unit_id}

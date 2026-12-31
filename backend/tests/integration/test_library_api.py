@@ -345,3 +345,16 @@ def test_a_downloaded_page_that_was_replaced_is_sent_again(api):
     os.utime(file, ns=(1, 1))                                # another file under the same name
     again = client.get(url, headers=sent)
     assert again.status_code == 200 and again.headers["ETag"] != first.headers["ETag"]
+
+
+def test_read_ahead_takes_how_much_of_the_next_unit_to_have_ready(api):
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit, following = unit_ids(client, tmp_path, ["irr-1", "irr-2"])
+    path = f"/api/reader/units/{unit}/read-ahead"
+    for wrong in (-1, 4, "many"):
+        assert client.post(path, json={"next_pages": wrong}).status_code == 422
+    assert client.post(path, json={"page": 1, "next_pages": 1}).status_code == 202
+    deadline = time.monotonic() + 10
+    while client.get(f"/api/reader/units/{following}/pages/1?prefetch=1").headers["X-OneShelf-Origin"] != "cache":
+        assert time.monotonic() < deadline

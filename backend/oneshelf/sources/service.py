@@ -222,6 +222,15 @@ class SourceService:
             return False
         return "reader" in package.manifest.capabilities
 
+    def resource_places(self, plugin_id: str) -> int:
+        """How many of this source's images may be on their way at once, as its package declares: in its own
+        budget for resources when it has one, else in the one everything shares."""
+        try:
+            limits = self.plugins.load_active(plugin_id).source.rate_limit
+        except PluginUnavailable:
+            return 1
+        return limits.resources.concurrency if limits.resources is not None else limits.concurrency
+
     def supports_download(self, plugin_id: str) -> bool:
         """Whether the active source supports Core's permanent download pipeline."""
         try:
