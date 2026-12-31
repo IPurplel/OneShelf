@@ -21,10 +21,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+const answer = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+
 function shelf(count: number) {
   const { container } = render(<MemoryRouter><I18nProvider>
     {Array.from({ length: count }, (_, i) =>
-      <WorkCard key={i} work={{ work_id: `w${i}`, title: `Work ${i}`, cover_url: `/api/covers?source=s&url=${i}` }} />)}
+      <WorkCard key={i} work={{ work_id: `w${i}`, title: `Work ${i}`, cover_url: `/api/covers?source=s${i}&url=${i}` }} />)}
   </I18nProvider></MemoryRouter>);
   const cards = [...container.querySelectorAll(".workcard__cover")];
   return { image: (i: number) => cards[i]!.querySelector("img"),
@@ -51,4 +53,18 @@ it("keeps a cover that has loaded, however far the page scrolls", () => {
   fireEvent.load(image(0)!);
   near(0, false);
   expect(image(0)).not.toBeNull();
+});
+
+it("shows a cover OneShelf already keeps while others still wait for their source", async () => {
+  const asked: string[][] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => {
+    asked.push(JSON.parse(String(options.body)).covers);
+    return answer({ kept: ["/api/covers?source=s4&url=4"] });
+  }));
+  const { image, near } = shelf(5);
+  for (const i of [0, 1, 2, 3, 4]) near(i, true);
+  expect(image(4)).toBeNull();
+  await vi.waitFor(() => expect(image(4)).not.toBeNull());
+  expect(image(3)).toBeNull();
+  expect(asked).toEqual([["/api/covers?source=s3&url=3", "/api/covers?source=s4&url=4"]]);   // one question for both
 });

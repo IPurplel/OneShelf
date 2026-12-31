@@ -38,6 +38,18 @@ def test_a_second_browser_does_not_ask_the_source_again(api, monkeypatch):  # no
     assert asked == [COVER]
 
 
+def test_the_page_can_ask_which_covers_are_kept_without_any_source_being_asked(api, monkeypatch):  # noqa: F811
+    client, _ = api
+    other, listing = path(COVER.replace("irregular", "big")), f"/api/covers?source={TS}&listing_key=paged"
+    client.get(path(w=240))
+    client.get(listing)
+    asked = count_requests(client, monkeypatch)
+    answer = client.post("/api/covers/kept", json={"covers": [
+        path(), other, listing, "/api/covers?source=nobody&listing_key=paged", "nonsense"]})
+    assert answer.json() == {"kept": [path(), listing]} and asked == []
+    assert client.post("/api/covers/kept", json={"covers": [path()] * 101}).status_code == 422
+
+
 def test_only_a_works_own_page_asks_for_its_cover_beside_its_other_requests(api, monkeypatch):  # noqa: F811
     client, _ = api
     sources, asked = client.app.state.services.source_service, []

@@ -22,9 +22,11 @@ import math
 import time
 from collections.abc import Awaitable
 from functools import partial
-from urllib.parse import urlsplit
+from typing import Annotated
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Query, Request, Response
+from pydantic import BaseModel, Field
 
 from oneshelf.covers.cache import WIDTHS
 from oneshelf.covers.service import CoverProblem
@@ -47,6 +49,7 @@ HEADERS_LISTING = {**_SECURITY_HEADERS, "Cache-Control": "private, max-age=86400
 LISTING_COVER = "listing_cover"
 NO_COVER_SECONDS = 24 * 3600
 DISCONNECT_POLL_SECONDS = 0.05
+MAX_KEPT_ASKED = 100
 
 
 class _Gone(Exception):
@@ -86,6 +89,32 @@ async def _image_response(request: Request, source: str, package, url: str, widt
     if cover.etag in [tag.strip().removeprefix("W/") for tag in request.headers.get("if-none-match", "").split(",")]:
         return Response(status_code=304, headers=headers)
     return Response(cover.body, media_type=cover.media_type, headers=headers)
+
+
+class KeptBody(BaseModel):
+    """Cover paths this API issued (`/api/covers?...`), as the page holds them."""
+    covers: list[Annotated[str, Field(max_length=8192)]] = Field(max_length=MAX_KEPT_ASKED)
+
+
+@router.post("/covers/kept")
+async def kept_covers(request: Request, body: KeptBody):
+    """Which of these covers are already on this device. No source is asked: the page uses the answer to load
+    those at once, instead of behind covers that wait for a source. Serving one still checks its source's policy."""
+    s = request.app.state.services
+
+    def is_kept(path: str) -> bool:
+        query = parse_qs(urlsplit(path).query)
+        source, url, key = (query.get(name, [""])[0] for name in ("source", "url", "listing_key"))
+        if key and not url:
+            try:
+                version = s.plugins.load_active(source).version
+            except PluginUnavailable:
+                return False
+            language = query.get("language", [""])[0]
+            url = (s.cache.get(source, version, LISTING_COVER, f"{key}|{language}") or {}).get("url") or ""
+        return bool(source and url) and s.covers.cache.has(s.covers.cache.key(source, url))
+
+    return {"kept": [path for path in body.covers if is_kept(path)]}
 
 
 @router.get("/covers")

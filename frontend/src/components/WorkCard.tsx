@@ -84,7 +84,7 @@ export function WorkCard({ work, size = "standard", onOpen, busy = false, proble
     return () => observer.disconnect();
   }, [settled, work.cover_url]);
   // At most a few covers load at once, so they never take every connection the person's taps need.
-  const slot = useCoverSlot(!settled && nearViewport, coverRef);
+  const slot = useCoverSlot(!settled && nearViewport ? work.cover_url! : null, coverRef);
   const languages = Object.entries(work.availability ?? {});
   const sources = work.source_count ?? languages.reduce((total, [, count]) => total + count, 0);
   const shownLanguages = languages.slice(0, SHOWN_LANGUAGES).map(([code]) => languageName(code, language));
