@@ -622,6 +622,35 @@ def test_a_numbered_list_that_ends_on_its_last_page_needs_api_15_and_a_page_size
         last_page_package(tmp_path, next=None)
 
 
+# -- values of one item (API 1.5) -----------------------------------------------------------------------------
+
+def item_values_package(tmp_path, *, api="1.5", **extract):
+    recipes = copy.deepcopy(RECIPES)
+    recipes["search"]["extract"].update({"item_values": {"slug": {"css": "a::attr(href)"}, "art": {"css": "img::attr(alt)"}}},
+                                        **extract)
+    recipes["search"]["extract"]["fields"]["url"] = {"template": "https://site.example{slug}?art={art}"}
+    return package(tmp_path, manifest={**copy.deepcopy(MANIFEST), "api": api}, recipes=recipes)
+
+
+def test_a_field_may_be_composed_of_several_parts_of_its_own_item(tmp_path):
+    """Each item reads its own parts; one that lacks a part has no address, never its neighbour's or half of one."""
+    page = (search_page(("Moon", 1), ("Moonlight", 2), ("Moonrise", 3)))
+    first, second, third = page.split("</a>", 2)
+    page = first + "<img alt='x1'></a>" + second + "</a>" + third.replace("</a>", "<img alt='x3'></a>", 1)
+    fetcher = MemoryFetcher({S + "1": (200, page), S + "2": (200, search_page())})
+    entries = run(RecipeRuntime(item_values_package(tmp_path), fetcher), "search", query="moon", page=1).entries
+    assert [bool(e.url) for e in entries] == [True, False, True]
+    assert entries[0].url.endswith("?art=x1") and entries[2].url.endswith("?art=x3")
+
+
+def test_item_values_need_api_15_and_names_of_their_own(tmp_path):
+    from oneshelf.plugins.package import PackageError
+    with pytest.raises(PackageError, match="need api '1.5'"):
+        item_values_package(tmp_path, api="1.4")
+    with pytest.raises(PackageError, match="already name something else"):
+        item_values_package(tmp_path, values={"slug": {"css": "title::text"}})
+
+
 @pytest.mark.parametrize("status,category", [(401, "access_refused"), (403, "access_refused"), (404, "not_found"),
                                              (418, "unexpected_response"), (503, "server_error")])
 def test_a_public_page_that_is_refused_says_so(tmp_path, status, category):

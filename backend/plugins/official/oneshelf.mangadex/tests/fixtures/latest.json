@@ -1,36 +1,6 @@
 {
  "result": "ok",
- "response": "collection",
  "data": [
-  {
-   "id": "e900135b-8eba-4d29-85c9-db3d5ae885c7",
-   "type": "manga",
-   "attributes": {
-    "title": {
-     "en": "The Ghostly Doctor"
-    },
-    "altTitles": [
-     {
-      "zh-ro": "Guǐyī Fèng Jiǔ"
-     },
-     {
-      "en": "Mesmerizing Ghost Doctor"
-     }
-    ],
-    "description": {
-     "en": "She, the leader of the hidden sect, specializes in poison and assassination. A genius, and a weirdo, in the eyes of others. After dying from an accident, she was reborn in the body of a disfigured lad"
-    },
-    "originalLanguage": "zh",
-    "availableTranslatedLanguages": [
-     "en",
-     "fr",
-     "id",
-     "es-la",
-     "pt-br",
-     "it"
-    ]
-   }
-  },
   {
    "id": "dc07afaa-643a-4bf4-a9d0-b21ecc101736",
    "type": "manga",
@@ -47,7 +17,7 @@
      }
     ],
     "description": {
-     "en": "I met the male lead in the prison. I know he's supposed to be a 19+ tragedy novel male lead, but... Why is he like that?\n\n\"Woof! Woof! Woof! Grrr.\"\n\nIt was said that he was cursed to turn into a beast"
+     "en": "I met the male lead in the prison. I know he's supposed to be a 19+ tragedy novel male lead, but... Why is he like that?\n\n\"Woof! Woof! Woof! Grrr.\"\n\nIt was said"
     },
     "originalLanguage": "ko",
     "availableTranslatedLanguages": [
@@ -56,57 +26,147 @@
      "en",
      "pl"
     ]
-   }
+   },
+   "relationships": [
+    {
+     "id": "714cd71e-85ad-497b-94f9-3c5c375f2bd4",
+     "type": "author"
+    },
+    {
+     "id": "314de0a1-0783-4e86-a3b3-37b5afe21485",
+     "type": "cover_art",
+     "attributes": {
+      "fileName": "9a73fd90-5e32-4284-b2ed-170119adbb8f.png"
+     }
+    }
+   ]
   },
   {
-   "id": "65208a20-4253-42c8-b0e7-56524bbe795b",
+   "id": "56901ae8-aece-4983-96c3-94751c96a8bb",
    "type": "manga",
    "attributes": {
     "title": {
-     "zh-ro": "Xīngjiǎ Húnjiàng Zhuàn"
+     "ja-ro": "Bocchi the Rock! Gaiden - Hiroi Kikuri no Fukazake Nikki"
     },
     "altTitles": [
      {
-      "en": "Legend of Star General"
+      "ja": "ぼっち・ざ・ろっく！外伝　廣井きくりの深酒日記"
      },
      {
-      "zh": "星甲魂将传"
+      "en": "Bocchi the Rock! Side Story: Hiroi Kikuri's Heavy Drinking Diary"
      }
     ],
     "description": {
-     "en": "Song Yunxiang, the last Star Soul General of the Human Race, brought the system back to the campus era.  When he was a teenager, he was blinded by the incomplete soul, because he was weak and could on"
-    },
-    "originalLanguage": "zh",
-    "availableTranslatedLanguages": [
-     "en",
-     "pt-br",
-     "id"
-    ]
-   }
-  },
-  {
-   "id": "84cb7ca0-78a8-4b7a-8a20-6fa9e67809d1",
-   "type": "manga",
-   "attributes": {
-    "title": {
-     "ja-ro": "Tetsunabe no Jan! R: Choujou Sakusen"
-    },
-    "altTitles": [
-     {
-      "ja": "鉄鍋のジャン!R 頂上作戦"
-     },
-     {
-      "en": "Iron Wok Jan! R: The Summit Operations"
-     }
-    ],
-    "description": {
-     "en": "On the stage of the ultimate showdown at the summit of Japan's Chinese culinary world, he reappears...\nThe legendary \"most fearsome chef\", Akiyama Jan, makes his shocking return!!"
+     "en": "25 years old Kikuri Hiroi is a \"genius bassist\" who leads the indie band \"SICK HACK\" and loves alcohol. She often gets drunk and breaks the equipment inside con"
     },
     "originalLanguage": "ja",
     "availableTranslatedLanguages": [
-     "en"
+     "ru",
+     "pt-br",
+     "es-la",
+     "id",
+     "vi",
+     "en",
+     "fr",
+     "tr"
     ]
-   }
+   },
+   "relationships": [
+    {
+     "id": "e878caa1-b648-49fd-983c-e9d7f7231258",
+     "type": "author"
+    },
+    {
+     "id": "04d4b838-30a4-4572-b687-c489a495d243",
+     "type": "cover_art",
+     "attributes": {
+      "fileName": "ae155086-870a-46e7-904a-1db032014229.jpg"
+     }
+    }
+   ]
+  },
+  {
+   "id": "a035881e-cb26-4dab-8e7b-51bcfb2fa738",
+   "type": "manga",
+   "attributes": {
+    "title": {
+     "en": "The World Is Mine"
+    },
+    "altTitles": [
+     {
+      "en": "TWIM"
+     },
+     {
+      "ja": "ザ・ワールド・イズ・マイン"
+     }
+    ],
+    "description": {
+     "en": "Meet Mon, a violent killer faithful only to his own eruptive desires, and his timid companion Toshi, a demolition-devil with a fanatical thirst for destruction."
+    },
+    "originalLanguage": "ja",
+    "availableTranslatedLanguages": [
+     "vi",
+     "es-la",
+     "ar",
+     "pt-br",
+     "en",
+     "id"
+    ]
+   },
+   "relationships": [
+    {
+     "id": "96eb3d6a-c20c-42b2-97ee-cfd6074e1773",
+     "type": "author"
+    },
+    {
+     "id": "96bd5e5e-f93a-4f66-a755-2d38429704b2",
+     "type": "cover_art",
+     "attributes": {
+      "fileName": "fa3da87f-4f0a-4b47-bd39-b59920ed563a.jpg"
+     }
+    }
+   ]
+  },
+  {
+   "id": "de88d169-8516-49f3-968a-69e1bdbd257b",
+   "type": "manga",
+   "attributes": {
+    "title": {
+     "ja-ro": "999-goushitsu"
+    },
+    "altTitles": [
+     {
+      "ja": "９９９号室"
+     },
+     {
+      "en": "Room 999"
+     }
+    ],
+    "description": {
+     "en": "The extraordinary daily life of Courier Proxy Unit 1871.\n“Citizens! Time to rise!”\n“A sound nation is built with sound people!”\n“Sound people are created with n"
+    },
+    "originalLanguage": "ja",
+    "availableTranslatedLanguages": [
+     "es-la",
+     "id",
+     "vi",
+     "en",
+     "pl"
+    ]
+   },
+   "relationships": [
+    {
+     "id": "a399390c-71c0-4004-8a6c-704d6f5fa650",
+     "type": "author"
+    },
+    {
+     "id": "e0ebf59a-aa65-4c22-8a6b-2dfe3693c67f",
+     "type": "cover_art",
+     "attributes": {
+      "fileName": "3208b080-a60a-4f01-b74b-bbd59f408620.jpg"
+     }
+    }
+   ]
   }
  ],
  "limit": 20,

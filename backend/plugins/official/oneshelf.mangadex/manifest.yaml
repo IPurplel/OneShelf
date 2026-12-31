@@ -2,7 +2,7 @@ schema: oneshelf.osp/1
 id: oneshelf.mangadex
 name: "MangaDex · Manga · Multi"
 version: 1.2.0
-api: '1.4'
+api: '1.5'
 description: >-
   MangaDex through its public JSON API. Search, work metadata, the chapter feed for one language and
   reader pages from the at-home server, and two browse lists for Discover: Latest (by newest

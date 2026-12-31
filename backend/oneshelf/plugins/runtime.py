@@ -225,9 +225,13 @@ def required_fields(recipe: Recipe) -> list[str]:
 
 def resolve_values(document: Any, extract) -> dict[str, Any]:
     """Document-level values a template may use; read once per page, never per item."""
+    return _first_values(document, extract.values)
+
+
+def _first_values(node: Any, specs: dict[str, Any]) -> dict[str, Any]:
     resolved: dict[str, Any] = {}
-    for name, spec in extract.values.items():
-        raw = _raw_for(document, spec)
+    for name, spec in specs.items():
+        raw = _raw_for(node, spec)
         resolved[name] = raw[0] if raw else None
     return {k: v for k, v in resolved.items() if v is not None}
 
@@ -518,8 +522,11 @@ class RecipeRuntime:
             page_fields = []
             for node in item_nodes:
                 position += 1
+                known = page_values
+                if recipe.extract.item_values:
+                    known = {**page_values, **_first_values(node, recipe.extract.item_values)}
                 fields = self._extract_fields(recipe, node, response.url, recipe.extract.fields, evidence.issues,
-                                              page_values, inputs=values, position=position)
+                                              known, inputs=values, position=position)
                 if text_units and isinstance(fields.get("html"), str):
                     # Sanitised here, so no caller ever holds unsanitised source markup (Master §27).
                     try:

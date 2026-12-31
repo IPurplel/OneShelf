@@ -3,12 +3,15 @@ inputs: [offset]
 # Newest first: the series whose latest chapter went up most recently. The same fields and keys as `search`,
 # so a result opens the same Work; the API's default content ratings apply here as they do there.
 request:
-  url: "{base_url}/manga?limit=20&offset={offset}&order[latestUploadedChapter]=desc"
+  url: "{base_url}/manga?limit=20&offset={offset}&order[latestUploadedChapter]=desc&includes[]=cover_art"
   headers: {Accept: application/json}
 response:
   format: json
 extract:
   items: {json: "$.data[*]"}
+  item_values:
+    manga_id: {json: "$.id"}
+    cover_file: {json: "$.relationships[*].attributes.fileName"}
   fields:
     listing_key: {json: "$.id", required: true}
     title: {json: "$.attributes.title[*]", required: true}
@@ -16,6 +19,7 @@ extract:
     description: {json: "$.attributes.description[*]"}
     language: {json: "$.attributes.originalLanguage"}
     available_languages: {json: "$.attributes.availableTranslatedLanguages[*]", all: true}
+    cover_url: {template: "https://uploads.mangadex.org/covers/{manga_id}/{cover_file}.256.jpg"}
 pagination:
   mode: offset
   start: 0

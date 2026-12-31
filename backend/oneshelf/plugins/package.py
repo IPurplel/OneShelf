@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from oneshelf.integrity.validators import _unsafe_entry_name
 from oneshelf.net.domains import host_allowed
 from oneshelf.plugins.schema import (
-    COUNT_ITEMS_API, FIELDS, LAST_PAGE_API, LIST_CAPABILITIES, NATIVE_PROFILE_API, RATE_BURST_API, RESOURCE_BUDGET_API,
+    COUNT_ITEMS_API, FIELDS, ITEM_VALUES_API, LAST_PAGE_API, LIST_CAPABILITIES, NATIVE_PROFILE_API, RATE_BURST_API, RESOURCE_BUDGET_API,
     TEXT_UNITS_API, Manifest, Recipe, SourceConfig,
     TestSuite, is_text_reader,
 )
@@ -133,17 +133,20 @@ def _derive_permissions(manifest: Manifest) -> frozenset[str]:
 
 
 def validate_templates(extract, *, capability: str, inputs: list[str]) -> None:
-    """A template may only use document values, the current item and the recipe's own inputs."""
+    """A template may only use document values, the item's own values, the current item and the recipe's inputs."""
     from oneshelf.plugins.runtime import template_names
 
-    known = set(extract.values) | {"item"} | set(inputs) | ({"position"} if capability in LIST_CAPABILITIES else set())
+    given = set(extract.values) | {"item"} | set(inputs) | ({"position"} if capability in LIST_CAPABILITIES else set())
+    if shadowed := sorted(given & set(extract.item_values)):
+        raise PackageError(f"recipes/{capability}: item_values {shadowed} already name something else")
+    known = given | set(extract.item_values)
     for name, spec in extract.fields.items():
         if spec.template is None:
             continue
         unknown = sorted(template_names(spec.template) - known)
         if unknown:
             raise PackageError(f"recipes/{capability}: template for {name!r} uses unknown names {unknown}")
-    for value_name, spec in extract.values.items():
+    for value_name, spec in [*extract.values.items(), *extract.item_values.items()]:
         if spec.template is not None:
             raise PackageError(f"recipes/{capability}: value {value_name!r} must read the document, not a template")
 
@@ -159,7 +162,7 @@ def _api_12_features(recipe: Recipe) -> list[str]:
     from oneshelf.plugins.runtime import template_names
 
     extract, pagination = recipe.extract, recipe.pagination
-    specs = [*extract.fields.values(), *extract.values.values(), extract.items, pagination.total, pagination.next]
+    specs = [*extract.fields.values(), *extract.values.values(), *extract.item_values.values(), extract.items, pagination.total, pagination.next]
     used = []
     if "html" in extract.fields or any(spec is not None and spec.markup is not None for spec in specs):
         used.append("text units (html, markup)")
@@ -273,6 +276,12 @@ def _cross_validate(manifest: Manifest, source: SourceConfig, recipes: dict[str,
             # An older Core reads such a list to its page cap and never calls it complete, so it must refuse it.
             raise PackageError(f"recipes/{capability}: stop_when no_next with {recipe.pagination.mode} needs api "
                                f"'{LAST_PAGE_API[0]}.{LAST_PAGE_API[1]}' or newer in manifest.yaml")
+        if recipe.extract.item_values:
+            if recipe.extract.items is None:
+                raise PackageError(f"recipes/{capability}: item_values need an items selector")
+            if not _api_at_least(manifest.api, ITEM_VALUES_API):
+                raise PackageError(f"recipes/{capability}: item_values need api "
+                                   f"'{ITEM_VALUES_API[0]}.{ITEM_VALUES_API[1]}' or newer in manifest.yaml")
 
     for index, case in enumerate(tests.cases):
         expect = case.expect

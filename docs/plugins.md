@@ -147,6 +147,9 @@ Two rules exist because real sources need them, and neither widens the security 
   have is refused when the package is validated. In a list, `{position}` (API 1.2) is the item's 1-based
   place in the whole list, across pages — for a source whose only identity for an entry is where it stands,
   such as Sefaria's list of chapter lengths (`{listing_key}.{position}` is chapter *n*).
+  `item_values` (API 1.5) reads named values from each item, for a field made of several of its parts:
+  MangaDex's search builds a cover's address from the item's id and its file name, which saves a request for
+  every work's own page.
 - **`{url}` as the whole request** lets a recipe follow a URL the source's own catalogue produced (§8). The
   egress policy still decides whether that URL may be fetched, so an adapter cannot be steered elsewhere.
 - **`{key:segments}`** (API 1.2) puts a key that is itself a short path (`00500/00597`, `work/chapter`) into

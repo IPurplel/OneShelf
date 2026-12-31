@@ -20,6 +20,7 @@ COUNT_ITEMS_API = (1, 3)
 RATE_BURST_API = (1, 4)
 RESOURCE_BUDGET_API = (1, 4)
 LAST_PAGE_API = (1, 5)
+ITEM_VALUES_API = (1, 5)
 MAX_SELECTOR = 512
 MAX_TEMPLATE = 512
 MAX_PAGES_CAP = 1000
@@ -269,6 +270,9 @@ class Extract(Strict):
     # Values read once per page and reusable by templates (a base URL, a hash, a token in the body).
     values: dict[str, FieldSpec] = Field(default_factory=dict, max_length=8)
     items: FieldSpec | None = None
+    # Values read from each item, for a field composed of several of its parts: a cover's address made of the
+    # item's id and its file name (API 1.5).
+    item_values: dict[str, FieldSpec] = Field(default_factory=dict, max_length=8)
     # Generate N virtual items (1..N) from a page count instead of selecting them (API 1.3).
     # Each virtual item has {position} = {item} = its 1-based number — for sources whose page list
     # is a count and a URL template, not an array of entries (Noorbook, scanned PDFs).

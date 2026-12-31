@@ -1,12 +1,16 @@
 capability: search
 inputs: [query, offset]
+# The answer names each series' cover file, so a result needs no request of its own to show its cover.
 request:
-  url: "{base_url}/manga?title={query}&limit=20&offset={offset}&order[relevance]=desc"
+  url: "{base_url}/manga?title={query}&limit=20&offset={offset}&order[relevance]=desc&includes[]=cover_art"
   headers: {Accept: application/json}
 response:
   format: json
 extract:
   items: {json: "$.data[*]"}
+  item_values:
+    manga_id: {json: "$.id"}
+    cover_file: {json: "$.relationships[*].attributes.fileName"}
   fields:
     listing_key: {json: "$.id", required: true}
     title: {json: "$.attributes.title[*]", required: true}
@@ -14,6 +18,7 @@ extract:
     description: {json: "$.attributes.description[*]"}
     language: {json: "$.attributes.originalLanguage"}
     available_languages: {json: "$.attributes.availableTranslatedLanguages[*]", all: true}
+    cover_url: {template: "https://uploads.mangadex.org/covers/{manga_id}/{cover_file}.256.jpg"}
 pagination:
   mode: offset
   start: 0
