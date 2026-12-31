@@ -622,8 +622,15 @@ describe("Sequential Reader", () => {
     // One page is on screen; §26.18's band is fetched quietly around it.
     await waitFor(() => expect(screen.getAllByRole("img", { name: /page \d/i })).toHaveLength(1));
     fireEvent.load(screen.getByRole("img", { name: /page 30/i }));
-    await waitFor(() => expect(calls.filter((call) => call.url.includes("?prefetch=1"))).toHaveLength(19));
-    const prefetched = calls.filter((call) => call.url.includes("?prefetch=1"))
+    const asked = () => calls.filter((call) => call.url.includes("/u2/") && call.url.includes("?prefetch=1"));
+    await waitFor(() => expect(asked()).toHaveLength(2));
+    // The two pages about to be turned to go first; the rest waits for the next chapter's first page, or for
+    // the news that it cannot be had, as here.
+    expect(asked().map((call) => call.url)).toEqual(
+      [31, 32].map((page) => `/api/reader/units/u2/pages/${page}?prefetch=1`));
+    act(() => { vi.advanceTimersByTime(5000); });
+    await waitFor(() => expect(asked()).toHaveLength(19));
+    const prefetched = asked()
       .map((call) => Number(call.url.split("/").pop()!.split("?")[0]))
       .sort((a, b) => a - b);
 

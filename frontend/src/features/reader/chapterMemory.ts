@@ -171,6 +171,13 @@ export class ChapterMemory {
 
   // -- getting a chapter ready ----------------------------------------------------------------------
 
+  /** Whether nothing more is to be waited for before this chapter can open: its first page is here, or cannot be had now. */
+  settled(unitId: string): boolean {
+    const chapter = this.chapters.get(unitId);
+    return !this.warmable(unitId) || this.kinds.get(this.shown?.trackId ?? "")?.text === true
+      || (chapter !== undefined && (chapter.held.size > 0 || Date.now() - chapter.failedAt < FAILED_MS));
+  }
+
   /** Have the page a chapter would open on, and up to `pages` from there, ready in this browser. */
   warm(unitId: string, pages = 1): void {
     const wanted = Math.min(Math.max(1, pages), MAX_PAGES_AHEAD);

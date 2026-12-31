@@ -39,6 +39,8 @@ const READ_AHEAD_STEP = 3;
 const NEXT_PAGES = 2;
 /** The next chapter is warmed once the next pages of this one are here, or after this long when they are not. */
 const WARM_NEXT_MS = 5000;
+/** The pages that go before the next chapter's first one; the rest of the band waits until that one is here. */
+const NEAR_PAGES = 2;
 const NO_PAGES: Page[] = [];
 
 /** Where a chapter was left, as this visit remembers it; the library's own answer always follows (§26.15). */
@@ -614,6 +616,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
     };
   }, [id]);
 
+  const nextSettled = next === null || chapters.settled(next.id);
   useEffect(() => {
     const pool = preloads.current;
     if (pool?.unitId !== id) return;
@@ -625,10 +628,12 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
       pool.update([], visibleIndexes, readyUnit === id ? foregroundPage : null);
       return;
     }
-    const band = preloadBand(pages, index, visible.length, preload).filter((page) => !chapters.page(id, page.index));
+    // Everything asked for now stands in the same queue in front of the source, so the far pages wait their turn.
+    const band = preloadBand(pages, index, visible.length, preload).slice(0, nextSettled ? undefined : NEAR_PAGES)
+      .filter((page) => !chapters.page(id, page.index));
     pool.update(band.map((page) => page.index), visibleIndexes, foregroundPage);
   }, [id, pages, index, visible.length, settings.mode, readyUnit,
-      preload.preload_next, preload.preload_previous, loaded]);
+      preload.preload_next, preload.preload_previous, loaded, nextSettled]);
 
   // The server reads ahead of the page on screen, once that page is here: into the next chapter too, and in
   // Long Strip as well, where the browser itself only loads what is about to be scrolled to.
@@ -652,8 +657,8 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const nearEnd = pages.length > 0 && (atEnd || index >= pages.length - 2);
   const heldPage = (page: Page) => chapters.page(id, page.index) ?? currentPreloads?.page(page.index);
   const here = (page: Page) => loaded.has(page.index) || heldPage(page) !== undefined;
-  const nearHere = shownPages.length > 0 && shownPages.slice(index, index + visiblePages(pages, index, settings).length + 2)
-    .slice(0, 4).every(here);
+  const nearHere = shownPages.length > 0 && shownPages.slice(index, index + (settings.mode === "long_strip" ? 1 : visible.length) + NEAR_PAGES)
+    .every(here);
   const nextId = next?.id ?? null;
   useEffect(() => {
     if (nextId === null || readyUnit !== id) return;
