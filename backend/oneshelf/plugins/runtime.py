@@ -558,6 +558,16 @@ class RecipeRuntime:
             if pagination.stop_when == "empty_items" and not item_nodes:
                 complete, evidence.stop_reason = True, "empty_page"
                 break
+            if pagination.stop_when == "no_next" and pagination.mode in ("page_number", "offset"):
+                if not item_nodes:
+                    complete, evidence.stop_reason = True, "empty_page"
+                    break
+                # Two signs, not one: no link onwards and a page that is not full. A site that changes its page
+                # markup then costs the usual extra request instead of silently cutting a long list short.
+                if (len(item_nodes) < pagination.step
+                        and not self._field(document, pagination.next, response.url, evidence.issues)):
+                    complete, evidence.stop_reason = True, "last_page"
+                    break
             if pagination.stop_when == "total_count":
                 if evidence.total_expected is None:
                     total = self._field(document, pagination.total, response.url, evidence.issues)

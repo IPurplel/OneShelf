@@ -129,6 +129,12 @@ pagination:
   total: {json: "$.total"}
 ```
 
+`stop_when` says how a list proves that it is finished: `empty_items` (a page with nothing on it), `total_count`,
+`not_found`, or `no_next` (the page shows no link to another; `next` finds that link). With `page_number` and `offset`,
+`no_next` needs `api: '1.5'` and a `step` (how many items a full page has), and saves the request for an empty page past
+the end. A page that is full but shows no next link is not believed to be the last: the next page is asked for, so a site
+that changes its markup costs one request rather than half the list.
+
 Field values come from exactly one of `css`, `xpath`, `json` or `template`, optionally through a transform
 pipeline (`trim`, `extract_number`, `normalize_arabic`, `html_decode`, `url_decode`, `base64_decode`,
 `normalize_url`, `parse_date`, `replace`, `regex_extract`, `regex_replace`, `split`, `join`).

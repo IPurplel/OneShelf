@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from oneshelf.integrity.validators import _unsafe_entry_name
 from oneshelf.net.domains import host_allowed
 from oneshelf.plugins.schema import (
-    COUNT_ITEMS_API, FIELDS, LIST_CAPABILITIES, NATIVE_PROFILE_API, RATE_BURST_API, RESOURCE_BUDGET_API,
+    COUNT_ITEMS_API, FIELDS, LAST_PAGE_API, LIST_CAPABILITIES, NATIVE_PROFILE_API, RATE_BURST_API, RESOURCE_BUDGET_API,
     TEXT_UNITS_API, Manifest, Recipe, SourceConfig,
     TestSuite, is_text_reader,
 )
@@ -268,6 +268,11 @@ def _cross_validate(manifest: Manifest, source: SourceConfig, recipes: dict[str,
         if recipe.extract.count is not None and not _api_at_least(manifest.api, COUNT_ITEMS_API):
             raise PackageError(f"recipes/{capability}: count-generated items need api "
                                f"'{COUNT_ITEMS_API[0]}.{COUNT_ITEMS_API[1]}' or newer in manifest.yaml")
+        if (recipe.pagination.stop_when == "no_next" and recipe.pagination.mode in ("page_number", "offset")
+                and not _api_at_least(manifest.api, LAST_PAGE_API)):
+            # An older Core reads such a list to its page cap and never calls it complete, so it must refuse it.
+            raise PackageError(f"recipes/{capability}: stop_when no_next with {recipe.pagination.mode} needs api "
+                               f"'{LAST_PAGE_API[0]}.{LAST_PAGE_API[1]}' or newer in manifest.yaml")
 
     for index, case in enumerate(tests.cases):
         expect = case.expect

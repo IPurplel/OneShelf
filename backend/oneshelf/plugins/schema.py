@@ -12,13 +12,14 @@ from oneshelf.net.domains import DomainRuleError, normalize_rule
 from oneshelf.plugins import jsonpath
 from oneshelf.plugins.transforms import TransformError, _compile, validate_pipeline
 
-API_MAJOR, API_MINOR = 1, 4
+API_MAJOR, API_MINOR = 1, 5
 NATIVE_PROFILE_API = (1, 3)
 # Features and the plugin API that introduced them; a package using one must declare at least that API.
 TEXT_UNITS_API = (1, 2)
 COUNT_ITEMS_API = (1, 3)
 RATE_BURST_API = (1, 4)
 RESOURCE_BUDGET_API = (1, 4)
+LAST_PAGE_API = (1, 5)
 MAX_SELECTOR = 512
 MAX_TEMPLATE = 512
 MAX_PAGES_CAP = 1000
@@ -287,6 +288,9 @@ class Pagination(Strict):
     start: int = Field(default=1, ge=0)
     step: int | None = Field(default=None, ge=1, le=10_000)
     max_pages: int = Field(default=1, ge=1, le=MAX_PAGES_CAP)
+    # `no_next`: the page itself says whether another follows (`next` finds it), so no request is spent on an
+    # empty page past the end. With page_number and offset it needs API 1.5; there `step`, the number of items on
+    # a full page, guards it: a full page without a next link is not believed to be the last.
     stop_when: Literal["empty_items", "total_count", "no_next", "not_found"] | None = None
     total: FieldSpec | None = None
     next: FieldSpec | None = None
@@ -296,10 +300,14 @@ class Pagination(Strict):
     def _consistent(self) -> Pagination:
         if self.mode == "next_link" and self.next is None:
             raise ValueError("next_link pagination needs a next selector")
+        if self.stop_when == "no_next" and (self.next is None or self.mode == "none"):
+            raise ValueError("no_next completion needs a paginated mode and a next selector")
         if self.stop_when == "total_count" and self.total is None:
             raise ValueError("total_count completion needs a total selector")
         if self.mode == "offset" and self.step is None:
             raise ValueError("offset pagination needs a step")
+        if self.stop_when == "no_next" and self.mode == "page_number" and self.step is None:
+            raise ValueError("no_next with page_number needs a step: how many items a full page has")
         return self
 
 
