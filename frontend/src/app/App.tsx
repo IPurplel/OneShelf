@@ -16,6 +16,9 @@ import { LoadingState } from "@/components/LoadingState";
 import { DESTINATIONS, destinationForPath } from "./navigation";
 import { routes } from "./routes";
 
+/** The chapters of the reader are one screen: going on to the next one neither fades it out nor builds it again. */
+const screenOf = (pathname: string) => (pathname.startsWith("/read/") ? "/read" : pathname);
+
 function Layout() {
   const { t } = useI18n();
   const [panel, setPanel] = useState<null | "notifications" | "attention" | "more">(null);
@@ -28,6 +31,7 @@ function Layout() {
   // A new screen starts at its top, with focus on it, as a page load would (WCAG 2.4.3). The first screen
   // is a real page load: focus stays at the document start, so the skip link is still the first stop.
   const firstScreen = useRef(true);
+  const screen = screenOf(location.pathname);
   useEffect(() => {
     if (firstScreen.current) {
       firstScreen.current = false;
@@ -35,7 +39,7 @@ function Layout() {
     }
     window.scrollTo({ top: 0 });
     mainRef.current?.focus({ preventScroll: true });
-  }, [location.pathname]);
+  }, [screen]);
 
   return (
     <div className="layout">
@@ -49,7 +53,7 @@ function Layout() {
         <Header onOpenNotifications={() => setPanel("notifications")} onOpenAttention={() => setPanel("attention")} />
         <main id="main" ref={mainRef} className="layout__main" tabIndex={-1}>
           <m.div
-            key={location.pathname}
+            key={screen}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={TRANSITION_EASE}

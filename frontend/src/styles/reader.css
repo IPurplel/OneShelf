@@ -196,6 +196,14 @@ img.reader__page { background: #fff; }
               rgba(28, 27, 24, 0.05) 70%);
 }
 
+/* A chapter that is still on its way keeps a page's place, and says so only when the wait can be felt. */
+.reader__waiting { display: grid; place-items: center; min-block-size: calc(100vh - 112px); }
+.reader__stage > .reader__waiting, .reader__stage[data-mode="single"][data-fit] > .reader__waiting,
+.reader__stage[data-mode="double"][data-fit] > .reader__waiting { inline-size: min(100%, 900px); }
+.reader__waitingNote { color: var(--reader-chrome-muted); animation: reader-waiting-note 200ms 500ms both; }
+.reader--white .reader__waitingNote { color: inherit; }
+@keyframes reader-waiting-note { from { opacity: 0; } to { opacity: 1; } }
+
 /* §26.16: which source this is, said quietly — it sits beside the unit, not above it. */
 .reader__source {
   flex: none;

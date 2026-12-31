@@ -179,8 +179,10 @@ describe("Sequential Reader", () => {
     stub();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
-    const first = (await screen.findAllByRole("img", { name: /page \d/i }))[0]!;
-    expect(first).toHaveAttribute("loading", "lazy");
+    const [first, second] = await screen.findAllByRole("img", { name: /page \d/i });
+    // In Long Strip the page the chapter opens on goes first; the others wait to be scrolled near.
+    expect(first).toHaveAttribute("loading", "eager");
+    expect(second).toHaveAttribute("loading", "lazy");
 
     await user.click(screen.getByRole("button", { name: /reader settings/i }));
     await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
@@ -642,7 +644,7 @@ describe("Sequential Reader", () => {
     fireEvent.load(page);
     act(() => { vi.advanceTimersByTime(300); });
     await waitFor(() => expect(asked()).toHaveLength(1));
-    expect(asked()[0]!.body).toEqual({ page: 31 });
+    expect(asked()[0]!.body).toEqual({ page: 31, next_pages: 2 });
   });
 
   it("shows the work it was handed instead of asking for it again", async () => {
@@ -858,7 +860,8 @@ describe("Sequential Reader", () => {
     expect(screen.getByRole("img", { name: /page 2/i })).toHaveAttribute("src", "/api/reader/units/u2/pages/2?retry=1");
     fireEvent.error(screen.getByRole("img", { name: /page 2/i }));
 
-    await user.click(within(failure).getByRole("button", { name: /repair from the source/i }));
+    await user.click(within(screen.getByRole("group", { name: /could not be loaded/i }))
+      .getByRole("button", { name: /repair from the source/i }));
     const repair = calls.find((call) => call.method === "POST" && call.url === "/api/downloads");
     expect(repair?.body).toEqual({ unit_ids: ["u2"], repair: true });
   });
