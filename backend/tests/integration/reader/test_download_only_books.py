@@ -69,7 +69,7 @@ def _add_pdf(env) -> None:
 
 
 def _request(reader):
-    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(services=SimpleNamespace(reader=reader))))
+    return SimpleNamespace(headers={}, app=SimpleNamespace(state=SimpleNamespace(services=SimpleNamespace(reader=reader))))
 
 
 def _reader_signals(db) -> list:

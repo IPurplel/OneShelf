@@ -24,6 +24,7 @@ from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.plugins.manager import PluginUnavailable
 from oneshelf.plugins.runtime import AuthRequired, CapabilityError, PageTemporarilyRefused, RateLimited, TrafficDeferred
 from oneshelf.reader.alternatives import alternatives
+from oneshelf.reader.read_ahead import NEXT_PAGES
 from oneshelf.reader.service import DownloadRequired, MarkOperationConflict, SourceUnavailable, StaleProgress
 
 router = APIRouter(prefix="/api")
@@ -41,11 +42,16 @@ _READER_SECURITY = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 CONTENT_HEADERS = {**_READER_SECURITY, "Cache-Control": "no-store"}
-_CACHE_BY_ORIGIN = {
-    "local": "private, max-age=604800, immutable",
-    "cache": "private, max-age=86400",
-    "online": "private, max-age=3600",
-}
+# A page is used from the browser's own cache at once, and for a week: within the hour without a word, after it
+# while the browser asks in the background whether it is still the same (its ETag). So going back to a chapter
+# costs no wait and no bytes, and a chapter that was downloaded again or replaced does not stay wrong for days.
+_PAGE_CACHE = "private, max-age=3600, stale-while-revalidate=604800"
+
+
+def _known_etags(request: Request) -> frozenset[str]:
+    """The strong form of each etag in If-None-Match: what the browser already has of this page."""
+    sent = request.headers.get("if-none-match", "")
+    return frozenset(tag for part in sent.split(",") if (tag := part.strip().removeprefix("W/").strip('"')))
 
 
 class EnqueueBody(BaseModel):
@@ -384,9 +390,10 @@ async def reader_pages(request: Request, unit_id: str):
 @router.get("/reader/units/{unit_id}/pages/{index}")
 async def reader_page(request: Request, unit_id: str, index: int, prefetch: bool = False):
     s = services(request)
+    known = _known_etags(request)
     try:
         if prefetch:
-            page_task = asyncio.create_task(s.reader.page(unit_id, index, prefetch=True))
+            page_task = asyncio.create_task(s.reader.page(unit_id, index, prefetch=True, known=known))
             try:
                 while not page_task.done():
                     if await request.is_disconnected():
@@ -401,7 +408,7 @@ async def reader_page(request: Request, unit_id: str, index: int, prefetch: bool
                     except asyncio.CancelledError:
                         pass
         else:
-            page = await s.reader.page(unit_id, index, prefetch=False)
+            page = await s.reader.page(unit_id, index, prefetch=False, known=known)
     except TrafficDeferred as exc:
         # A prefetch held back because the source's host is under pressure: the page loop waits and tries
         # again later (pagePreloads.ts honours Retry-After on a 503), instead of adding to the pressure.
@@ -422,9 +429,12 @@ async def reader_page(request: Request, unit_id: str, index: int, prefetch: bool
         return _temporary_reader_error(exc)
     except CapabilityError as exc:
         return source_failed(exc)
-    cache = _CACHE_BY_ORIGIN.get(page.origin, "no-store")
-    return Response(page.data, media_type="application/octet-stream",
-                    headers={**_READER_SECURITY, "Cache-Control": cache, "X-OneShelf-Origin": page.origin})
+    headers = {**_READER_SECURITY, "Cache-Control": _PAGE_CACHE, "X-OneShelf-Origin": page.origin}
+    if page.etag is not None:
+        headers["ETag"] = f'"{page.etag}"'
+    if page.unchanged:
+        return Response(status_code=304, headers=headers)
+    return Response(page.data, media_type="application/octet-stream", headers=headers)
 
 
 MEDIA_TYPES = {"pdf": "application/pdf", "epub": "application/epub+zip", "cbz": "application/vnd.comicbook+zip",
@@ -564,8 +574,8 @@ async def read_progress(request: Request, unit_id: str):
 @router.post("/reader/units/{unit_id}/progress")
 async def set_progress(request: Request, unit_id: str, body: ProgressBody):
     try:
-        state = services(request).reader.set_progress(unit_id, locator=body.locator, fraction=body.fraction,
-                                                      revision=body.revision)
+        state = await services(request).reader.save_progress(unit_id, locator=body.locator, fraction=body.fraction,
+                                                             revision=body.revision)
     except StaleProgress as exc:
         return error(409, "STALE_PROGRESS", str(exc))
     except ValueError as exc:
@@ -591,13 +601,16 @@ async def engagement(request: Request, unit_id: str, body: EngagementBody):
 class ReadAheadBody(BaseModel):
     page: int | None = Field(default=None, ge=1, le=100_000)
     limit: int | None = Field(default=None, ge=1, le=50)
+    # How many first pages of the next unit are made ready before the deep part of this one.
+    next_pages: int = Field(default=NEXT_PAGES, ge=0, le=3)
 
 
 @router.post("/reader/units/{unit_id}/read-ahead", status_code=202)
 async def read_ahead(request: Request, unit_id: str, body: ReadAheadBody):
     """§26.18: have the pages from here on ready, in the background and never more than the setting allows."""
     try:
-        services(request).reader.read_ahead.follow(unit_id, page=body.page, limit=body.limit)
+        services(request).reader.read_ahead.follow(unit_id, page=body.page, limit=body.limit,
+                                                   next_pages=body.next_pages)
     except ValueError as exc:
         return error(404, "UNIT_NOT_FOUND", str(exc))
     return {"reading_unit_id": unit_id}

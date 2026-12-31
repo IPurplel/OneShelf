@@ -16,7 +16,7 @@ def test_disconnected_prefetch_releases_page_waiter(monkeypatch):
         cancelled = asyncio.Event()
 
         class Reader:
-            async def page(self, unit_id, index, *, prefetch):
+            async def page(self, unit_id, index, *, prefetch, known):
                 started.set()
                 try:
                     await asyncio.Event().wait()

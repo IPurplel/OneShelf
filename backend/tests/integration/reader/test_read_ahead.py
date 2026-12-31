@@ -66,7 +66,7 @@ def test_pages_already_here_are_not_asked_for_again(reading):
     async def body(env, reader, cache):
         unit = env.unit_id("irr-1")
         for _ in range(2):
-            reader.read_ahead.follow(unit, page=1, limit=3)
+            reader.read_ahead.follow(unit, page=1, limit=3, next_pages=0)
             await reader.read_ahead.settled()
         page = await reader.page(unit, 2)
         return len(image_requests(env, "irr-1")), len(lists(env, "irr-1")), page.origin
@@ -76,7 +76,7 @@ def test_pages_already_here_are_not_asked_for_again(reading):
 
 def test_a_page_that_cannot_be_kept_is_not_fetched_in_a_circle(reading):
     async def body(env, reader, cache):
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, limit=3)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, limit=3, next_pages=0)
         await asyncio.wait_for(reader.read_ahead.settled(), 10)
         return len(image_requests(env, "irr-1"))
 
@@ -102,7 +102,8 @@ def test_everything_it_asks_for_waits_behind_a_visible_page(reading, monkeypatch
         await reader.read_ahead.settled()
         return asked
 
-    assert with_reader(reading, body) == [Priority.READ_AHEAD] * 3
+    # This unit's list and page, and the next one's.
+    assert with_reader(reading, body) == [Priority.READ_AHEAD] * 4
 
 
 def test_opening_the_unit_overtakes_the_list_that_is_being_read_ahead(reading):

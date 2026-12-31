@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import sqlite3
 import time
 import zipfile
 from collections import OrderedDict
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -26,9 +28,10 @@ from oneshelf.net.governor import Priority
 from oneshelf.plugins.results import ResourceDescriptor
 from oneshelf.plugins.runtime import AuthRequired, CapabilityError, PageTemporarilyRefused, PublicReaderExpired, RateLimited
 from oneshelf.goals.service import record_reading
-from oneshelf.reader.cache import ReaderCache
+from oneshelf.reader.cache import ReaderCache, content_etag
 from oneshelf.reader.page_image import normalize_page_image
-from oneshelf.reader.read_ahead import ReadAhead
+from oneshelf.reader.read_ahead import MAX_WORKS, ReadAhead
+from oneshelf.services.worker import in_worker, rebound
 from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.storage.paths import resolve_within
 from oneshelf.storage.roots import get_root
@@ -41,6 +44,11 @@ READ_AHEAD_STATES = ("QUEUED",)
 # expire (signed CDN links), and a long-running server must not keep every unit it has ever shown.
 DESCRIPTOR_CACHE_UNITS = 256
 DESCRIPTOR_TTL_SECONDS = 30 * 60
+# An old page list is asked for anew only after the pages being opened have had their turn: a source that allows
+# one request every few seconds would otherwise spend the first one on the list, and the page would wait.
+REVALIDATE_AFTER_SECONDS = 1.5
+
+logger = logging.getLogger(__name__)
 
 
 class StaleProgress(RuntimeError):
@@ -72,6 +80,8 @@ class PageData:
     data: bytes
     origin: str  # local | cache | online
     content_type: str = "image/*"
+    etag: str | None = None
+    unchanged: bool = False      # the caller already has these bytes (its etag matched), so `data` is empty
 
 
 @dataclass
@@ -84,8 +94,10 @@ class _DescriptorGate:
 
 @dataclass
 class _PageFlight:
-    task: asyncio.Task[bytes]
+    task: asyncio.Task[tuple[bytes, str | None]] | None = None
     interests: int = 0
+    urgent: bool = False         # a visible page waits for it, whoever asked first
+    answered: bool = False       # the source has sent it: what is left is checking and keeping it
     orphan_timer: asyncio.TimerHandle | None = None
 
 
@@ -141,8 +153,11 @@ class ReaderService:
         self.settings = settings or Settings(conn)
         self.events = events
         self._reading: dict[str, str] = {}   # work_id -> unit currently being read
+        # work_id -> the unit open in the Reader, and the units whose cached pages are kept for it
+        self._open: OrderedDict[str, tuple[str, frozenset[tuple[str, str]]]] = OrderedDict()
         self._descriptors: OrderedDict[str, tuple[float, list]] = OrderedDict()
         self._descriptor_gates: dict[str, _DescriptorGate] = {}
+        self._renewals: dict[str, asyncio.Task] = {}         # units shown from an old page list -> its renewal
         self._public_refusals: OrderedDict[str, float] = OrderedDict()
         self._refusal_clock = time.monotonic
         self._page_fetches: dict[tuple[str, str, str], _PageFlight] = {}
@@ -230,6 +245,14 @@ class ReaderService:
         with zipfile.ZipFile(path) as archive:
             return _pages_in(archive)
 
+    @classmethod
+    def _local_page(cls, path: Path, asset_id: str, index: int, known: Iterable[str]) -> tuple[bytes | None, str]:
+        """The page and its etag; without the page when the caller has it. The file as it is on disk now is part
+        of the etag, so a chapter that was downloaded again or replaced is a different one."""
+        found = path.stat()
+        etag = content_etag(f"{asset_id}|{found.st_mtime_ns}|{found.st_size}|{index}".encode())
+        return (None if etag in known else cls._archive_page(path, index)), etag
+
     @staticmethod
     def _archive_page(path: Path, index: int) -> bytes:
         with zipfile.ZipFile(path) as archive:
@@ -240,12 +263,15 @@ class ReaderService:
 
     # -- reading ahead (§26.18) ----------------------------------------------------------------------
 
-    async def downloaded_page_count(self, unit_id: str) -> int | None:
-        """How many pages the unit's downloaded archive has; None when its pages come from the source."""
+    async def downloaded_page_count(self, unit_id: str, counted: dict[str, int]) -> int | None:
+        """How many pages the unit's downloaded archive has; None when its pages come from the source.
+        `counted` remembers the answer per asset, so an archive is opened once while its unit is read."""
         asset = self._local_asset(unit_id, "cbz")
         if asset is None:
             return None
-        return len(await asyncio.to_thread(self._archive_pages, self._local_path(asset)))
+        if asset["id"] not in counted:
+            counted[asset["id"]] = len(await asyncio.to_thread(self._archive_pages, self._local_path(asset)))
+        return counted[asset["id"]]
 
     def read_from_source(self, unit: sqlite3.Row) -> bool:
         """Whether asking the source for this unit now is reading it, and not an error or a needless request."""
@@ -255,10 +281,87 @@ class ReaderService:
 
     def next_unit(self, unit: sqlite3.Row) -> str | None:
         """The next unit in Source Track order, never "chapter + 1" (INV-24)."""
+        return self._neighbour(unit, "source_order > ?", "source_order")
+
+    def previous_unit(self, unit: sqlite3.Row) -> str | None:
+        """The unit before this one in Source Track order, never "chapter - 1" (INV-24)."""
+        return self._neighbour(unit, "source_order < ?", "source_order DESC")
+
+    def _neighbour(self, unit: sqlite3.Row, condition: str, order: str) -> str | None:
         row = self.conn.execute(
-            "SELECT id FROM reading_units WHERE track_id = ? AND source_order > ? AND availability != 'unavailable'"
-            " ORDER BY source_order LIMIT 1", (unit["track_id"], unit["source_order"])).fetchone()
+            f"SELECT id FROM reading_units WHERE track_id = ? AND {condition} AND availability != 'unavailable'"
+            f" ORDER BY {order} LIMIT 1", (unit["track_id"], unit["source_order"])).fetchone()
         return row["id"] if row is not None else None
+
+    def resume_page(self, unit_id: str) -> int:
+        """The page the unit opens at (§26.15): where it was left, else its first."""
+        locator = self.progress(unit_id).locator
+        stored = locator.get("page") if isinstance(locator, dict) else None
+        return stored if isinstance(stored, int) and stored > 0 else 1
+
+    def keep_open(self, unit: sqlite3.Row) -> None:
+        """The unit being read, and those before and after it, stay in the Reader Cache (§42)."""
+        work_id = unit["work_id"]
+        if self.cache is None:
+            return
+        if self._open.get(work_id, (None,))[0] == unit["unit_id"]:
+            self._open.move_to_end(work_id)
+            return
+        near = [unit] + [self._unit(u) for u in (self.previous_unit(unit), self.next_unit(unit)) if u is not None]
+        self._open[work_id] = (unit["unit_id"], frozenset((u["source_id"], u["source_unit_key"]) for u in near))
+        self._open.move_to_end(work_id)
+        while len(self._open) > MAX_WORKS:
+            self._open.popitem(last=False)
+        self._protect_open()
+
+    def _protect_open(self) -> None:
+        if self.cache is not None:
+            self.cache.protect(key for _, keys in self._open.values() for key in keys)
+
+    def listed(self, unit_id: str) -> list | None:
+        """The unit's page list when a fresh one is held here, without asking for it. An old one does for the
+        pages kept with it, but the links in it may have expired (some are signed for an hour), and reading
+        ahead does not ask a source for what it will refuse: the list is renewed first."""
+        held = self._descriptors.get(unit_id)
+        if held is None or time.monotonic() - held[0] >= DESCRIPTOR_TTL_SECONDS or unit_id in self._renewals:
+            return None
+        return held[1]
+
+    async def list_ahead(self, unit_id: str) -> None:
+        """Have a fresh page list for this unit. A renewal is waited for here, and not by someone who opens the
+        unit meanwhile: they are shown the old list."""
+        await self._online_descriptors(unit_id, priority=Priority.READ_AHEAD)
+        renewal = self._renewals.get(unit_id)
+        if renewal is not None:
+            await asyncio.shield(renewal)
+
+    def _flight(self, unit_id: str, index: int) -> tuple[tuple[str, str, str], _PageFlight] | None:
+        held = self._descriptors.get(unit_id)
+        entries = held[1] if held is not None else []
+        if index > len(entries):
+            return None
+        unit = self._unit(unit_id)
+        key = (unit["source_id"], unit["source_unit_key"], entries[index - 1].url)
+        flight = self._page_fetches.get(key)
+        return (key, flight) if flight is not None else None
+
+    def on_its_way(self, unit_id: str, index: int | None) -> bool:
+        """Whether the source has already been asked for this page (or, without one, this unit's page list):
+        past the queue, so giving it up would only mean asking again."""
+        if index is None:
+            gate = self._descriptor_gates.get(unit_id)
+            asking = gate.loading if gate is not None else None
+        else:
+            found = self._flight(unit_id, index)
+            asking = found[1].task if found is not None else None
+        governor = getattr(self.sources, "governor", None)
+        return asking is not None and (governor is None or not governor.queued(asking))
+
+    def withdraw(self, unit_id: str, index: int) -> None:
+        """Take a page nobody waits for any more out of the source's queue now, not after the hand-over window."""
+        found = self._flight(unit_id, index)
+        if found is not None and found[1].interests == 0:
+            self._cancel_orphan_page(*found)
 
     # -- pages -------------------------------------------------------------------------------------
 
@@ -382,28 +485,36 @@ class ReaderService:
                     self._revalidate_later(unit_id, unit, entries)
                 return entries
         entries = await self._fetch_descriptors(unit, gate.priority, gate)
-        self._remember_descriptors(unit_id, unit, entries)
+        await self._remember_descriptors(unit_id, unit, entries)
         return entries
 
     def _revalidate_later(self, unit_id: str, unit: sqlite3.Row, shown: list) -> None:
         """Ask the source for a fresh page list, in the background. Once: the kept list then counts as held."""
         async def revalidate() -> None:
-            try:
-                entries = await self._fetch_descriptors(unit, Priority.READ_AHEAD)
-            except Exception:        # deferred, rate limited, offline: the kept list stays, and is tried again later
-                return
+            await asyncio.sleep(REVALIDATE_AFTER_SECONDS)
+            entries = await self._fetch_descriptors(unit, Priority.READ_AHEAD)
             held = self._descriptors.get(unit_id)
             if held is None or held[1] is shown:         # else a newer list arrived meanwhile
-                self._remember_descriptors(unit_id, unit, entries)
+                await self._remember_descriptors(unit_id, unit, entries)
 
-        task = asyncio.create_task(revalidate())
+        def done(task: asyncio.Task) -> None:
+            self._background.discard(task)
+            self._renewals.pop(unit_id, None)
+            if not task.cancelled():
+                task.exception()     # deferred, rate limited, offline: the kept list stays, and is tried again later
+
+        if unit_id in self._renewals:
+            return
+        task = self._renewals[unit_id] = asyncio.create_task(revalidate())
         self._background.add(task)
-        task.add_done_callback(self._background.discard)
+        task.add_done_callback(done)
 
-    def _remember_descriptors(self, unit_id: str, unit: sqlite3.Row, entries: list) -> None:
+    async def _remember_descriptors(self, unit_id: str, unit: sqlite3.Row, entries: list) -> None:
         self._hold_descriptors(unit_id, entries, time.monotonic())
         if self.cache is not None:
-            self.cache.put_descriptors(unit["source_id"], unit["source_unit_key"], [asdict(e) for e in entries])
+            # Off the loop: it is a write, and it waits for whatever page is being kept at the moment.
+            await asyncio.to_thread(self.cache.put_descriptors, unit["source_id"], unit["source_unit_key"],
+                                    [asdict(e) for e in entries])
 
     async def _fetch_descriptors(self, unit: sqlite3.Row, priority: Priority, gate: _DescriptorGate | None = None) -> list:
         # A task of its own, so that being promoted ends with this list and not with whoever asked for it.
@@ -460,17 +571,20 @@ class ReaderService:
         return entries, 0.0, None not in urls and not self.cache.missing(source_id, unit_key, urls)
 
     async def page(self, unit_id: str, index: int, *, timeout: float | None = None,
-                   prefetch: bool = False) -> PageData:
+                   prefetch: bool = False, known: Iterable[str] = ()) -> PageData:
+        """One page's bytes. `known`: the etags of what the caller already has; a match is answered without them."""
         if index < 1:
             raise IndexError("page index must be at least 1")
         asset = self._local_asset(unit_id, "cbz")
         if asset is not None:
             # Off the loop: a page is a disk read, and on a NAS a slow one must not hold up everything else.
-            data = await asyncio.to_thread(self._archive_page, self._local_path(asset), index)
-            return PageData(index, data, "local")
+            data, etag = await asyncio.to_thread(self._local_page, self._local_path(asset), asset["id"], index, known)
+            return PageData(index, data or b"", "local", etag=etag, unchanged=data is None)
         unit = self._unit(unit_id)
         if unit["source_id"] == "local":
             raise FileNotFoundError("this local reading unit has no image pages; open its file instead")
+        if not prefetch:
+            self.keep_open(unit)
         descriptors = await self._online_descriptors(
             unit_id, priority=Priority.READ_AHEAD if prefetch else Priority.READER)
         if index > len(descriptors):
@@ -480,20 +594,21 @@ class ReaderService:
             raise ValueError("this reading unit is text, not pages; open it in the Book Reader")
         key = (unit["source_id"], unit["source_unit_key"], descriptor.url)
         if key not in self._page_fetches:       # what is on its way here is not here yet
-            cached = await asyncio.to_thread(self.cache.get, *key)
+            cached = await asyncio.to_thread(self._cached_page, key, known)
             if cached is not None:
-                return PageData(index, cached, "cache")
+                data, etag = cached
+                return PageData(index, data or b"", "cache", etag=etag, unchanged=data is None)
         if not self._source_available(unit["source_id"]):
             raise SourceUnavailable("this page was never cached, and its source is disabled or not installed")
         self._check_public_refusal(unit_id)
         flight = self._page_fetches.get(key)
         if flight is None:
-            task = asyncio.create_task(self._fetch_online_page(unit, descriptor.url, index,
-                                       Priority.READ_AHEAD if prefetch else Priority.READER, descriptors))
-            flight = _PageFlight(task)
+            flight = _PageFlight(urgent=not prefetch)
+            task = flight.task = asyncio.create_task(self._fetch_online_page(
+                unit, descriptor.url, index, Priority.READ_AHEAD if prefetch else Priority.READER, descriptors, flight))
             self._page_fetches[key] = flight
 
-            def clear(done: asyncio.Task[bytes]) -> None:
+            def clear(done: asyncio.Task) -> None:
                 if flight.orphan_timer is not None:
                     flight.orphan_timer.cancel()
                     flight.orphan_timer = None
@@ -504,6 +619,7 @@ class ReaderService:
 
             task.add_done_callback(clear)
         elif not prefetch:
+            flight.urgent = True
             governor = getattr(self.sources, "governor", None)
             if governor is not None:
                 governor.promote(flight.task, Priority.READER)
@@ -512,26 +628,32 @@ class ReaderService:
             flight.orphan_timer = None
         flight.interests += 1
         try:
-            data = await (asyncio.wait_for(asyncio.shield(flight.task), timeout)
-                          if timeout else asyncio.shield(flight.task))
+            data, etag = await (asyncio.wait_for(asyncio.shield(flight.task), timeout)
+                                if timeout else asyncio.shield(flight.task))
         finally:
             flight.interests -= 1
             if flight.interests == 0 and not flight.task.done():
                 flight.orphan_timer = asyncio.get_running_loop().call_later(
                     0.15, self._cancel_orphan_page, key, flight)
-        return PageData(index, data, "online")
+        if etag is not None and etag in known:
+            return PageData(index, b"", "online", etag=etag, unchanged=True)
+        return PageData(index, data, "online", etag=etag)
+
+    def _cached_page(self, key: tuple[str, str, str], known: Iterable[str]) -> tuple[bytes | None, str] | None:
+        etag = self.cache.holds(*key, known) if known else None
+        return (None, etag) if etag is not None else self.cache.read(*key)
 
     def _cancel_orphan_page(self, key: tuple[str, str, str], flight: _PageFlight) -> None:
         flight.orphan_timer = None
         governor = getattr(self.sources, "governor", None)
-        if governor is not None and governor.holds(flight.task):
+        if flight.answered or (governor is not None and governor.holds(flight.task)):
             return      # the source has already been asked: throwing the answer away would cost asking again
         if self._page_fetches.get(key) is flight and flight.interests == 0 and not flight.task.done():
             self._page_fetches.pop(key)
             flight.task.cancel()
 
     async def _fetch_online_page(self, unit: sqlite3.Row, url: str, index: int, priority: Priority,
-                                 seen: list) -> bytes:
+                                 seen: list, flight: _PageFlight) -> tuple[bytes, str | None]:
         source = unit["source_id"]
         self._check_public_refusal(unit["unit_id"])
         public_expiry = False
@@ -545,7 +667,8 @@ class ReaderService:
             # A refused or vanished link may simply have expired (signed CDN links): ask the source once for
             # its current page list, and try the page's new link if it changed (Meta Prompt G4; I-107).
             try:
-                fresh = await self._online_descriptors(unit["unit_id"], stale=seen)
+                fresh = await self._online_descriptors(
+                    unit["unit_id"], stale=seen, priority=Priority.READER if flight.urgent else priority)
             except CapabilityError as exc:
                 if public_expiry and not isinstance(exc, RateLimited):
                     self._remember_public_refusal(unit)
@@ -569,15 +692,21 @@ class ReaderService:
                         else "unexpected_response")
             self._record(source, "content_missing" if category == "not_found" else "failure", category)
             raise CapabilityError(category, f"page {index}: the source answered HTTP {status}")
+        flight.answered = True
         data = await normalize_page_image(response.body)
         # A full decode proves the page is an image, on a worker thread (at most four at once), so a
         # preloading reader does not stall every other request while it decodes.
         problem = await validate_image_off_loop(data)
         if problem:
             raise ValueError(f"page {index}: {problem}")
-        await asyncio.to_thread(self.cache.put, source, unit["source_unit_key"], url, data)
+        try:
+            etag = await asyncio.to_thread(self.cache.put, source, unit["source_unit_key"], url, data)
+        except (OSError, sqlite3.Error) as exc:
+            # The page is here and sound: that the cache cannot keep it (a full disk) is no reason to refuse it.
+            logger.warning("the reader cache could not keep a page: %s", type(exc).__name__)
+            etag = None
         self._public_refusals.pop(unit["unit_id"], None)
-        return data
+        return data, etag
 
     def local_file(self, unit_id: str, *, format: str | None = None) -> LocalArtefact:
         """Where the downloaded artefact is, for readers that render a whole document (§26.22).
@@ -593,10 +722,6 @@ class ReaderService:
             raise FileNotFoundError("the local file is missing; run a storage scan or download it again")
         return LocalArtefact(asset["format"], path)
 
-    def set_open_units(self, unit_ids: list[str]) -> None:
-        keys = [self._unit(u)["source_unit_key"] for u in unit_ids]
-        self.cache.protect(keys)
-
     # -- progress ----------------------------------------------------------------------------------
 
     def progress(self, unit_id: str) -> ProgressState:
@@ -608,12 +733,13 @@ class ReaderService:
 
     def _write(self, unit_id: str, read_state: str, fraction: float | None, locator: dict | None,
                revision: int | None) -> ProgressState:
-        current = self.progress(unit_id)
-        if revision is not None and revision != current.revision:
-            raise StaleProgress(f"progress revision {revision} does not match the stored revision "
-                                f"{current.revision}; reload before writing")
-        new_revision = current.revision + 1
         with transaction(self.conn):
+            # Read under the write lock: two tabs that write at once must not both be right (§26.23).
+            current = self.progress(unit_id)
+            if revision is not None and revision != current.revision:
+                raise StaleProgress(f"progress revision {revision} does not match the stored revision "
+                                    f"{current.revision}; reload before writing")
+            new_revision = current.revision + 1
             self.conn.execute(
                 "INSERT INTO reading_state (reading_unit_id, read_state, locator_json, fraction, revision, updated_at)"
                 " VALUES (?,?,?,?,?,?) ON CONFLICT(reading_unit_id) DO UPDATE SET read_state=excluded.read_state,"
@@ -630,10 +756,20 @@ class ReaderService:
 
     def set_progress(self, unit_id: str, *, locator: dict | None = None, fraction: float | None = None,
                      revision: int | None = None) -> ProgressState:
+        return self._write(unit_id, self._read_state(fraction), fraction, locator, revision)
+
+    async def save_progress(self, unit_id: str, *, locator: dict | None = None, fraction: float | None = None,
+                            revision: int | None = None) -> ProgressState:
+        """`set_progress` off the loop. It is written while pages are turned and flushed to the disk before it is
+        confirmed; on a busy disk that takes a tenth of a second, in which no page could be answered."""
+        read_state = self._read_state(fraction)
+        return await in_worker(self.conn, lambda conn: rebound(self, conn)._write(
+            unit_id, read_state, fraction, locator, revision))
+
+    def _read_state(self, fraction: float | None) -> str:
         threshold = self.settings.get("global", None, "reader.auto_read_threshold",
                                       DEFAULTS.reader.auto_mark_read_threshold)
-        read_state = "read" if fraction is not None and fraction >= threshold else "partial"
-        return self._write(unit_id, read_state, fraction, locator, revision)
+        return "read" if fraction is not None and fraction >= threshold else "partial"
 
     def mark_read(self, unit_id: str, *, revision: int | None = None) -> ProgressState:
         return self._write(unit_id, "read", 1.0, self.progress(unit_id).locator, revision)
@@ -760,6 +896,8 @@ class ReaderService:
     async def leaving_work(self, work_id: str) -> int:
         """Not-yet-started read-ahead jobs are cancelled; the current unit may finish (§19)."""
         self.read_ahead.leave(work_id)
+        if self._open.pop(work_id, None) is not None:
+            self._protect_open()
         if self.downloads is None:
             return 0
         current = self._reading.pop(work_id, None)
