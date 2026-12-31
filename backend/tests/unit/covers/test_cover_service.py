@@ -248,6 +248,39 @@ async def test_a_passing_failure_is_tried_again_at_once(tmp_path):
     assert (await ask(covers)).body == source.body
 
 
+def noisy_png(width, height) -> bytes:
+    out = io.BytesIO()
+    Image.effect_noise((width, height), 90).convert("RGB").save(out, "PNG", compress_level=1)
+    return out.getvalue()
+
+
+@runs
+async def test_a_cover_too_heavy_to_keep_is_shown_reduced_and_asked_for_once(tmp_path):
+    heavy = noisy_png(1500, 2200)
+    assert len(heavy) > LIMIT
+    source = Source(body=heavy)
+    covers = service(tmp_path, source)
+    whole, card = await ask(covers), await ask(covers, width=240)
+    assert Image.open(io.BytesIO(whole.body)).size == (1080, 1584) and whole.media_type == "image/webp"
+    assert Image.open(io.BytesIO(card.body)).width == 240
+    assert len(source.asked) == 1 and covers.cache.total_bytes() < LIMIT
+
+
+@runs
+async def test_a_heavy_cover_with_too_many_pixels_is_refused_before_it_is_decoded(tmp_path, monkeypatch):
+    from oneshelf.covers import service as module
+    monkeypatch.setattr(module, "MAX_REDUCED_PIXELS", 1500 * 2200 - 1)
+
+    async def decoded(body):
+        raise AssertionError("it was decoded")
+
+    monkeypatch.setattr(module, "validate_image_off_loop", decoded)
+    covers = service(tmp_path, Source(body=noisy_png(1500, 2200)))
+    with pytest.raises(CoverProblem) as refused:
+        await ask(covers)
+    assert refused.value.status == 413 and refused.value.lasting
+
+
 @runs
 async def test_what_is_not_an_image_is_never_kept(tmp_path):
     source = Source(body=b"<html>not a cover</html>")

@@ -37,7 +37,8 @@ from oneshelf.plugins.runtime import AuthRequired, CapabilityError, RateLimited,
 
 router = APIRouter(prefix="/api")
 
-MAX_COVER_BYTES = 4 * 1024 * 1024
+# The most a source may send for one cover. Above `KEEP_WHOLE_BYTES` (covers/service.py) only a reduced one is kept.
+MAX_COVER_BYTES = 16 * 1024 * 1024
 _SECURITY_HEADERS = {
     "Content-Security-Policy": "sandbox; default-src 'none'",
     "X-Content-Type-Options": "nosniff",
