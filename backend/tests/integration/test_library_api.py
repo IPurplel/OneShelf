@@ -308,3 +308,40 @@ def test_one_tap_download_says_when_there_is_nowhere_to_keep_files(api):
     body = {k: provenance[k] for k in ("source_id", "listing_key", "title", "url", "language")}
     response = client.post("/api/listings/download", json=body)
     assert response.status_code == 409 and response.json()["error"]["code"] == "NO_STORAGE_LOCATION"
+
+
+def test_going_back_to_a_page_costs_no_bytes(api):
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit = unit_ids(client, tmp_path, ["irr-1"])[0]
+    url = f"/api/reader/units/{unit}/pages/1"
+    first = client.get(url)
+    etag = first.headers["ETag"]
+    assert "stale-while-revalidate" in first.headers["Cache-Control"] and "private" in first.headers["Cache-Control"]
+    for sent in (etag, f'W/{etag}, "other"'):
+        same = client.get(url, headers={"If-None-Match": sent})
+        assert same.status_code == 304 and same.content == b"" and same.headers["ETag"] == etag
+        assert "sandbox" in same.headers["Content-Security-Policy"]
+    other = client.get(url, headers={"If-None-Match": '"another page"'})
+    assert other.status_code == 200 and other.content == first.content and other.headers["ETag"] == etag
+    assert client.get(f"/api/reader/units/{unit}/pages/2").status_code == 200
+
+
+def test_a_downloaded_page_that_was_replaced_is_sent_again(api):
+    import os
+
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit = unit_ids(client, tmp_path, ["irr-1"])[0]
+    client.post("/api/downloads", json={"unit_ids": [unit]})
+    deadline = time.monotonic() + 20
+    url = f"/api/reader/units/{unit}/pages/1"
+    while (first := client.get(url)).headers["X-OneShelf-Origin"] != "local":
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    sent = {"If-None-Match": first.headers["ETag"]}
+    assert client.get(url, headers=sent).status_code == 304
+    file = next((tmp_path / "library").rglob("*.cbz"))
+    os.utime(file, ns=(1, 1))                                # another file under the same name
+    again = client.get(url, headers=sent)
+    assert again.status_code == 200 and again.headers["ETag"] != first.headers["ETag"]
