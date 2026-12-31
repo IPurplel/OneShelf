@@ -6,6 +6,7 @@ from urllib.parse import quote
 import pytest
 
 from oneshelf.api import covers as covers_api
+from oneshelf.net.governor import Priority
 from oneshelf.plugins.runtime import TrafficDeferred
 
 from .test_library_api import TS, api  # noqa: F401  (the live Test Source fixture)
@@ -35,6 +36,21 @@ def test_a_second_browser_does_not_ask_the_source_again(api, monkeypatch):  # no
     first, second = client.get(path()), client.get(path())
     assert first.status_code == second.status_code == 200 and first.content == second.content
     assert asked == [COVER]
+
+
+def test_only_a_works_own_page_asks_for_its_cover_beside_its_other_requests(api, monkeypatch):  # noqa: F811
+    client, _ = api
+    sources, asked = client.app.state.services.source_service, []
+    original = sources.fetch_resource
+
+    async def noted(source_id, url, **options):
+        asked.append(options["priority"])
+        return await original(source_id, url, **options)
+
+    monkeypatch.setattr(sources, "fetch_resource", noted)
+    client.get(path())
+    client.get(path(COVER.replace("irregular", "big"), now=1))
+    assert asked == [Priority.READ_AHEAD, Priority.INTERACTIVE]
 
 
 def test_a_browser_that_has_it_is_told_so_without_the_image(api):  # noqa: F811

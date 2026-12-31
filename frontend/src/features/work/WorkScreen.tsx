@@ -21,7 +21,7 @@ import { preloadReader } from "@/features/reader/preload";
 import { readAhead } from "@/features/reader/readAhead";
 import { bytes, isolate } from "@/lib/format";
 import { typeLabel } from "@/lib/contentType";
-import { coverSizes } from "@/lib/cover";
+import { coverNow, coverSizes } from "@/lib/cover";
 import { WorkNotes } from "./WorkNotes";
 import { type BulkDownload, useBulkDownload } from "./useBulkDownload";
 import { ShelvesPicker } from "@/features/shelf/ShelvesPicker";
@@ -732,7 +732,7 @@ function WorkCover({ url, title }: { url: string | null; title: string }) {
   return (
     <div className="work__cover" aria-hidden="true">
       {url && failed !== url
-        ? <img {...coverSizes(url, 180)} src={url} alt="" onError={() => setFailed(url)} />
+        ? <img {...coverSizes(coverNow(url), 180)} src={coverNow(url)} alt="" onError={() => setFailed(url)} />
         : <CoverPlaceholder title={title} className="work__blank" />}
     </div>
   );

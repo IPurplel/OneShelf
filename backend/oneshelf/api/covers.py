@@ -11,7 +11,8 @@ required, and nothing outside that source's allowlist can be reached.
 A cover is fetched once and kept on this device (`oneshelf/covers`). `w` asks for one of a few display widths:
 a card is drawn 150 to 190 pixels wide, and the source's own file is often fifty times larger than that needs.
 The image a listing's page names is remembered too, and that it names none for a day. A request whose page went
-away (a card scrolled past) gives up its place in the source's queue.
+away (a card scrolled past) gives up its place in the source's queue. `now` is for the one cover a work's own
+page shows: it takes its turn beside that page's other requests rather than after all of them.
 """
 from __future__ import annotations
 
@@ -74,10 +75,11 @@ async def _while_wanted(request: Request, work: Awaitable):
 
 
 async def _image_response(request: Request, source: str, package, url: str, width: int | None, *,
-                          headers: dict[str, str] = HEADERS_URL) -> Response:
+                          headers: dict[str, str] = HEADERS_URL,
+                          priority: Priority = Priority.READ_AHEAD) -> Response:
     try:
         cover = await _while_wanted(request, request.app.state.services.covers.get(
-            source, package, url, width, max_bytes=MAX_COVER_BYTES))
+            source, package, url, width, max_bytes=MAX_COVER_BYTES, priority=priority))
     except CoverProblem as problem:
         return _error(problem.status, problem.code, problem.message, retry_after=problem.retry_after)
     headers = {**headers, "ETag": cover.etag}
@@ -89,15 +91,16 @@ async def _image_response(request: Request, source: str, package, url: str, widt
 @router.get("/covers")
 async def cover(request: Request, source: str = "", url: str = "", listing_key: str = "", language: str = "",
                 alt_source: list[str] = Query(default=[]), alt_listing_key: list[str] = Query(default=[]),
-                alt_language: list[str] = Query(default=[]), w: int | None = None):
+                alt_language: list[str] = Query(default=[]), w: int | None = None, now: bool = False):
     try:
-        return await _cover(request, source, url, listing_key, language, alt_source, alt_listing_key, alt_language, w)
+        return await _cover(request, source, url, listing_key, language, alt_source, alt_listing_key, alt_language, w,
+                            Priority.INTERACTIVE if now else Priority.READ_AHEAD)
     except _Gone:
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 async def _cover(request: Request, source: str, url: str, listing_key: str, language: str, alt_source: list[str],
-                 alt_listing_key: list[str], alt_language: list[str], w: int | None) -> Response:
+                 alt_listing_key: list[str], alt_language: list[str], w: int | None, priority: Priority) -> Response:
     if request.headers.get("sec-fetch-site") == "cross-site":
         return _error(403, "CROSS_SITE", "Covers are only served to this library's own pages.")
     if (bool(url) == bool(listing_key) or len(listing_key) > 512 or len(language) > 35
@@ -117,7 +120,7 @@ async def _cover(request: Request, source: str, url: str, listing_key: str, lang
             package = s.plugins.load_active(source)
         except PluginUnavailable:
             return _error(404, "SOURCE_UNAVAILABLE", "No active source by that id.")
-        return await _image_response(request, source, package, url, w)
+        return await _image_response(request, source, package, url, w, priority=priority)
 
     s = request.app.state.services
     candidates = [(source, listing_key, language), *zip(alt_source, alt_listing_key, alt_language)]

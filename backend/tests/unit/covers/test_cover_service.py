@@ -9,7 +9,7 @@ from PIL import Image
 
 from oneshelf.covers.cache import CoverCache
 from oneshelf.covers.service import CoverProblem, CoverService, CoverWarmer
-from oneshelf.net.governor import Priority
+from oneshelf.net.governor import Priority, TrafficGovernor
 from oneshelf.net.policy import DisallowedTarget
 from oneshelf.plugins.runtime import TrafficDeferred
 
@@ -42,6 +42,7 @@ class Source:
         self.gate = asyncio.Event()
         self.gate.set()
         self.raises: Exception | None = None
+        self.pressed = False                             # whether the host is under pressure
         self.waiting = False                             # whether requests are still in the governor's queue
 
     def policy_for(self, package):
@@ -62,6 +63,9 @@ class Source:
 
     def queued(self, task):
         return self.waiting
+
+    def under_pressure(self, source, host):
+        return self.pressed
 
 
 def service(tmp_path, source, **options):
@@ -159,6 +163,26 @@ async def test_a_person_moves_a_background_fetch_up_the_queue(tmp_path):
     source.gate.set()
     await asyncio.gather(background, person)
     assert source.asked == [(URL, Priority.HEALTH)] and source.promoted[-1] == Priority.READ_AHEAD
+
+
+@runs
+async def test_a_works_own_cover_takes_its_turn_with_the_page_unless_the_host_is_unwell(tmp_path):
+    source = Source()
+    covers = service(tmp_path, source)
+    await ask(covers, priority=Priority.INTERACTIVE)
+    source.pressed = True
+    await ask(covers, "http://cdn.example/b.jpg", priority=Priority.INTERACTIVE)
+    assert [priority for _, priority in source.asked] == [Priority.INTERACTIVE, Priority.READ_AHEAD]
+    assert source.promoted == [Priority.INTERACTIVE, Priority.READ_AHEAD]
+
+
+def test_the_governor_says_when_a_host_is_under_pressure():
+    governor = TrafficGovernor()
+    assert not governor.under_pressure("a.source", "cdn.example")
+    for _ in range(2):
+        governor.observe("a.source", "cdn.example", "throttled")
+    assert governor.under_pressure("a.source", "CDN.example")
+    assert not governor.under_pressure("a.source", "other.example")
 
 
 @runs

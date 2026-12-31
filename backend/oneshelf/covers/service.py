@@ -12,6 +12,7 @@ import sqlite3
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from oneshelf.covers.cache import WIDTHS, CachedCover, CoverCache, resized
 from oneshelf.downloads.engine import detect_image_suffix
@@ -70,7 +71,12 @@ class CoverService:
 
         The source's current policy is asked every time: a cover kept from before is not a way around an
         update that no longer allows its host.
+
+        A cover someone is looking at on its own (a work's page) may ask with a higher priority, so it does not
+        wait behind the work's whole chapter list. A host under pressure is still left alone, as for any cover.
         """
+        if priority < Priority.READ_AHEAD and self.governor.under_pressure(source_id, urlsplit(url).hostname):
+            priority = Priority.READ_AHEAD
         try:
             self.sources.policy_for(package).check_url(url)
         except DisallowedTarget:

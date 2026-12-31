@@ -292,6 +292,10 @@ class TrafficGovernor:
             return max(PENALTY_BASE_INTERVAL, lane.min_interval) * hs.penalty
         return None
 
+    def under_pressure(self, source: str, host: str | None) -> bool:
+        """Whether read-ahead work for this host would be shed right now."""
+        return self._under_pressure(source, (host or "*").lower(), time.monotonic()) is not None
+
     def snapshot(self) -> dict:
         now = time.monotonic()
         hosts = []
