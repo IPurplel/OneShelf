@@ -196,10 +196,17 @@ img.reader__page { background: #fff; }
               rgba(28, 27, 24, 0.05) 70%);
 }
 
-/* A chapter that is still on its way keeps a page's place, and says so only when the wait can be felt. */
-.reader__waiting { display: grid; place-items: center; min-block-size: calc(100vh - 112px); }
-.reader__stage > .reader__waiting, .reader__stage[data-mode="single"][data-fit] > .reader__waiting,
-.reader__stage[data-mode="double"][data-fit] > .reader__waiting { inline-size: min(100%, 900px); }
+/* A page still on its way keeps a page's place, in every mode and before its chapter's list is known, so nothing
+   moves when it comes; that it is coming is said only when the wait can be felt. What has arrived of the picture is
+   drawn where the whole of it will be. */
+.reader__waiting { display: grid; place-items: center; }
+.reader__waiting > * { grid-area: 1 / 1; }
+.reader__stage:not([data-mode="long_strip"]) > .reader__waiting { min-block-size: calc(100vh - 112px); }
+.reader__stage > .reader__waiting, .reader__stage[data-mode="single"][data-fit="smart"] > .reader__waiting,
+.reader__stage[data-mode="double"][data-fit="smart"] > .reader__waiting { inline-size: min(100%, 900px); }
+.reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) { place-items: start center; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) .reader__waitingNote { margin-block-start: 35vh; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting[role="status"] { min-block-size: calc(100vh - 112px); }
 .reader__waitingNote { color: var(--reader-chrome-muted); animation: reader-waiting-note 200ms 500ms both; }
 .reader--white .reader__waitingNote { color: inherit; }
 @keyframes reader-waiting-note { from { opacity: 0; } to { opacity: 1; } }

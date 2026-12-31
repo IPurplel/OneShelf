@@ -276,6 +276,10 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
       setScrollTo(slot);
     }
     setOpened({ slot, revision: stored?.revision ?? -1 });
+  } else if (shownId === id && pages.length > 0 && index >= pages.length) {
+    // The list was asked for again and came back shorter: the last page there is, never an empty screen.
+    indexRef.current = pages.length - 1;
+    setIndex(pages.length - 1);
   }
 
   // In Long Strip every page is on screen, so resuming means bringing that page into view.

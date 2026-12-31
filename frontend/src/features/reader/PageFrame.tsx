@@ -27,8 +27,9 @@ export const PageFrame = memo(function PageFrame({ index, label, slot, src, held
   return (
     <div data-page={index} data-page-slot={slot} data-loaded={here ? "true" : "false"}
          /* §26.24: the page keeps its place while it loads, so nothing under it moves. */
-         className={`reader__frame${here ? "" : " reader__page--skeleton"}`}
+         className={`reader__frame${here ? "" : " reader__page--skeleton reader__waiting"}`}
          style={strip && copy === undefined ? { minBlockSize: `${height}px` } : undefined}>
+      {opening && !here && <span className="reader__waitingNote" aria-hidden="true">{t("reader.opening")}</span>}
       <img className="reader__page" src={address.current} {...size}
            alt={t("reader.page", { index: label ?? index })}
            decoding={copy !== undefined ? "sync" : "async"}

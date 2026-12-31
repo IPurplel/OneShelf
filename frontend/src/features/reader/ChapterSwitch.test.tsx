@@ -170,6 +170,21 @@ it("asks the library what the chapter is when it does not open as the ones befor
   expect(await screen.findByRole("heading", { name: /source|elsewhere|only/i })).toBeInTheDocument();
 });
 
+it("shows an old page list at once, and takes over what the source lists now", async () => {
+  await openFirst();
+  fireEvent.keyDown(window, { key: "End" });
+  await image(9);
+  answers["/api/reader/units/u1/progress"] = () => progress(9, 1);
+  go(/chapter 2/i);
+  await wait(100);
+  await wait(6 * 60_000);
+  answers["/api/reader/units/u1/pages"] = () => Response.json({ reading_unit_id: "u1", pages: [1, 2].map((index) => ({ index, label: null, url: null })) });
+  go(/chapter 1/i);
+  expect(screen.getByText("9 / 9")).toBeInTheDocument();
+  expect(await screen.findByText("2 / 2")).toBeInTheDocument();
+  expect(await image(2)).toBeInTheDocument();
+});
+
 it("asks the server to read ahead after a few turns, not at each", async () => {
   await openFirst();
   expect(asked("/read-ahead").map((call) => call.body)).toEqual([{ page: 2, next_pages: 2 }]);
