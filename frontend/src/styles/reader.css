@@ -196,6 +196,27 @@ img.reader__page { background: #fff; }
               rgba(28, 27, 24, 0.05) 70%);
 }
 
+/* A page still on its way keeps a page's place, in every mode and before its chapter's list is known, so nothing
+   moves when it comes; that it is coming is said only when the wait can be felt. What has arrived of the picture is
+   drawn where the whole of it will be. */
+.reader__waiting { display: grid; place-items: center; }
+.reader__waiting > * { grid-area: 1 / 1; }
+.reader__stage:not([data-mode="long_strip"]) > .reader__waiting { min-block-size: calc(100vh - 112px); }
+.reader__stage > .reader__waiting, .reader__stage[data-mode="double"][data-fit="smart"] > .reader__waiting {
+  inline-size: min(100%, 900px); }
+/* One page at a time keeps one frame, as large as the stage, before and after its picture is here: only the picture
+   appears. The placeholder is painted in its middle. */
+.reader__stage[data-mode="single"][data-fit="smart"] > .reader__frame {
+  display: grid; place-items: center; inline-size: 100%; min-block-size: calc(100vh - 112px); }
+.reader__stage[data-mode="single"][data-fit="smart"] > .reader__page--skeleton {
+  background-size: min(100%, 900px) 100%; background-position: center; background-repeat: no-repeat; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) { place-items: start center; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) .reader__waitingNote { margin-block-start: 35vh; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting[role="status"] { min-block-size: calc(100vh - 112px); }
+.reader__waitingNote { color: var(--reader-chrome-muted); animation: reader-waiting-note 200ms 500ms both; }
+.reader--white .reader__waitingNote { color: inherit; }
+@keyframes reader-waiting-note { from { opacity: 0; } to { opacity: 1; } }
+
 /* §26.16: which source this is, said quietly — it sits beside the unit, not above it. */
 .reader__source {
   flex: none;

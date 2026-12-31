@@ -1,5 +1,5 @@
 /** Master §32.8, §4, §22, §47: Work Details shows one Work, its tracks, and an index of units. */
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -58,6 +58,38 @@ describe("Getting ready to read", () => {
   it("asks for nothing when the chapter is already on this device", async () => {
     const units = DETAILS.units.map((unit) => ({ ...unit, downloaded: true }));
     expect(await staying({ ...DETAILS, selected_track_id: "t-ar", units })).toHaveLength(0);
+  });
+});
+
+describe("Getting a chapter ready in the browser", () => {
+  afterEach(() => vi.useRealTimers());
+
+  function open(details: unknown) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = mockApi([get("/api/works/w1", details)]);
+    renderWithProviders(<WorkScreen workId="w1" />);
+    return () => calls.filter((call) => call.url.startsWith("/api/reader/units/")).map((call) => call.url);
+  }
+
+  it("warms the chapter reading would open on once someone stays, and a row they press at once", async () => {
+    const units = DETAILS.units.map((unit) => ({ ...unit, downloaded: true, formats: ["cbz"] }));
+    const asked = open({ ...DETAILS, units });
+    const row = await screen.findByRole("link", { name: /prologue/i });
+    await act(async () => {});
+    expect(asked()).toEqual([]);
+    fireEvent.pointerDown(row, { pointerType: "mouse" });
+    await waitFor(() => expect(asked()).toContain("/api/reader/units/u1/context"));
+    act(() => { vi.advanceTimersByTime(1000); });
+    await waitFor(() => expect(asked()).toContain("/api/reader/units/u2/context"));
+  });
+
+  it("warms nothing for a source that only lists its works", async () => {
+    const tracks = DETAILS.tracks.map((track) => ({ ...track, kind: "source", delivers: false }));
+    const units = DETAILS.units.map((unit) => ({ ...unit, downloaded: false, formats: [] }));
+    const asked = open({ ...DETAILS, tracks, units });
+    fireEvent.pointerDown(await screen.findByRole("link", { name: /prologue/i }), { pointerType: "mouse" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(asked()).toEqual([]);
   });
 });
 

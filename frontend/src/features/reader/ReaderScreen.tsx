@@ -7,21 +7,24 @@ import type { Unit, WorkDetails } from "@/api/types";
 import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
 import { Icon } from "@/components/Icon";
-import { LoadingState } from "@/components/LoadingState";
 import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
 import { ContentsDrawer } from "./ContentsDrawer";
 import { SettingsPanel } from "./SettingsPanel";
 import { SourceSwitch } from "./SourceSwitch";
 import type { Alternative, Alternatives } from "./SourceSwitch";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./settings";
+import { loadSettings, saveSettings } from "./settings";
 import type { ReaderSettings } from "./settings";
 import { readerLink, workLink } from "./links";
 import { useProgress } from "./useProgress";
+import { useEngagement } from "./useEngagement";
+import { useChapterPages } from "./useChapterPages";
 import { PagePreloads } from "./pagePreloads";
+import { PageFrame } from "./PageFrame";
+import { PageWaiting } from "./ReaderWaiting";
+import { chapterIntent } from "./chapterIntent";
+import { chapters, openingSlot, type Page } from "./chapterMemory";
 import { readAhead } from "./readAhead";
 
-type Page = { index: number; label: string | null; url: string | null };
-type PagesResponse = { reading_unit_id: string; pages: Page[] };
 type ReaderDefaults = { preload_next: number; preload_previous: number };
 
 /** Until the library answers, the Master's own numbers (§26.18); the registry stays the source. */
@@ -29,6 +32,28 @@ const PRELOAD: ReaderDefaults = { preload_next: 15, preload_previous: 4 };
 
 /** A page's height before one has been measured — only ever used to size the spacers (§26.6). */
 const ESTIMATED_PAGE = 1200;
+
+/** The server reads this many pages ahead at a time, so it is told again after a few turns and not at each. */
+const READ_AHEAD_STEP = 3;
+/**
+ * How many first pages of the next chapter the server gets ready before the far end of this one. This browser takes
+ * as many near the end and not more, so that it asks for what the server has or is getting anyway.
+ */
+const NEXT_PAGES = 2;
+/** The next chapter is warmed once the next page of this one is here, or after this long when it is not. */
+const WARM_NEXT_MS = 5000;
+/**
+ * The pages that go before the next chapter's first one; the rest of the band waits until that one is here. What
+ * comes next is one of two things, the next page or the next chapter: the server's own read-ahead keeps this order.
+ */
+const NEAR_PAGES = 1;
+const NO_PAGES: Page[] = [];
+
+/** Where a chapter was left, as this visit remembers it; the library's own answer always follows (§26.15). */
+const remembered = (unitId: string) => ({
+  recall: () => chapters.progress(unitId),
+  remember: (state: Parameters<typeof chapters.rememberProgress>[1]) => chapters.rememberProgress(unitId, state),
+});
 
 const IDLE_MS = 3000;
 const ZOOM_STEP = 1.25;
@@ -82,10 +107,13 @@ const clampZoom = (value: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Numbe
  * this tab last saw, and the end of a unit offers the *next unit in Source Track order*, never
  * "chapter + 1" (INV-24).
  */
-export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }: {
+export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, onPagesFailed, onRefreshWork }: {
   unitId?: string; workId?: string; trackId?: string;
   /** The Work as the route already read it: passed down so it is not asked for a second time. */
   details?: WorkDetails;
+  /** The chapter's page list could not be had: what the route took this chapter for may be wrong. */
+  onPagesFailed?: () => void;
+  onRefreshWork?: () => void;
 }) {
   const params = useParams();
   const [search] = useSearchParams();
@@ -94,15 +122,22 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
   const track = trackId ?? search.get("track");
   const { t, language } = useI18n();
 
-  const { data: pageData, error: pageError, reload: reloadPages } = useResource<PagesResponse>(`/api/reader/units/${id}/pages`);
+  // Layout effects, so the memory is this Work's and this chapter's before anything is asked for or painted.
+  useLayoutEffect(() => chapters.hold(work), [work]);
+  useLayoutEffect(() => {
+    chapters.read(id);
+    return () => chapters.leave(id);
+  }, [id]);
+  const { pages: heldPages, error: pageError, reload: reloadPages } = useChapterPages(id);
   const { data: fetchedDetails } = useResource<WorkDetails>(`/api/works/${work}`, track ? { track_id: track } : undefined,
                                                             { skip: givenDetails !== undefined });
   const details = givenDetails ?? fetchedDetails;
-  const { data: offer } = useResource<Alternatives>(`/api/reader/units/${id}/alternatives`);
   const { data: readerDefaults } = useResource<ReaderDefaults>("/api/reader/settings");
-  const pages = useMemo(() => pageData?.pages ?? [], [pageData]);
+  const pages = heldPages ?? NO_PAGES;
 
-  const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<ReaderSettings>(() =>
+    loadSettings(details?.work.id ?? null, details?.work.content_type ?? null));
+  const [settingsOf, setSettingsOf] = useState(`${details?.work.id}:${details?.work.content_type}`);
   const [panel, setPanel] = useState<null | "contents" | "settings" | "source">(null);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [summoned, setSummoned] = useState(false);
@@ -130,21 +165,21 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
   const indexRef = useRef(0);
   const stage = useRef<HTMLDivElement | null>(null);
   const touch = useRef<{ x: number; y: number; spread: number | null } | null>(null);
-  const { record, flush, stored } = useProgress(id);
+  const { record, flush, stored, settled } = useProgress(id, remembered);
   const interacted = useRef(false);
-  const engagement = useRef<Promise<unknown>>(Promise.resolve());
-  const engage = useCallback((fraction: number) => {
-    engagement.current = engagement.current.then(() =>
-      api.post(`/api/reader/units/${id}/engagement`, { fraction, interacted: true })).catch(() => {});
-  }, [id]);
+  const { engage, flush: flushEngagement } = useEngagement(id);
   const leave = useCallback(() => {
     flush();
-    if (work) void engagement.current.then(() => api.post(`/api/reader/works/${work}/leave`, {})).catch(() => {});
-  }, [flush, work]);
-  useEffect(() => { interacted.current = false; }, [id]);
-  const resumed = useRef<string | null>(null);
+    if (work) void flushEngagement().then(() => api.post(`/api/reader/works/${work}/leave`, {})).catch(() => {});
+  }, [flush, flushEngagement, work]);
+  /** The chapter these page-level states belong to, and where it was opened: null until it can be shown. */
+  const [shownId, setShownId] = useState(id);
+  const [opened, setOpened] = useState<{ slot: number; revision: number } | null>(null);
+  const moved = useRef(false);
   const [scrollTo, setScrollTo] = useState<number | null>(null);
   const [pageHeight, setPageHeight] = useState(ESTIMATED_PAGE);
+  /** How tall each page of this chapter turned out to be, so its place is right when it is scrolled back to. */
+  const [heights, setHeights] = useState<Map<number, number>>(new Map());
   const heightAnchor = useRef<{ node: HTMLElement; offset: number } | null>(null);
   const navigate = useNavigate();
   const approximate = search.get("approx");
@@ -152,13 +187,19 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
   const units = useMemo(() => details?.units ?? [], [details]);
   const unit = units.find((candidate) => candidate.id === id) ?? null;
   const selectedTrack = details?.tracks.find(candidate => candidate.id === (track ?? details.selected_track_id));
+  // The panel is about this unit's own track; its other sources are asked for when someone looks for them.
+  const { data: offer } = useResource<Alternatives>(`/api/reader/units/${id}/alternatives`, undefined,
+                                                    { skip: panel !== "source" && !more });
+  const source = selectedTrack
+    ? { language: selectedTrack.language, name: selectedTrack.source_name ?? selectedTrack.source_id } : null;
   const canDownload = selectedTrack !== undefined && selectedTrack.can_download !== false;
-  const next = nextInSourceOrder(units, id);
-  const previous = previousInSourceOrder(units, id);
+  const { next, previous } = useMemo(() => neighbours(units, id), [units, id]);
 
-  useEffect(() => {
+  const settingsKey = `${details?.work.id}:${details?.work.content_type}`;
+  if (settingsOf !== settingsKey) {
+    setSettingsOf(settingsKey);
     setSettings(loadSettings(details?.work.id ?? null, details?.work.content_type ?? null));
-  }, [details?.work.id, details?.work.content_type]);
+  }
 
   const changeSettings = useCallback((update: Partial<ReaderSettings>) => {
     setSettings((current) => {
@@ -200,62 +241,68 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
    *
    * The route keeps this component mounted while the unit changes, and page-level state that outlived
    * its unit showed the previous chapter's failures and its end-of-unit card over a chapter that had
-   * only just opened (I-20).
+   * only just opened (I-20). It is dropped while rendering, so not even one frame mixes two chapters.
    */
-  useEffect(() => {
+  if (shownId !== id) {
+    setShownId(id);
+    setOpened(null);
     setFailed(new Set());
     setRepairProblem(null);
     setPageRetries(new Map());
     setSkipped(new Set());
     setLoaded(new Set());
+    setHeights(new Map());
     setAtEnd(false);
+    setScrollTo(null);
     // A new unit starts at its own beginning; where it is resumed to is decided by the library, below.
     indexRef.current = 0;
     setIndex(0);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
     setPanel(null);
     setMore(false);
-  }, [id]);
+    interacted.current = false;
+    moved.current = false;
+  }
 
   /**
    * Resume where this unit was left (§26.15).
    *
-   * The position comes from the library, so it is the same on every device; it is read once per unit and
-   * writes nothing, which is what keeps a resume from overwriting a newer tab (§26.23). A locator from an
-   * older catalog can point past the end, so it is clamped rather than trusted.
+   * The position comes from the library, so it is the same on every device; it writes nothing, which is what
+   * keeps a resume from overwriting a newer tab (§26.23). A locator from an older catalog can point past the
+   * end, so it is clamped rather than trusted. No page is shown before the position is known, so the first page
+   * never flashes by on the way to the right one; the last known position of this visit is used at once, and a
+   * newer one from the library still moves the reader as long as they have not moved themselves.
    */
-  useEffect(() => {
-    if (stored === null || pages.length === 0 || resumed.current === id) return;
-    resumed.current = id;
+  const newer = opened !== null && stored !== null && stored.revision > opened.revision && !moved.current;
+  if (shownId === id && pages.length > 0 && ((opened === null && settled) || newer)) {
     // Arriving from another source: the position is the fraction that was read there, applied to this
     // unit's own length. It is approximate, it says so on screen, and no page is matched to any page.
-    if (approximate !== null) {
-      const fraction = Math.min(1, Math.max(0, Number(approximate)));
-      if (Number.isFinite(fraction)) {
-        const target = Math.min(Math.round(fraction * (pages.length - 1)), pages.length - 1);
-        indexRef.current = target;
-        setIndex(target);
-        if (target > 0) setScrollTo(target);
-        return;
-      }
+    const fraction = approximate === null ? NaN : Math.min(1, Math.max(0, Number(approximate)));
+    const slot = Number.isFinite(fraction) ? Math.round(fraction * (pages.length - 1)) : openingSlot(stored, pages.length);
+    if (opened === null || slot !== index) {
+      indexRef.current = slot;
+      setIndex(slot);
+      setScrollTo(slot);
     }
-    const locator = stored.locator as { page?: number } | null;
-    const page = typeof locator?.page === "number" ? locator.page : 1;
-    const slot = Math.min(Math.max(0, page - 1), pages.length - 1);
-    if (slot === 0) return;
-    indexRef.current = slot;
-    setIndex(slot);
-    setScrollTo(slot);
-  }, [stored, pages.length, id, approximate]);
+    setOpened({ slot, revision: stored?.revision ?? -1 });
+  } else if (shownId === id && pages.length > 0 && index >= pages.length) {
+    // The list was asked for again and came back shorter: the last page there is, never an empty screen.
+    indexRef.current = pages.length - 1;
+    setIndex(pages.length - 1);
+  }
 
   // In Long Strip every page is on screen, so resuming means bringing that page into view.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (scrollTo === null) return;
+    // The stage outlives its chapters, so a chapter that starts at its beginning is put there too.
+    if (scrollTo === 0) stage.current?.scrollTo?.({ top: 0, behavior: "instant" });
     const target = stage.current?.querySelector(`[data-page-slot="${scrollTo}"]`);
     // The resume needs no guard against its own scroll: the position is read from the pages, so the
     // scroll it causes resolves to the slot that was just restored and changes nothing.
     // A virtualized jump must be immediate: intermediate smooth-scroll events
     // replace the target window while its images are still changing height.
-    (target as HTMLElement | null)?.scrollIntoView?.({ block: "start", behavior: "instant" });
+    if (scrollTo > 0) (target as HTMLElement | null)?.scrollIntoView?.({ block: "start", behavior: "instant" });
     setScrollTo(null);
   }, [scrollTo, index]);
 
@@ -266,7 +313,31 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
     if (!anchor || !container || !container.contains(anchor.node) || settings.mode !== "long_strip") return;
     const offset = anchor.node.getBoundingClientRect().top - container.getBoundingClientRect().top;
     container.scrollTo({ top: container.scrollTop + offset - anchor.offset, behavior: "instant" });
-  }, [pageHeight, id, settings.mode]);
+  }, [pageHeight, heights, id, settings.mode]);
+
+  // A page as wide as the window is another height in another window: what was measured no longer holds.
+  useEffect(() => {
+    const forget = () => setHeights((known) => (known.size === 0 ? known : new Map()));
+    window.addEventListener("resize", forget);
+    return () => window.removeEventListener("resize", forget);
+  }, []);
+  useEffect(() => { setHeights((known) => (known.size === 0 ? known : new Map())); }, [settings.fit, settings.mode]);
+
+  /**
+   * Going on to another chapter keeps this screen, so it has to say what changed: the new chapter is announced,
+   * and focus goes to its pages unless it is still on something that is there, such as the button just pressed.
+   */
+  const [announced, setAnnounced] = useState<string | null>(null);
+  const announcedFor = useRef(id);
+  useEffect(() => {
+    if (announcedFor.current === id) return;
+    announcedFor.current = id;
+    setAnnounced(id);
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body || focused.closest("[inert]") !== null) {
+      stage.current?.focus({ preventScroll: true });
+    }
+  }, [id]);
 
   // Interaction reveals the controls in Smart; in Minimal it does not, which is the whole point.
   const show = useCallback(() => {
@@ -283,6 +354,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
   const goTo = useCallback((slot: number) => {
     if (pages.length === 0) return;
     const clamped = Math.min(pages.length - 1, Math.max(0, slot));
+    moved.current = true;
     if (settings.mode !== "long_strip" && clamped !== indexRef.current) {
       const nextPages = new Set(visiblePages(pages, clamped, settings).map((page) => page.index));
       setLoaded((current) => new Set([...current].filter((page) => nextPages.has(page))));
@@ -429,6 +501,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
     if (node === null || settings.mode !== "long_strip" || pages.length === 0) return;
     const slot = scrolledSlot(node, pages.length);
     if (slot === null || slot === indexRef.current) return;
+    if (interacted.current) moved.current = true;
     indexRef.current = slot;
     setIndex(slot);
     record((slot + 1) / pages.length, { page: slot + 1 });
@@ -492,7 +565,14 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
   }, [flush, navigate, stored?.fraction, work]);
 
   const prevIndex = useRef(index);
+  const prevUnit = useRef<string | null>(null);
   useEffect(() => {
+    // Opening a chapter at its place is not turning a page: only a turn slides or fades.
+    if (prevUnit.current !== id || opened === null) {
+      prevUnit.current = opened === null ? null : id;
+      prevIndex.current = index;
+      return;
+    }
     if (settings.mode === "long_strip" || settings.transition === "instant") {
       prevIndex.current = index;
       return;
@@ -511,7 +591,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
     el.addEventListener("animationend", cleanup, { once: true });
     const timer = setTimeout(cleanup, 300);
     return () => { clearTimeout(timer); el.removeEventListener("animationend", cleanup); };
-  }, [index, settings.mode, settings.transition]);
+  }, [id, opened, index, settings.mode, settings.transition]);
 
   // Reaching the end card is finishing the unit: the last page is recorded as read, the same write as any other.
   useEffect(() => {
@@ -519,70 +599,120 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
     record(1, { page: pages.length });
   }, [atEnd, pages.length, record]);
 
-  // The next unit is warmed in two steps, so "Read next" opens on a page and not a wait: its page list two
-  // thirds of the way through (one request to the source, which reading on would make anyway), and its first
-  // pages near the end, as prefetches the server holds back while the source is under pressure.
-  const nearEnd = pages.length > 0 && (atEnd || index >= pages.length - 2);
-  const pastTwoThirds = pages.length > 0 && (nearEnd || index + 1 >= Math.ceil((pages.length * 2) / 3));
-  const warmed = useRef<{ list: string | null; pages: string | null }>({ list: null, pages: null });
-  const cancelWarm = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    if (next === null) return;
-    const stage = nearEnd ? "pages" : pastTwoThirds ? "list" : null;
-    if (stage === null || warmed.current[stage] === next.id) return;
-    const timer = setTimeout(() => {
-      warmed.current = { list: next.id, pages: stage === "pages" ? next.id : warmed.current.pages };
-      cancelWarm.current?.();
-      cancelWarm.current = warmNextUnit(next.id, stage === "pages" ? 3 : 0);
-    }, 1200);
-    return () => clearTimeout(timer);
-  }, [nearEnd, pastTwoThirds, next]);
-  useEffect(() => () => cancelWarm.current?.(), [id]);
-
   const progressPct = pages.length > 0 ? ((index + 1) / pages.length) * 100 : 0;
 
   const preload = readerDefaults ?? PRELOAD;
-  const window_ = stripWindow(pages.length, index, preload);
+  // Nothing of a chapter is laid out before it is known where it opens.
+  const shownPages = opened === null ? NO_PAGES : pages;
+  const window_ = stripWindow(shownPages.length, index, preload);
   const visible = settings.mode === "long_strip"
-    ? pages.slice(window_.first, window_.last + 1)
-    : visiblePages(pages, index, settings);
+    ? shownPages.slice(window_.first, window_.last + 1)
+    : visiblePages(shownPages, index, settings);
   const firstSlot = settings.mode === "long_strip" ? window_.first : index;
   const before = settings.mode === "long_strip" ? window_.first : 0;
-  const after = settings.mode === "long_strip" ? pages.length - 1 - window_.last : 0;
+  const after = settings.mode === "long_strip" ? shownPages.length - 1 - window_.last : 0;
+  /** The room some pages take: what each was measured at, and the estimate for those not seen yet. */
+  const room = (some: Page[]) => some.reduce((sum, page) => sum + (heights.get(page.index) ?? pageHeight), 0);
+
+  // The pages of the chapter that is on screen, for when it is left: its place is where it will be opened again.
+  const onScreen = useRef<{ id: string; pages: number[] }>({ id, pages: [] });
 
   useEffect(() => {
     const pool = new PagePreloads(id, () => rerenderPreloads((version) => version + 1));
     preloads.current = pool;
     return () => {
+      for (const page of onScreen.current.id === id ? onScreen.current.pages : []) {
+        const held = pool.take(page);
+        if (held !== undefined) chapters.keepLeft(id, page, held);
+      }
       pool.dispose();
       if (preloads.current === pool) preloads.current = null;
     };
   }, [id]);
 
+  const nextSettled = next === null || chapters.settled(next.id);
   useEffect(() => {
     const pool = preloads.current;
     if (pool?.unitId !== id) return;
     const visibleIndexes = visible.map((page) => page.index);
-    const foregroundPage = visible.find((page) => !loaded.has(page.index) && !pool.url(page.index))?.index ?? null;
+    onScreen.current = { id, pages: settings.mode === "long_strip" ? [] : visibleIndexes };
+    const foregroundPage = visible.find((page) =>
+      !loaded.has(page.index) && !chapters.page(id, page.index) && !pool.page(page.index))?.index ?? null;
     if (settings.mode === "long_strip" || readyUnit !== id) {
       pool.update([], visibleIndexes, readyUnit === id ? foregroundPage : null);
       return;
     }
-    const band = preloadBand(pages, index, visible.length, preload);
+    // Everything asked for now stands in the same queue in front of the source, so the far pages wait their turn.
+    const band = preloadBand(pages, index, visible.length, preload).slice(0, nextSettled ? undefined : NEAR_PAGES)
+      .filter((page) => !chapters.page(id, page.index));
     pool.update(band.map((page) => page.index), visibleIndexes, foregroundPage);
   }, [id, pages, index, visible.length, settings.mode, readyUnit,
-      preload.preload_next, preload.preload_previous, loaded]);
+      preload.preload_next, preload.preload_previous, loaded, nextSettled]);
 
   // The server reads ahead of the page on screen, once that page is here: into the next chapter too, and in
   // Long Strip as well, where the browser itself only loads what is about to be scrolled to.
   const ahead = index + (settings.mode === "long_strip" ? 1 : visible.length) + 1;
+  const askedAhead = useRef<{ id: string; page: number } | null>(null);
   useEffect(() => {
     if (readyUnit !== id || pages.length === 0) return;
-    const timer = setTimeout(() => readAhead(id, { page: ahead }), 250);
+    const last = askedAhead.current;
+    if (last?.id === id && ahead >= last.page && ahead < last.page + READ_AHEAD_STEP) return;
+    const timer = setTimeout(() => {
+      askedAhead.current = { id, page: ahead };
+      readAhead(id, { page: ahead, next_pages: NEXT_PAGES });
+    }, 250);
     return () => clearTimeout(timer);
   }, [id, readyUnit, pages.length, ahead]);
 
   const currentPreloads = preloads.current?.unitId === id ? preloads.current : null;
+
+  // The next unit's first page is got ready in this browser as soon as the page about to be turned to is here,
+  // and a few more near the end. All of it goes as prefetches, which the server holds back under pressure.
+  const nearEnd = pages.length > 0 && (atEnd || index >= pages.length - 2);
+  const heldPage = (page: Page) => chapters.page(id, page.index) ?? currentPreloads?.page(page.index);
+  const here = (page: Page) => loaded.has(page.index) || heldPage(page) !== undefined;
+  const near = index + (settings.mode === "long_strip" ? 1 : visible.length) + NEAR_PAGES;
+  const currentHere = shownPages[index] !== undefined && here(shownPages[index]);
+  const nearHere = shownPages.length > 0 && shownPages.slice(index, near).every(here);
+  const nextId = next?.id ?? null;
+  useEffect(() => {
+    // Never before the page on screen: whatever is asked for then only stands in its way.
+    if (nextId === null || readyUnit !== id || !(currentHere || atEnd)) return;
+    const warm = () => chapters.warm(nextId, nearEnd ? NEXT_PAGES : 1);
+    if (nearHere || atEnd) { warm(); return; }
+    const timer = setTimeout(warm, WARM_NEXT_MS);
+    return () => clearTimeout(timer);
+  }, [id, nextId, readyUnit, currentHere, nearHere, nearEnd, atEnd, index]);
+
+  useEffect(() => { if (pageError !== null) onPagesFailed?.(); }, [pageError, onPagesFailed]);
+  // The states in the contents are what the library knows now, not what it knew when the first chapter was opened.
+  useEffect(() => {
+    if (panel !== "contents") return;
+    flush();
+    onRefreshWork?.();
+  }, [panel, flush, onRefreshWork]);
+
+  /** The latest values for the page callbacks, which stay the same functions so the pages are not re-rendered. */
+  const latest = useRef({ mode: settings.mode, pageHeight });
+  useLayoutEffect(() => { latest.current = { mode: settings.mode, pageHeight }; });
+  const onShown = useCallback((page: number, image: HTMLImageElement) => {
+    setReadyUnit(id);
+    const pool = preloads.current;
+    if (pool?.unitId === id) pool.visibleLoaded(page);
+    setLoaded((set) => (set.has(page) ? set : new Set(set).add(page)));
+    const height = image.getBoundingClientRect().height;
+    if (height <= 0 || latest.current.mode !== "long_strip") return;
+    const container = stage.current;
+    const anchor = container?.querySelector<HTMLElement>(`[data-page-slot="${indexRef.current}"]`);
+    if (container && anchor && heightAnchor.current === null) {
+      heightAnchor.current = { node: anchor,
+        offset: anchor.getBoundingClientRect().top - container.getBoundingClientRect().top };
+    }
+    setHeights((known) => (known.get(page) === height ? known : new Map(known).set(page, height)));
+    // One estimate for the pages not seen yet, updated only when it is materially wrong.
+    if (Math.abs(height - latest.current.pageHeight) > 24) setPageHeight(height);
+  }, [id]);
+  const onBroken = useCallback((page: number) => setFailed((set) => new Set(set).add(page)), []);
 
   return (
     <div className={`reader reader--${settings.background}`} onMouseMove={show}>
@@ -603,10 +733,9 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
           <span className="reader__unit" dir="auto" title={unit?.title ?? ""}>{unit?.title ?? ""}</span>
         </div>
         {/* §26.16: subtle, and about this unit's own track — "English · source-a". */}
-        {offer !== null && !compact && (
+        {source !== null && !compact && (
           <span className="reader__source" data-testid="reader-source" title={t("reader.source")}>
-            {languageName(offer.language, language)} · <bdi>{details?.tracks.find((candidate) =>
-              candidate.source_id === offer.source_id)?.source_name ?? offer.source_id}</bdi>
+            {languageName(source.language, language)} · <bdi>{source.name}</bdi>
           </span>
         )}
         {unit !== null && !compact && (
@@ -643,12 +772,11 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
           <div className="reader__more" id="reader-more">
             {compact && (
               <>
-                {(offer !== null || unit !== null) && (
+                {(source !== null || unit !== null) && (
                   <p className="reader__moreStatus">
-                    {offer !== null && (
+                    {source !== null && (
                       <span data-testid="reader-source">
-                        {languageName(offer.language, language)} · <bdi>{details?.tracks.find((candidate) =>
-                          candidate.source_id === offer.source_id)?.source_name ?? offer.source_id}</bdi>
+                        {languageName(source.language, language)} · <bdi>{source.name}</bdi>
                       </span>
                     )}
                     {unit !== null && (
@@ -712,13 +840,13 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
                     "--reader-pan-y": `${pan.y}px`,
                     ...(settings.mode === "long_strip" ? { gap: `${settings.gap}px` } : {}) } as React.CSSProperties}>
         {/* The stage is empty only until the pages arrive; say so instead of showing a blank page. */}
-        {pageData === null && pageError === null && <LoadingState />}
+        {pageError === null && (heldPages === null || (pages.length > 0 && opened === null)) && <PageWaiting />}
         {pageError !== null && <>
           <p className="notice notice--problem" role="alert">{pageError === "offline" ? t("state.offline") : pageError}</p>
           <button type="button" className="button" onClick={reloadPages}>{t("reader.retry")}</button>
         </>}
         {repairProblem !== null && <p className="notice notice--problem" role="alert">{repairProblem}</p>}
-        {pageData !== null && pageError === null && pages.length === 0 && (
+        {heldPages !== null && pages.length === 0 && (
           <div className="reader__failure" role="alert">
             <p>{t("reader.emptyPages")}</p>
             <Link className="button" to={workLink(work, track)} onClick={leave}>{t("reader.backToWork")}</Link>
@@ -726,13 +854,13 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
         )}
         {before > 0 && (
           <div className="reader__spacer" data-spacer="before" data-pages={before} aria-hidden="true"
-               style={{ blockSize: `${before * pageHeight}px` }} />
+               style={{ blockSize: `${room(shownPages.slice(0, window_.first))}px` }} />
         )}
         {visible.map((page, offset) => (
           skipped.has(page.index) ? (
-            <div key={page.index} className="reader__skipped" aria-hidden="true" />
+            <div key={`${id}:${page.index}`} className="reader__skipped" aria-hidden="true" />
           ) : failed.has(page.index) ? (
-            <div key={page.index} className="reader__failed" role="group" aria-label={t("reader.pageFailed")}>
+            <div key={`${id}:${page.index}`} className="reader__failed" role="group" aria-label={t("reader.pageFailed")}>
               <p>{t("reader.pageFailed")}</p>
               <p className="cards__meta">{t("reader.pageFailedHelp")}</p>
               <div className="firstrun__actions">
@@ -762,48 +890,23 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
               </div>
             </div>
           ) : (
-            <div key={page.index} data-page={page.index} data-page-slot={firstSlot + offset}
-                 data-loaded={loaded.has(page.index) ? "true" : "false"}
-                 /* §26.24: the page keeps its place while it loads, so nothing under it moves. */
-                 className={`reader__frame${loaded.has(page.index) ? "" : " reader__page--skeleton"}`}
-                 style={settings.mode === "long_strip" ? { minBlockSize: `${pageHeight}px` } : undefined}>
-              <img className="reader__page"
-                   src={pageRetries.has(page.index)
-                     ? `/api/reader/units/${id}/pages/${page.index}?retry=${pageRetries.get(page.index)}`
-                     : currentPreloads?.url(page.index) ?? (currentPreloads?.pending(page.index)
-                       ? undefined : `/api/reader/units/${id}/pages/${page.index}`)}
-                   alt={t("reader.page", { index: page.label ?? page.index })}
-                   loading={settings.mode === "long_strip" ? "lazy" : "eager"}
-                   fetchPriority={settings.mode === "long_strip" ? "auto" : "high"}
-                   onLoad={(event) => {
-                     setReadyUnit(id);
-                     currentPreloads?.visibleLoaded(page.index);
-                     setLoaded((set) => new Set(set).add(page.index));
-                     const height = event.currentTarget.getBoundingClientRect().height;
-                     // One estimate for the whole strip, updated only when it is materially wrong, so the
-                     // spacers and the reserved page heights never disagree.
-                     if (height > 0 && Math.abs(height - pageHeight) > 24) {
-                       const container = stage.current;
-                       const anchor = container?.querySelector<HTMLElement>(`[data-page-slot="${indexRef.current}"]`);
-                       if (settings.mode === "long_strip" && container && anchor && heightAnchor.current === null) {
-                         heightAnchor.current = { node: anchor,
-                           offset: anchor.getBoundingClientRect().top - container.getBoundingClientRect().top };
-                       }
-                       setPageHeight(height);
-                     }
-                   }}
-                   onError={() => {
-                     setFailed((set) => new Set(set).add(page.index));
-                   }} />
-            </div>
+            <PageFrame key={`${id}:${page.index}`} index={page.index} label={page.label} slot={firstSlot + offset}
+                       src={pageRetries.has(page.index)
+                         ? `/api/reader/units/${id}/pages/${page.index}?retry=${pageRetries.get(page.index)}`
+                         : heldPage(page)?.url ?? (currentPreloads?.pending(page.index)
+                           ? undefined : `/api/reader/units/${id}/pages/${page.index}`)}
+                       held={pageRetries.has(page.index) ? undefined : heldPage(page)}
+                       loaded={loaded.has(page.index)} strip={settings.mode === "long_strip"}
+                       opening={firstSlot + offset === opened?.slot} height={heights.get(page.index) ?? pageHeight}
+                       onShown={onShown} onBroken={onBroken} />
           )
         ))}
         {/* Single and Double keep the same bounded band in memory, without a second image request on page turn. */}
         {after > 0 && (
           <div className="reader__spacer" data-spacer="after" data-pages={after} aria-hidden="true"
-               style={{ blockSize: `${after * pageHeight}px` }} />
+               style={{ blockSize: `${room(shownPages.slice(window_.last + 1))}px` }} />
         )}
-        {atEnd && <EndOfUnit unit={unit} next={next} workId={work} trackId={track} onLeave={leave}
+        {atEnd && <EndOfUnit key={id} unit={unit} next={next} workId={work} trackId={track} onLeave={leave}
                              autoNext={settings.autoNext} />}
       </div>
 
@@ -811,6 +914,9 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails }:
            data-hidden={controlsVisible ? "false" : "true"} inert={!controlsVisible}>
         <ChapterLink unit={previous} kind="previous" workId={work} trackId={track} onGo={flush} />
         {/* Numbers read left to right in every language, so "1 / 3" never turns into "3 / 1" in Arabic. */}
+        <span className="visually-hidden" aria-live="polite">
+          {announced === id && opened !== null ? t("reader.nowReading", { unit: unit?.title ?? "" }) : ""}
+        </span>
         <span className="reader__progress">
           {pages.length > 0 && <bdi dir="ltr">{`${Math.min(index + 1, pages.length)} / ${pages.length}`}</bdi>}
         </span>
@@ -916,16 +1022,11 @@ function visiblePages(pages: Page[], index: number, settings: ReaderSettings): P
 }
 
 /** The next unit is the next one in Source Track order — a Special or an Extra, if that is what follows. */
-function nextInSourceOrder(units: Unit[], currentId: string): Unit | null {
+function neighbours(units: Unit[], currentId: string): { next: Unit | null; previous: Unit | null } {
   const ordered = [...units].sort((a, b) => a.order - b.order);
   const position = ordered.findIndex((unit) => unit.id === currentId);
-  return position >= 0 && position + 1 < ordered.length ? ordered[position + 1]! : null;
-}
-
-function previousInSourceOrder(units: Unit[], currentId: string): Unit | null {
-  const ordered = [...units].sort((a, b) => a.order - b.order);
-  const position = ordered.findIndex((unit) => unit.id === currentId);
-  return position > 0 ? ordered[position - 1]! : null;
+  if (position < 0) return { next: null, previous: null };
+  return { next: ordered[position + 1] ?? null, previous: ordered[position - 1] ?? null };
 }
 
 /** The chapter either side, in Source Track order; a disabled button where there is none, so nothing jumps. */
@@ -943,7 +1044,7 @@ function ChapterLink({ unit, kind, workId, trackId, onGo }: {
   const named = t(kind === "previous" ? "reader.previousChapterNamed" : "reader.nextChapterNamed",
                   { unit: unit.title ?? unit.id });
   return <Link className="reader__button reader__button--icon" to={readerLink(unit.id, workId, trackId)}
-               onClick={onGo} aria-label={named} title={named}>{icon}</Link>;
+               {...chapterIntent} onClick={onGo} aria-label={named} title={named}>{icon}</Link>;
 }
 
 /**
@@ -974,7 +1075,7 @@ export function EndOfUnit({ unit, next, workId, trackId, onLeave, autoNext = fal
       <p className="reader__endNote">{t("reader.endFinished")}</p>
       <h2 className="reader__endTitle display" dir="auto">{unit?.title ?? ""}</h2>
       {next ? (
-        <Link ref={nextLink} className="reader__endNext" to={readerLink(next.id, workId, trackId)}>
+        <Link ref={nextLink} className="reader__endNext" {...chapterIntent} to={readerLink(next.id, workId, trackId)}>
           <span className="reader__endNextLabel">{t("reader.readNext")}</span>
           <span className="reader__endNextTitle display" dir="auto">{next.title ?? next.id}</span>
           <span className="reader__icon reader__icon--flip" aria-hidden="true"><Icon name="chevronEnd" size={26} /></span>
@@ -995,28 +1096,4 @@ export function EndOfUnit({ unit, next, workId, trackId, onLeave, autoNext = fal
       </Link>
     </section>
   );
-}
-
-/**
- * Warm the next unit at the lowest priority the browser offers: its page list, and then `pages` of its first
- * pages. Those go as prefetches (`?prefetch=1`): the server keeps them in its Reader Cache, counts them as
- * read-ahead, and drops them while the source is under pressure, so warming never adds to a throttled host.
- */
-function warmNextUnit(unitId: string, pages: number): () => void {
-  const controller = new AbortController();
-  void fetch(`/api/reader/units/${unitId}/pages`, { signal: controller.signal, credentials: "same-origin",
-                                                    priority: "low" } as RequestInit)
-    .then((response) => (response.ok ? response.json() as Promise<PagesResponse> : null))
-    .then(async (data) => {
-      for (const page of data?.pages.slice(0, pages) ?? []) {
-        if (controller.signal.aborted) return;
-        // One at a time: the bytes land in the server's cache, which is what the real page request reads.
-        await fetch(`/api/reader/units/${unitId}/pages/${page.index}?prefetch=1`,
-                    { signal: controller.signal, credentials: "same-origin", priority: "low" } as RequestInit)
-          .then((response) => response.blob())
-          .catch(() => null);
-      }
-    })
-    .catch(() => {});
-  return () => controller.abort();
 }

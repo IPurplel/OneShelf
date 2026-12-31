@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import type { Unit } from "@/api/types";
 import { useI18n } from "@/i18n/i18n";
+import { chapterIntent } from "./chapterIntent";
 import { readerLink } from "./links";
 import { Drawer } from "@/components/Drawer";
 
@@ -35,7 +36,7 @@ export function ContentsDrawer({ units, currentId, workId, trackId, onClose }: {
           </button>
         ))}
       </div>
-      <ul className="drawer__units">
+      <ul className="drawer__units" {...chapterIntent}>
         {shown.map((unit) => (
           <li key={unit.id}>
             <Link to={readerLink(unit.id, workId, trackId)}

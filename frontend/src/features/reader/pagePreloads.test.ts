@@ -24,8 +24,8 @@ it("pauses prefetch for Retry-After and resumes on later reader activity", async
   pool.update([2, 3], [1]);
   await vi.advanceTimersByTimeAsync(0);
   expect(requested).toHaveLength(3);
-  expect(pool.url(2)).toBeDefined();
-  expect(pool.url(3)).toBeDefined();
+  expect(pool.page(2)).toBeDefined();
+  expect(pool.page(3)).toBeDefined();
   pool.dispose();
 });
 
@@ -46,7 +46,7 @@ it("fetches pages concurrently up to the concurrency limit", async () => {
   expect(gates).toHaveLength(5);
   gates.slice(3).forEach((g) => g());
   await vi.advanceTimersByTimeAsync(0);
-  expect(pool.url(1)).toBeDefined();
-  expect(pool.url(5)).toBeDefined();
+  expect(pool.page(1)).toBeDefined();
+  expect(pool.page(5)).toBeDefined();
   pool.dispose();
 });
