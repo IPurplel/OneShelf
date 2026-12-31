@@ -35,8 +35,12 @@ it("gives up the turn of a card that was scrolled past before its cover came", (
   const { image, near } = shelf(4);
   for (const i of [0, 1, 2, 3]) near(i, true);
   expect([0, 1, 2, 3].map((i) => image(i) !== null)).toEqual([true, true, true, false]);
+  const abandoned = image(0)!;
+  Object.defineProperty(abandoned, "complete", { value: false });
   near(0, false);
   expect(image(0)).toBeNull();
+  expect(abandoned).not.toHaveAttribute("src");              // which is what stops the request
+  expect(abandoned).not.toHaveAttribute("srcset");
   expect(image(3)).not.toBeNull();
 });
 

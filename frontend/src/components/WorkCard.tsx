@@ -31,6 +31,17 @@ const SHOWN_LANGUAGES = 3;
 const CARD_COVER_WIDTH = 190;
 
 /**
+ * Taking an image off the page does not stop its request: only an image without an address does. Without this the
+ * server would go on asking the source for covers nobody can see, ahead of the ones on the screen.
+ */
+const abandonable = (image: HTMLImageElement | null) => () => {
+  if (image && !image.complete) {
+    image.removeAttribute("srcset");
+    image.removeAttribute("src");
+  }
+};
+
+/**
  * One logical Work, in three sizes (Master §32.6, and the approved reference).
  *
  * The cover stays dominant and stands on the shelf; below the front edge come the title, the kind of work,
@@ -88,7 +99,7 @@ export function WorkCard({ work, size = "standard", onOpen, busy = false, proble
       <span className="workcard__face">
         <CoverPlaceholder title={work.title} className="workcard__blank" />
         {showCover && (slot.granted || loaded === work.cover_url) &&
-          <img {...coverSizes(work.cover_url!, CARD_COVER_WIDTH)} src={work.cover_url!} alt="" loading="lazy" decoding="async"
+          <img ref={abandonable} {...coverSizes(work.cover_url!, CARD_COVER_WIDTH)} src={work.cover_url!} alt="" loading="lazy" decoding="async"
                onError={() => { slot.release(); setFailed(work.cover_url ?? null); }}
                // A lazy-loading placeholder (a 1×1 pixel) is not a cover: show the designed placeholder.
                onLoad={(event) => {
