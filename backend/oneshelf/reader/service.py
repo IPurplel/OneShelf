@@ -31,6 +31,7 @@ from oneshelf.goals.service import record_reading
 from oneshelf.reader.cache import ReaderCache, content_etag
 from oneshelf.reader.page_image import normalize_page_image
 from oneshelf.reader.read_ahead import MAX_WORKS, ReadAhead
+from oneshelf.services.worker import in_worker, rebound
 from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.storage.paths import resolve_within
 from oneshelf.storage.roots import get_root
@@ -732,12 +733,13 @@ class ReaderService:
 
     def _write(self, unit_id: str, read_state: str, fraction: float | None, locator: dict | None,
                revision: int | None) -> ProgressState:
-        current = self.progress(unit_id)
-        if revision is not None and revision != current.revision:
-            raise StaleProgress(f"progress revision {revision} does not match the stored revision "
-                                f"{current.revision}; reload before writing")
-        new_revision = current.revision + 1
         with transaction(self.conn):
+            # Read under the write lock: two tabs that write at once must not both be right (§26.23).
+            current = self.progress(unit_id)
+            if revision is not None and revision != current.revision:
+                raise StaleProgress(f"progress revision {revision} does not match the stored revision "
+                                    f"{current.revision}; reload before writing")
+            new_revision = current.revision + 1
             self.conn.execute(
                 "INSERT INTO reading_state (reading_unit_id, read_state, locator_json, fraction, revision, updated_at)"
                 " VALUES (?,?,?,?,?,?) ON CONFLICT(reading_unit_id) DO UPDATE SET read_state=excluded.read_state,"
@@ -754,10 +756,20 @@ class ReaderService:
 
     def set_progress(self, unit_id: str, *, locator: dict | None = None, fraction: float | None = None,
                      revision: int | None = None) -> ProgressState:
+        return self._write(unit_id, self._read_state(fraction), fraction, locator, revision)
+
+    async def save_progress(self, unit_id: str, *, locator: dict | None = None, fraction: float | None = None,
+                            revision: int | None = None) -> ProgressState:
+        """`set_progress` off the loop. It is written while pages are turned and flushed to the disk before it is
+        confirmed; on a busy disk that takes a tenth of a second, in which no page could be answered."""
+        read_state = self._read_state(fraction)
+        return await in_worker(self.conn, lambda conn: rebound(self, conn)._write(
+            unit_id, read_state, fraction, locator, revision))
+
+    def _read_state(self, fraction: float | None) -> str:
         threshold = self.settings.get("global", None, "reader.auto_read_threshold",
                                       DEFAULTS.reader.auto_mark_read_threshold)
-        read_state = "read" if fraction is not None and fraction >= threshold else "partial"
-        return self._write(unit_id, read_state, fraction, locator, revision)
+        return "read" if fraction is not None and fraction >= threshold else "partial"
 
     def mark_read(self, unit_id: str, *, revision: int | None = None) -> ProgressState:
         return self._write(unit_id, "read", 1.0, self.progress(unit_id).locator, revision)

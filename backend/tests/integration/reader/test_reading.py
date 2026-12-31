@@ -5,7 +5,7 @@ import json
 import sys
 import time
 import zipfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1071,3 +1071,32 @@ def test_an_old_page_list_is_asked_for_again_after_the_page_being_opened(reading
             return ["image" if "/img/" in r else "list" for r in env.server.scenario.request_log[seen:]]
 
     assert run(scenario()) == ["image", "list"]
+
+
+def test_saving_progress_does_not_hold_up_the_pages_and_still_refuses_a_stale_tab(reading, monkeypatch):
+    from oneshelf.db.connection import transaction
+
+    @contextmanager
+    def slow_disk(conn):
+        with transaction(conn):
+            yield conn
+            time.sleep(0.3)                                  # the flush of a busy disk
+
+    async def scenario():
+        async with reading() as (env, reader, cache):
+            await env.add_work("irregular", "The Irregular Chronicle")
+            unit = env.unit_id("irr-1")
+            await reader.page(unit, 1)
+            monkeypatch.setattr(reader_module, "transaction", slow_disk)
+            started = time.monotonic()
+            tabs = [asyncio.create_task(reader.save_progress(unit, locator={"page": page}, fraction=0.2, revision=0))
+                    for page in (2, 3)]
+            await asyncio.sleep(0.05)                        # both are being written now
+            page = await reader.page(unit, 1)
+            waited = time.monotonic() - started
+            return page.origin, waited, await asyncio.gather(*tabs, return_exceptions=True), reader.progress(unit)
+
+    origin, waited, saved, state = run(scenario())
+    assert origin == "cache" and waited < 0.25
+    assert sorted(type(result).__name__ for result in saved) == ["ProgressState", "StaleProgress"]
+    assert state.revision == 1

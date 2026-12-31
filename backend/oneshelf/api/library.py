@@ -574,8 +574,8 @@ async def read_progress(request: Request, unit_id: str):
 @router.post("/reader/units/{unit_id}/progress")
 async def set_progress(request: Request, unit_id: str, body: ProgressBody):
     try:
-        state = services(request).reader.set_progress(unit_id, locator=body.locator, fraction=body.fraction,
-                                                      revision=body.revision)
+        state = await services(request).reader.save_progress(unit_id, locator=body.locator, fraction=body.fraction,
+                                                             revision=body.revision)
     except StaleProgress as exc:
         return error(409, "STALE_PROGRESS", str(exc))
     except ValueError as exc:
