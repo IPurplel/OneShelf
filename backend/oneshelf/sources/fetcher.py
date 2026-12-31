@@ -1,6 +1,7 @@
 """Core fetcher used by recipes: governor lease + egress policy + scoped session cookies (Master §11, §13, §15)."""
 from __future__ import annotations
 
+import hashlib
 import socket
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
@@ -10,6 +11,7 @@ from oneshelf.net.http import FetchFailed, HttpClient, HttpResponse
 from oneshelf.plugins.package import PluginPackage
 from oneshelf.plugins.runtime import FetchedResponse, RateLimited, RecipeRequest, TrafficDeferred, parse_retry_after
 from oneshelf.sessions.manager import SessionManager
+from oneshelf.sources.shared import SHARED_CAPABILITIES, Key, SharedAnswers
 
 DEFAULT_RETRY_AFTER = 60.0
 
@@ -48,13 +50,22 @@ class DevHostsResolver:
 
 class SourceFetcher:
     def __init__(self, package: PluginPackage, client: HttpClient, governor: TrafficGovernor,
-                 sessions: SessionManager | None, priority: Priority, browser=None) -> None:
+                 sessions: SessionManager | None, priority: Priority, browser=None,
+                 shared: SharedAnswers | None = None, fresh: bool = False) -> None:
         self.browser = browser
         self.package = package
         self.client = client
         self.governor = governor
         self.sessions = sessions
         self.priority = priority
+        self.shared = shared
+        self.fresh = fresh              # never answer from what the site said before
+        self._new_answers = self._repeated_answers = 0
+
+    @property
+    def is_evidence(self) -> bool:
+        """False when everything this run read had already been read, and counted, by the same capability."""
+        return self._new_answers > 0 or self._repeated_answers == 0
 
     @asynccontextmanager
     async def _lease(self, url: str, lane: Lane):
@@ -129,9 +140,36 @@ class SourceFetcher:
             if self.browser is None:
                 raise FetchFailed("browser retrieval is not configured")
             return await self.browser.fetch(request)
-        response = await self.request(request.url, capability=request.capability, auth_mode=request.auth,
-                                      method=request.method, headers=request.headers, form=request.form)
-        return FetchedResponse(response.url, response.status, dict(response.headers), response.body)
+
+        async def ask() -> FetchedResponse:
+            self._new_answers += 1
+            response = await self.request(request.url, capability=request.capability, auth_mode=request.auth,
+                                          method=request.method, headers=request.headers, form=request.form)
+            return FetchedResponse(response.url, response.status, dict(response.headers), response.body)
+
+        key = self._shared_key(request)
+        if key is None:
+            return await ask()
+        response, new = await self.shared.get(key, request.capability, self.priority, ask, fresh=self.fresh)
+        if new:
+            self._new_answers += 1
+        else:
+            self._repeated_answers += 1
+        return response
+
+    def _shared_key(self, request: RecipeRequest) -> Key | None:
+        """What makes two page requests the same one, or None for a request that is always its own."""
+        if (self.shared is None or request.method != "GET" or request.form is not None
+                or request.capability not in SHARED_CAPABILITIES):
+            return None
+        plugin_id = self.package.id
+        account = None
+        if request.auth != "none" and self.sessions is not None and self.sessions.state(plugin_id) == "connected":
+            cookie = self.sessions.cookie_header(plugin_id, self.package.manifest.auth, capability=request.capability,
+                                                 recipe_auth=request.auth, url=request.url)
+            account = (request.auth, hashlib.sha256((cookie or "").encode()).hexdigest())
+        headers = tuple(sorted((name.lower(), value) for name, value in request.headers.items()))
+        return plugin_id, self.package.sha256, request.url, headers, account
 
 
 def raise_for_rate_limit(response: HttpResponse) -> None:
