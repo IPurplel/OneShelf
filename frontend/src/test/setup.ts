@@ -17,6 +17,21 @@ if (typeof URL.createObjectURL !== "function") {
   URL.revokeObjectURL = (url: string) => { store.delete(url); };
 }
 
+// Node 25 and later bring a `localStorage` of their own, which is undefined unless Node is started with a file for
+// it, and it takes the place of jsdom's. The tests are about a browser that has one, so give them one.
+if (window.localStorage === undefined) {
+  const held = new Map<string, string>();
+  const storage: Storage = {
+    get length() { return held.size; },
+    clear: () => { held.clear(); },
+    getItem: (key) => held.get(String(key)) ?? null,
+    key: (index) => [...held.keys()][index] ?? null,
+    removeItem: (key) => { held.delete(String(key)); },
+    setItem: (key, value) => { held.set(String(key), String(value)); },
+  };
+  Object.defineProperty(window, "localStorage", { value: storage, configurable: true });
+}
+
 // Desktop unless a test says otherwise, and no remembered preferences leaking between tests.
 beforeEach(() => {
   setViewport("desktop");
