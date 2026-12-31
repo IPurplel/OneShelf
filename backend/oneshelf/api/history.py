@@ -1,15 +1,15 @@
 """Reading history API — what was read and when."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
-from oneshelf.api.sources import services
+from oneshelf.api.sources import positions_saved, services
 from oneshelf.search.presentation import work_covers
 
 router = APIRouter(prefix="/api")
 
 
-@router.get("/history")
+@router.get("/history", dependencies=[Depends(positions_saved)])
 async def get_history(request: Request, limit: int = Query(default=200, ge=1, le=500)):
     conn = services(request).conn
     rows = conn.execute(

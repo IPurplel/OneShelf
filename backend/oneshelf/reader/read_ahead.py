@@ -13,8 +13,8 @@ What a person does next is one of two things: turn the page, or go to another ch
 The first and third are counted from the opening of a unit, not from the page on screen: someone who turns the
 pages as fast as the source gives them would otherwise never have anything of the next unit ready.
 
-Bounded and polite: never more pages than the reader setting asks for, never more at once than the source
-declares places for its images (and one at a time until it has answered one), in the background priority every
+Bounded and polite: never more pages than the reader setting asks for, at least one of the places the
+source declares for its images left free where it has several (and one at a time until it has answered one), in the background priority every
 visible page overtakes, into the temporary Reader Cache only (INV-07), and it stops at the first sign that the
 source would rather not. When the reader moves on, what was queued for the old place gives way at once; what
 the source is already sending is kept.
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import zipfile
 from dataclasses import dataclass, field
 
 from oneshelf.plugins.runtime import CapabilityError, TrafficDeferred
@@ -147,8 +148,13 @@ class ReadAhead:
             logger.debug("reading ahead stopped: %s", type(exc).__name__)
         finally:
             for step, task in running.items():
-                if not task.done() and not self.reader.on_its_way(*step):
+                if task.done():
+                    continue
+                if not self.reader.on_its_way(*step):
                     reading.tried.discard(step)          # it was never asked for
+                elif step[1] is None:
+                    self.reader.let_finish(task)         # a list ends with whoever waits for it; a page does not
+                    continue
                 task.cancel()
 
     async def _take(self, step: Step) -> None:
@@ -188,10 +194,11 @@ class ReadAhead:
         return False
 
     def _places(self, reading: _Reading) -> int:
+        """One place is left free where the source has more than one: a visible page never waits for a slow one."""
         places = getattr(self.reader.sources, "resource_places", None)
         if places is None or not reading.proven:
             return 1
-        return max(1, places(self.reader._unit(reading.unit_id)["source_id"]))
+        return max(1, places(self.reader._unit(reading.unit_id)["source_id"]) - 1)
 
     # -- what comes next -------------------------------------------------------------------------------
 
@@ -282,7 +289,12 @@ class ReadAhead:
     async def _known(self, reading: _Reading, unit_id: str) -> _Unit | None:
         """The unit as far as it is known here; None when its source is not to be asked for it."""
         row = self.reader._unit(unit_id)
-        count = await self.reader.downloaded_page_count(unit_id, reading.counts)
+        try:
+            count = await self.reader.downloaded_page_count(unit_id, reading.counts)
+        except (OSError, ValueError, zipfile.BadZipFile):
+            if unit_id == reading.unit_id:
+                raise
+            return None                  # its file is missing or damaged: no reason to stop at this unit
         if count is not None:
             return _Unit(row, count)
         if not self.reader.read_from_source(row):

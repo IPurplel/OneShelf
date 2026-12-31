@@ -1,5 +1,6 @@
 """Master §26.18: what the server reads ahead first, how much at once, and what gives way when the reader moves on."""
 import asyncio
+import zipfile
 
 import pytest
 from multidict import CIMultiDict
@@ -137,8 +138,8 @@ def test_someone_going_backwards_gets_the_unit_before(reading, monkeypatch):
                                           + steps("irr-2", 1) + steps("irr-1", 3, 4) + steps("irr-prologue", 2))
 
 
-@pytest.mark.parametrize("places", [1, 3])
-def test_it_uses_the_places_the_source_declares_once_a_page_has_come(reading, monkeypatch, places):
+@pytest.mark.parametrize("places, used", [(1, 1), (2, 1), (3, 2)])
+def test_it_leaves_one_of_the_places_a_source_declares_free(reading, monkeypatch, places, used):
     async def body(env, reader, cache):
         source = Source(env, monkeypatch, places=places)
         source.gate.clear()
@@ -152,7 +153,7 @@ def test_it_uses_the_places_the_source_declares_once_a_page_has_come(reading, mo
         return before, source.most, len(source.asked), len(set(source.asked))
 
     before, most, asked, different = with_reader(reading, body)
-    assert before == 1 and most == places and asked == different
+    assert before == 1 and most == used and asked == different
 
 
 def test_going_to_another_unit_takes_what_was_queued_out_of_its_way(reading, monkeypatch):
@@ -202,22 +203,24 @@ def test_what_the_source_is_already_sending_is_kept_when_the_reader_moves_on(rea
 
 def test_a_visible_page_overtakes_every_place_and_joins_what_is_on_its_way(reading, monkeypatch):
     async def body(env, reader, cache):
-        source = Source(env, monkeypatch, places=2)
+        source = Source(env, monkeypatch, places=3)
         unit = env.unit_id("irr-1")
         await reader.page(unit, 1, prefetch=True)
         reader.read_ahead.follow(unit, page=2, limit=1)
-        await reader.read_ahead.settled()                    # a page has come: both places are used from here
+        await reader.read_ahead.settled()                    # a page has come: more than one place is used from here
         source.gate.clear()
         reader.read_ahead.follow(unit, page=3)
         await source.until(lambda s: s.now == 2)
         first, second = source.sent[-2:]
+        preload = asyncio.create_task(reader.page(unit, 10, prefetch=True))        # the browser's take the last place
+        await source.until(lambda s: s.now == 3)
         queued = asyncio.create_task(reader.page(unit, 12, prefetch=True))         # a preload of the browser's
         await source.until(lambda s: env.governor.snapshot()["waiting"] == 1)
         visible = asyncio.create_task(reader.page(unit, 11))
         joined = asyncio.create_task(reader.page(unit, first[1])) if first[1] != "list" else None
         await source.until(lambda s: env.governor.snapshot()["waiting"] == 2)
         source.gate.set()
-        await asyncio.gather(*(task for task in (visible, queued, joined) if task is not None))
+        await asyncio.gather(*(task for task in (visible, preload, queued, joined) if task is not None))
         await reader.read_ahead.settled()
         started = [step for step in source.sent if step not in (first, second)]
         return started.index(("irr-1", 11)) < started.index(("irr-1", 12)), len(source.asked) == len(set(source.asked))
@@ -271,7 +274,7 @@ def test_leaving_stops_every_place(reading, monkeypatch):
         await reader.read_ahead.settled()
         source.gate.clear()
         reader.read_ahead.follow(unit, page=3)
-        await source.until(lambda s: s.now == 3)
+        await source.until(lambda s: s.now == 2)
         asked = len(source.asked)
         await reader.leaving_work(reader.context(unit)["work_id"])
         source.gate.set()
@@ -305,3 +308,95 @@ def test_a_list_older_than_its_lifetime_is_renewed_before_its_links_are_used_ahe
         return shown.origin, started[0], started.count("list"), len(started) > 1, reader.listed(old) is not entries
 
     assert with_reader(reading, body) == ("cache", "list", 1, True, True)
+
+
+@pytest.mark.parametrize("what", ["list", "page"])
+@pytest.mark.parametrize("first", ["read ahead", "visitor"])
+def test_a_unit_that_was_left_again_does_not_go_before_the_one_that_was_opened(reading, monkeypatch, what, first):
+    """1 -> 2 -> 3, quickly: unit 2 is still wanted ahead of unit 1, and that is all it is wanted for."""
+    async def body(env, reader, cache):
+        source = Source(env, monkeypatch)
+        held, release = asyncio.Event(), asyncio.Event()
+
+        async def holder():
+            async with env.governor.acquire(TS, Priority.MANUAL):
+                held.set()
+                await release.wait()
+
+        two, three = env.unit_id("irr-2"), env.unit_id("irr-3-5")
+        if what == "page":
+            await reader.pages(two)
+            await reader.pages(three)
+            source.sent.clear()
+
+        def ask(unit, ahead=False):
+            if what == "list":
+                return reader.list_ahead(unit) if ahead else reader.pages(unit)
+            return reader.page(unit, 1, prefetch=ahead)
+
+        holding = asyncio.create_task(holder())
+        await held.wait()
+        asked = {}
+        for who in (("read ahead", "visitor") if first == "read ahead" else ("visitor", "read ahead")):
+            asked[who] = asyncio.create_task(ask(two, ahead=who == "read ahead"))
+            await source.until(lambda s: env.governor.snapshot()["waiting"] == 1)
+            await asyncio.sleep(0.02)
+        asked["visitor"].cancel()
+        await asyncio.wait({asked["visitor"]})
+        opened = asyncio.create_task(ask(three))
+        await source.until(lambda s: env.governor.snapshot()["waiting"] == 2)
+        release.set()
+        await asyncio.gather(holding, opened, asked["read ahead"])
+        return source.sent
+
+    step = "list" if what == "list" else 1
+    assert with_reader(reading, body) == [("irr-3-5", step), ("irr-2", step)]
+
+
+@pytest.mark.parametrize("problem", [FileNotFoundError("gone"), OSError("the NAS is away"), zipfile.BadZipFile("damaged")])
+def test_a_neighbour_whose_file_cannot_be_opened_does_not_stop_this_unit(reading, monkeypatch, problem):
+    async def body(env, reader, cache):
+        source = Source(env, monkeypatch, pages=4)
+        neighbour, count = env.unit_id("irr-2"), reader.downloaded_page_count
+
+        async def counted(unit_id, known):
+            if unit_id == neighbour:
+                raise problem
+            return await count(unit_id, known)
+
+        monkeypatch.setattr(reader, "downloaded_page_count", counted)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=1)
+        await reader.read_ahead.settled()
+        return source.sent
+
+    assert with_reader(reading, body) == steps("irr-1", "list", 1, 2, 3, 4)
+
+
+def test_a_list_on_its_way_is_kept_when_a_page_fails(reading, monkeypatch):
+    async def body(env, reader, cache):
+        source = Source(env, monkeypatch, places=3)
+        unit, following = env.unit_id("irr-1"), env.unit_id("irr-2")
+        await reader.page(unit, 1, prefetch=True)
+        reader.read_ahead.follow(unit, page=2, limit=1, next_pages=0)
+        await reader.read_ahead.settled()
+        source.gate.clear()
+        source.failing[("irr-1", 3)] = CapabilityError("not_found", "page 3 is gone")
+        listing, failing = asyncio.Event(), source.failing.pop(("irr-1", 3))
+        answer = source._answer
+
+        async def answered(step, priority):
+            if step == ("irr-1", 3):
+                await listing.wait()
+                raise failing
+            return await answer(step, priority)
+
+        monkeypatch.setattr(source, "_answer", answered)
+        reader.read_ahead.follow(unit, page=3)
+        await source.until(lambda s: ("irr-2", "list") in s.sent)
+        listing.set()                                        # page 3 fails while the list is being sent
+        await reader.read_ahead.settled()
+        source.gate.set()
+        await source.until(lambda s: reader.listed(following) is not None)
+        return source.sent.count(("irr-2", "list"))
+
+    assert with_reader(reading, body) == 1

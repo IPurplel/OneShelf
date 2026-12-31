@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from oneshelf.api.sources import error, services
+from oneshelf.api.sources import error, positions_saved, services
 from oneshelf.downloads.contract import Settings
 
 router = APIRouter(prefix="/api")
@@ -16,7 +16,7 @@ def _entry(entry) -> dict:
     return asdict(entry)
 
 
-@router.get("/shelf")
+@router.get("/shelf", dependencies=[Depends(positions_saved)])
 async def shelf_view(request: Request, view: str = "all", q: str | None = None):
     shelf = services(request).shelf
     try:

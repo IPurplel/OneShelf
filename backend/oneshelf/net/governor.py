@@ -331,6 +331,15 @@ class TrafficGovernor:
         if joined is not None:
             self._raise_queued(joined, priority)
 
+    def demote(self, task: asyncio.Task, priority: Priority) -> None:
+        """Whoever made this task urgent waits no more, and only `priority` is left: a request of its that is still
+        queued stands back, and what it asks for from here on is no longer raised."""
+        self._promoted.pop(task, None)
+        for waiter in self._waiters:
+            if waiter.task is task and waiter.priority < priority:
+                waiter.priority = Priority(priority)
+        self._dispatch()
+
     def _raise_queued(self, task: asyncio.Task, priority: Priority) -> None:
         for waiter in self._waiters:
             if waiter.task is task and priority < waiter.priority:
@@ -352,8 +361,10 @@ class TrafficGovernor:
         return any(lease.task is task for lease in self._leases)
 
     def queued(self, task: asyncio.Task) -> bool:
-        """Whether this task is still waiting its turn: the source has not been asked for it yet."""
-        return any(waiter.task is task for waiter in self._waiters)
+        """Whether this task is still waiting its turn, by itself or for the request it joined: the source has not
+        been asked for it yet."""
+        waited_for = (task, self._joined.get(task))
+        return any(waiter.task in waited_for for waiter in self._waiters if waiter.task is not None)
 
     def _shed(self, source: str, host: str, retry_after: float) -> TrafficShed:
         self._host(source, host).stats.shed += 1

@@ -269,6 +269,8 @@ export class ChapterMemory {
           return;
         }
         room = this.keep(unitId, chapter, page, held);
+        // Larger than what may be kept: as good as not to be had, or it would be fetched again at every page turn.
+        if (!room && chapter.held.size === 0) chapter.failedAt = Date.now();
         this.changed();
       }
       if (chapter.pages === null) {

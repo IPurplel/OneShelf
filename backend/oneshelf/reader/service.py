@@ -14,7 +14,7 @@ import time
 import zipfile
 from collections import OrderedDict
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from oneshelf.db.connection import transaction
@@ -87,16 +87,19 @@ class PageData:
 @dataclass
 class _DescriptorGate:
     lock: asyncio.Lock
-    waiters: int = 0
-    priority: Priority = Priority.HEALTH          # the most urgent of those waiting for this list
+    waiting: list[Priority] = field(default_factory=list)      # how urgent it is to each who waits for this list
     loading: asyncio.Task | None = None
+
+    @property
+    def priority(self) -> Priority:
+        return min(self.waiting, default=Priority.HEALTH)
 
 
 @dataclass
 class _PageFlight:
     task: asyncio.Task[tuple[bytes, str | None]] | None = None
     interests: int = 0
-    urgent: bool = False         # a visible page waits for it, whoever asked first
+    visible: int = 0             # how many of them show it: it is urgent as long as one does, whoever asked first
     answered: bool = False       # the source has sent it: what is left is checking and keeping it
     orphan_timer: asyncio.TimerHandle | None = None
 
@@ -162,9 +165,11 @@ class ReaderService:
         self._refusal_clock = time.monotonic
         self._page_fetches: dict[tuple[str, str, str], _PageFlight] = {}
         self._background: set[asyncio.Task] = set()
+        self._saving: set[asyncio.Task] = set()              # positions on their way to the disk
         self.read_ahead = ReadAhead(self)
 
     async def aclose(self) -> None:
+        await self.saved()
         await self.read_ahead.aclose()
         background = list(self._background)
         for task in background:
@@ -357,6 +362,16 @@ class ReaderService:
         governor = getattr(self.sources, "governor", None)
         return asking is not None and (governor is None or not governor.queued(asking))
 
+    def let_finish(self, task: asyncio.Task) -> None:
+        """Keep a request going that the source is already answering, though nobody waits for it any more."""
+        def done(task: asyncio.Task) -> None:
+            self._background.discard(task)
+            if not task.cancelled():
+                task.exception()
+
+        self._background.add(task)
+        task.add_done_callback(done)
+
     def withdraw(self, unit_id: str, index: int) -> None:
         """Take a page nobody waits for any more out of the source's queue now, not after the hand-over window."""
         found = self._flight(unit_id, index)
@@ -424,8 +439,7 @@ class ReaderService:
     async def _online_descriptors(self, unit_id: str, *, stale: list | None = None,
                                   priority: Priority = Priority.READER) -> list:
         gate = self._descriptor_gates.setdefault(unit_id, _DescriptorGate(asyncio.Lock()))
-        gate.waiters += 1
-        gate.priority = min(gate.priority, priority)
+        gate.waiting.append(priority)
         governor = getattr(self.sources, "governor", None)
         if gate.loading is not None and governor is not None:
             governor.promote(gate.loading, gate.priority)     # someone is now waiting for what was read ahead
@@ -433,9 +447,12 @@ class ReaderService:
             async with gate.lock:
                 return await self._load_online_descriptors(unit_id, gate, stale=stale)
         finally:
-            gate.waiters -= 1
-            if gate.waiters == 0:
+            gate.waiting.remove(priority)
+            if not gate.waiting:
                 self._descriptor_gates.pop(unit_id, None)
+            elif gate.loading is not None and governor is not None and gate.priority > priority:
+                # Who opened the unit left it again: what is left of the interest does not go before the next one.
+                governor.demote(gate.loading, gate.priority)
 
     async def _load_online_descriptors(self, unit_id: str, gate: _DescriptorGate, *, stale: list | None) -> list:
         if stale is not None:
@@ -601,9 +618,10 @@ class ReaderService:
         if not self._source_available(unit["source_id"]):
             raise SourceUnavailable("this page was never cached, and its source is disabled or not installed")
         self._check_public_refusal(unit_id)
+        governor = getattr(self.sources, "governor", None)
         flight = self._page_fetches.get(key)
         if flight is None:
-            flight = _PageFlight(urgent=not prefetch)
+            flight = _PageFlight()
             task = flight.task = asyncio.create_task(self._fetch_online_page(
                 unit, descriptor.url, index, Priority.READ_AHEAD if prefetch else Priority.READER, descriptors, flight))
             self._page_fetches[key] = flight
@@ -619,19 +637,21 @@ class ReaderService:
 
             task.add_done_callback(clear)
         elif not prefetch:
-            flight.urgent = True
-            governor = getattr(self.sources, "governor", None)
             if governor is not None:
                 governor.promote(flight.task, Priority.READER)
         if flight.orphan_timer is not None:
             flight.orphan_timer.cancel()
             flight.orphan_timer = None
         flight.interests += 1
+        flight.visible += not prefetch
         try:
             data, etag = await (asyncio.wait_for(asyncio.shield(flight.task), timeout)
                                 if timeout else asyncio.shield(flight.task))
         finally:
             flight.interests -= 1
+            flight.visible -= not prefetch
+            if not prefetch and flight.visible == 0 and governor is not None and not flight.task.done():
+                governor.demote(flight.task, Priority.READ_AHEAD)
             if flight.interests == 0 and not flight.task.done():
                 flight.orphan_timer = asyncio.get_running_loop().call_later(
                     0.15, self._cancel_orphan_page, key, flight)
@@ -668,7 +688,7 @@ class ReaderService:
             # its current page list, and try the page's new link if it changed (Meta Prompt G4; I-107).
             try:
                 fresh = await self._online_descriptors(
-                    unit["unit_id"], stale=seen, priority=Priority.READER if flight.urgent else priority)
+                    unit["unit_id"], stale=seen, priority=Priority.READER if flight.visible else Priority.READ_AHEAD)
             except CapabilityError as exc:
                 if public_expiry and not isinstance(exc, RateLimited):
                     self._remember_public_refusal(unit)
@@ -763,8 +783,16 @@ class ReaderService:
         """`set_progress` off the loop. It is written while pages are turned and flushed to the disk before it is
         confirmed; on a busy disk that takes a tenth of a second, in which no page could be answered."""
         read_state = self._read_state(fraction)
-        return await in_worker(self.conn, lambda conn: rebound(self, conn)._write(
-            unit_id, read_state, fraction, locator, revision))
+        saving = asyncio.create_task(in_worker(self.conn, lambda conn: rebound(self, conn)._write(
+            unit_id, read_state, fraction, locator, revision)))
+        self._saving.add(saving)
+        saving.add_done_callback(self._saving.discard)
+        return await asyncio.shield(saving)
+
+    async def saved(self) -> None:
+        """Wait for the positions being written now, so that what is shown next includes them."""
+        if self._saving:
+            await asyncio.wait(set(self._saving))
 
     def _read_state(self, fraction: float | None) -> str:
         threshold = self.settings.get("global", None, "reader.auto_read_threshold",

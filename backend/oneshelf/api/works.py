@@ -9,10 +9,11 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
+from oneshelf.api.sources import positions_saved
 from oneshelf.library import overrides
 from oneshelf.search.presentation import work_cover
 
@@ -144,7 +145,7 @@ def _continue_unit(units: list[dict]) -> str | None:
     return unread[0]["id"] if unread else (units[-1]["id"] if units else None)
 
 
-@router.get("/works/{work_id}")
+@router.get("/works/{work_id}", dependencies=[Depends(positions_saved)])
 async def work_details(request: Request, work_id: str, track_id: str | None = None):
     conn = services(request).conn
     work = conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()

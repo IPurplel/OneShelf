@@ -50,6 +50,12 @@ def services(request: Request):
     return request.app.state.services
 
 
+async def positions_saved(request: Request) -> None:
+    """For what shows how far someone read: a page turned just before is part of it, although it is written off
+    the event loop."""
+    await services(request).reader.saved()
+
+
 def _uploads_dir(request: Request) -> Path:
     path = Path(request.app.state.config.data_dir) / "uploads" / "plugins"
     path.mkdir(parents=True, exist_ok=True)

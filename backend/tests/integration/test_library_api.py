@@ -132,6 +132,33 @@ def test_i73_reader_page_indices_are_one_based_over_http(api):
         assert response.json()["error"]["code"] == "PAGE_NOT_FOUND"
 
 
+def test_what_shows_reading_progress_waits_for_a_position_being_saved(api, monkeypatch):
+    """The position is written off the event loop; going back to the Work right after a page turn still shows it."""
+    from oneshelf.reader import service as reader_module
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit = unit_ids(client, tmp_path, ["irr-1"])[0]
+    work = client.get(f"/api/reader/units/{unit}/context").json()["work_id"]
+    in_worker, writing = reader_module.in_worker, threading.Event()
+
+    async def slow(conn, function):
+        writing.set()
+        await asyncio.sleep(0.2)
+        return await in_worker(conn, function)
+
+    monkeypatch.setattr(reader_module, "in_worker", slow)
+    for path, shown in ((f"/api/works/{work}", lambda body: next(u for u in body["units"] if u["id"] == unit)["fraction"]),
+                        (f"/api/reader/units/{unit}/progress", lambda body: body["fraction"])):
+        for fraction in (0.25, 0.5):
+            writing.clear()
+            saving = threading.Thread(target=client.post, args=(f"/api/reader/units/{unit}/progress",),
+                                      kwargs={"json": {"locator": {"page": 2}, "fraction": fraction}})
+            saving.start()
+            assert writing.wait(5)
+            assert shown(client.get(path).json()) == fraction
+            saving.join()
+
+
 def test_progress_endpoints_and_stale_writes(api):
     client, tmp_path = api
     prepare(client, tmp_path)

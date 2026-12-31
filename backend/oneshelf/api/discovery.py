@@ -8,12 +8,12 @@ from dataclasses import asdict
 from functools import lru_cache
 from typing import Callable, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from oneshelf.plugins.classification import classify, classify_listing, defaults_for
-from oneshelf.api.sources import error, services, source_failed
+from oneshelf.api.sources import error, positions_saved, services, source_failed
 from oneshelf.catalog.trust import TrustRejected
 from oneshelf.plugins.manager import PluginUnavailable
 from oneshelf.plugins.labels import CATEGORIES
@@ -158,7 +158,7 @@ async def resolve_url(request: Request, body: UrlBody):
             "details": asdict(preview.details) if preview.details else None}
 
 
-@router.get("/home")
+@router.get("/home", dependencies=[Depends(positions_saved)])
 async def home(request: Request):
     s = services(request)
     sections = await s.home.sections()

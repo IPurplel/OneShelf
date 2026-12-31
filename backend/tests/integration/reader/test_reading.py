@@ -1052,7 +1052,7 @@ def test_an_expired_link_is_renewed_as_urgently_as_the_page_is_wanted(reading, m
             await fetching.wait()
             if visible:                                      # the page turns while the preload is on its way
                 waiting.append(asyncio.create_task(reader.page(unit, 1)))
-                while not next(iter(reader._page_fetches.values())).urgent:
+                while not next(iter(reader._page_fetches.values())).visible:
                     await asyncio.sleep(0)
             go_on.set()
             await asyncio.gather(*waiting)

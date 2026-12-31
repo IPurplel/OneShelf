@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -20,7 +20,7 @@ from oneshelf.diagnostics.redact import redact_text
 from oneshelf.library.copies import PRESENT, copy_state, local_copy
 from oneshelf.downloads.engine import KEEPABLE_FORMATS, NoStorageLocation
 from oneshelf.net.governor import Priority
-from oneshelf.api.sources import error, services, source_failed
+from oneshelf.api.sources import error, positions_saved, services, source_failed
 from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.plugins.manager import PluginUnavailable
 from oneshelf.plugins.runtime import AuthRequired, CapabilityError, PageTemporarilyRefused, RateLimited, TrafficDeferred
@@ -580,7 +580,7 @@ async def unit_alternatives(request: Request, unit_id: str):
         return error(404, "UNIT_NOT_FOUND", str(exc))
 
 
-@router.get("/reader/units/{unit_id}/progress")
+@router.get("/reader/units/{unit_id}/progress", dependencies=[Depends(positions_saved)])
 async def read_progress(request: Request, unit_id: str):
     """A tab must be able to read the revision it has to carry, or every later write is stale (§26.23)."""
     try:

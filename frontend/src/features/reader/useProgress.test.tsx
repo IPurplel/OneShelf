@@ -69,3 +69,28 @@ it('discards queued positions on STALE_PROGRESS instead of replaying them over a
   act(() => { result.current.record(.5, {}); result.current.flush(); });
   expect(post).toHaveBeenLastCalledWith('/api/reader/units/unit/progress', expect.objectContaining({ fraction: .5, revision: 20 }));
 });
+
+it('never saves a page turned from a remembered position over a newer one from elsewhere', async () => {
+  const initial = deferred<ReturnType<typeof state>>();
+  vi.spyOn(api, 'get').mockReturnValue(initial.promise);
+  const post = vi.spyOn(api, 'post').mockResolvedValue(state(10));
+  const memory = () => ({ recall: () => state(1), remember: () => {} });
+  const { result } = renderHook(() => useProgress('unit', memory));
+  act(() => { result.current.record(.4, { page: 4 }); result.current.flush(); });
+  await act(async () => initial.resolve(state(9)));          // the phone was further on
+  act(() => result.current.flush());
+  expect(post).not.toHaveBeenCalled();
+  act(() => { result.current.record(.5, { page: 5 }); result.current.flush(); });
+  expect(post).toHaveBeenCalledWith('/api/reader/units/unit/progress', expect.objectContaining({ fraction: .5, revision: 9 }));
+});
+
+it('saves a page turned from a remembered position that is still the last one', async () => {
+  const initial = deferred<ReturnType<typeof state>>();
+  vi.spyOn(api, 'get').mockReturnValue(initial.promise);
+  const post = vi.spyOn(api, 'post').mockResolvedValue(state(10));
+  const memory = () => ({ recall: () => state(9), remember: () => {} });
+  const { result } = renderHook(() => useProgress('unit', memory));
+  act(() => { result.current.record(.4, { page: 4 }); result.current.flush(); });
+  await act(async () => initial.resolve(state(9)));
+  expect(post).toHaveBeenCalledWith('/api/reader/units/unit/progress', expect.objectContaining({ fraction: .4, revision: 9 }));
+});

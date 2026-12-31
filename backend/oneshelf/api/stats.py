@@ -5,9 +5,9 @@ whether or not it has a reading-state row, and a downloaded file counts only whi
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 
-from oneshelf.api.sources import services
+from oneshelf.api.sources import positions_saved, services
 from oneshelf.library.copies import PRESENT, copy_state
 
 router = APIRouter(prefix="/api")
@@ -16,7 +16,7 @@ SHELF_UNITS = ("SELECT u.id FROM reading_units u JOIN source_tracks t ON t.id = 
                " JOIN shelf_entries s ON s.work_id = t.work_id")
 
 
-@router.get("/stats")
+@router.get("/stats", dependencies=[Depends(positions_saved)])
 async def reading_stats(request: Request):
     conn = services(request).conn
 

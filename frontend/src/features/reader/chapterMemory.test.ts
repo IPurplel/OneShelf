@@ -145,6 +145,12 @@ it("stays inside its bytes, giving up the page that does not fit", async () => {
   expect(held.page("u1", 1)).toBeDefined();
   expect(held.page("u2", 1)).toBeUndefined();
   expect(revoked).toHaveLength(1);
+  // It is settled that this chapter waits: the pages of the one being read go on, and it is not fetched at every turn.
+  expect(held.settled("u2")).toBe(true);
+  const asked = calls.length;
+  held.warm("u2");
+  await settle();
+  expect(calls).toHaveLength(asked);
 });
 
 it("is emptied when another Work is opened, and soon after its own is left", async () => {
