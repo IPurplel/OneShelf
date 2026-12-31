@@ -37,10 +37,13 @@ const ESTIMATED_PAGE = 1200;
 const READ_AHEAD_STEP = 3;
 /** How many first pages of the next chapter the server gets ready before the far end of this one. */
 const NEXT_PAGES = 2;
-/** The next chapter is warmed once the next pages of this one are here, or after this long when they are not. */
+/** The next chapter is warmed once the next page of this one is here, or after this long when it is not. */
 const WARM_NEXT_MS = 5000;
-/** The pages that go before the next chapter's first one; the rest of the band waits until that one is here. */
-const NEAR_PAGES = 2;
+/**
+ * The pages that go before the next chapter's first one; the rest of the band waits until that one is here. What
+ * comes next is one of two things, the next page or the next chapter: the server's own read-ahead keeps this order.
+ */
+const NEAR_PAGES = 1;
 const NO_PAGES: Page[] = [];
 
 /** Where a chapter was left, as this visit remembers it; the library's own answer always follows (§26.15). */
@@ -181,7 +184,8 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   // The panel is about this unit's own track; its other sources are asked for when someone looks for them.
   const { data: offer } = useResource<Alternatives>(`/api/reader/units/${id}/alternatives`, undefined,
                                                     { skip: panel !== "source" && !more });
-  const source = selectedTrack ? { language: selectedTrack.language, name: selectedTrack.source_name ?? selectedTrack.source_id } : null;
+  const source = selectedTrack
+    ? { language: selectedTrack.language, name: selectedTrack.source_name ?? selectedTrack.source_id } : null;
   const canDownload = selectedTrack !== undefined && selectedTrack.can_download !== false;
   const { next, previous } = useMemo(() => neighbours(units, id), [units, id]);
 
@@ -656,13 +660,13 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
 
   const currentPreloads = preloads.current?.unitId === id ? preloads.current : null;
 
-  // The next unit's first page is got ready in this browser as soon as the pages about to be turned to are here,
+  // The next unit's first page is got ready in this browser as soon as the page about to be turned to is here,
   // and a few more near the end. All of it goes as prefetches, which the server holds back under pressure.
   const nearEnd = pages.length > 0 && (atEnd || index >= pages.length - 2);
   const heldPage = (page: Page) => chapters.page(id, page.index) ?? currentPreloads?.page(page.index);
   const here = (page: Page) => loaded.has(page.index) || heldPage(page) !== undefined;
-  const nearHere = shownPages.length > 0 && shownPages.slice(index, index + (settings.mode === "long_strip" ? 1 : visible.length) + NEAR_PAGES)
-    .every(here);
+  const near = index + (settings.mode === "long_strip" ? 1 : visible.length) + NEAR_PAGES;
+  const nearHere = shownPages.length > 0 && shownPages.slice(index, near).every(here);
   const nextId = next?.id ?? null;
   useEffect(() => {
     if (nextId === null || readyUnit !== id) return;
