@@ -181,3 +181,22 @@ it("does not take in what was still on its way when the Work was left", async ()
   held.rememberDetails("w", "t", details());
   expect(held.details("w", "t")).toBeNull();
 });
+
+it("gives up what was asked for a chapter when it is left, but not what another chapter still needs", async () => {
+  const signals: Record<string, AbortSignal | null | undefined> = {};
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    signals[String(input)] = init?.signal;
+    return new Promise((_, reject) => { init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))); });
+  });
+  const { held } = memory();
+  const first = held.loadPages("u1").catch((error: Error) => error.name);
+  held.warm("u2");
+  held.leave("u1");
+  held.read("u2");
+  expect(await first).toBe("AbortError");
+  const second = held.loadPages("u2");
+  expect(held.loadPages("u2")).toBe(second);
+  expect(signals["/api/reader/units/u2/pages"]!.aborted).toBe(false);
+  held.hold("other");
+  await expect(second).rejects.toThrow("aborted");
+});

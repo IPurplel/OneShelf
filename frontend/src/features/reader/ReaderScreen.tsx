@@ -22,7 +22,7 @@ import { PagePreloads } from "./pagePreloads";
 import { PageFrame } from "./PageFrame";
 import { PageWaiting } from "./ReaderWaiting";
 import { chapterIntent } from "./chapterIntent";
-import { chapters, MAX_PAGES_AHEAD, openingSlot, type Page } from "./chapterMemory";
+import { chapters, openingSlot, type Page } from "./chapterMemory";
 import { readAhead } from "./readAhead";
 
 type ReaderDefaults = { preload_next: number; preload_previous: number };
@@ -35,7 +35,10 @@ const ESTIMATED_PAGE = 1200;
 
 /** The server reads this many pages ahead at a time, so it is told again after a few turns and not at each. */
 const READ_AHEAD_STEP = 3;
-/** How many first pages of the next chapter the server gets ready before the far end of this one. */
+/**
+ * How many first pages of the next chapter the server gets ready before the far end of this one. This browser takes
+ * as many near the end and not more, so that it asks for what the server has or is getting anyway.
+ */
 const NEXT_PAGES = 2;
 /** The next chapter is warmed once the next page of this one is here, or after this long when it is not. */
 const WARM_NEXT_MS = 5000;
@@ -121,7 +124,10 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
 
   // Layout effects, so the memory is this Work's and this chapter's before anything is asked for or painted.
   useLayoutEffect(() => chapters.hold(work), [work]);
-  useLayoutEffect(() => { chapters.read(id); }, [id]);
+  useLayoutEffect(() => {
+    chapters.read(id);
+    return () => chapters.leave(id);
+  }, [id]);
   const { pages: heldPages, error: pageError, reload: reloadPages } = useChapterPages(id);
   const { data: fetchedDetails } = useResource<WorkDetails>(`/api/works/${work}`, track ? { track_id: track } : undefined,
                                                             { skip: givenDetails !== undefined });
@@ -666,15 +672,17 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const heldPage = (page: Page) => chapters.page(id, page.index) ?? currentPreloads?.page(page.index);
   const here = (page: Page) => loaded.has(page.index) || heldPage(page) !== undefined;
   const near = index + (settings.mode === "long_strip" ? 1 : visible.length) + NEAR_PAGES;
+  const currentHere = shownPages[index] !== undefined && here(shownPages[index]);
   const nearHere = shownPages.length > 0 && shownPages.slice(index, near).every(here);
   const nextId = next?.id ?? null;
   useEffect(() => {
-    if (nextId === null || readyUnit !== id) return;
-    const warm = () => chapters.warm(nextId, nearEnd ? MAX_PAGES_AHEAD : 1);
+    // Never before the page on screen: whatever is asked for then only stands in its way.
+    if (nextId === null || readyUnit !== id || !(currentHere || atEnd)) return;
+    const warm = () => chapters.warm(nextId, nearEnd ? NEXT_PAGES : 1);
     if (nearHere || atEnd) { warm(); return; }
     const timer = setTimeout(warm, WARM_NEXT_MS);
     return () => clearTimeout(timer);
-  }, [id, nextId, readyUnit, nearHere, nearEnd, atEnd, index]);
+  }, [id, nextId, readyUnit, currentHere, nearHere, nearEnd, atEnd, index]);
 
   useEffect(() => { if (pageError !== null) onPagesFailed?.(); }, [pageError, onPagesFailed]);
   // The states in the contents are what the library knows now, not what it knew when the first chapter was opened.

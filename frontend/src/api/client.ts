@@ -18,12 +18,13 @@ function url(path: string, query?: Query): string {
   return search ? `${path}?${search}` : path;
 }
 
-async function request<T>(method: string, path: string, options: { body?: unknown; query?: Query } = {}): Promise<T> {
+async function request<T>(method: string, path: string, options: { body?: unknown; query?: Query; signal?: AbortSignal } = {}): Promise<T> {
   const response = await fetch(url(path, options.query), {
     method,
     credentials: "same-origin",
     headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    signal: options.signal,
   });
   const text = await response.text();
   const payload = text ? JSON.parse(text) : null;
@@ -37,7 +38,7 @@ async function request<T>(method: string, path: string, options: { body?: unknow
 }
 
 export const api = {
-  get: <T>(path: string, query?: Query) => request<T>("GET", path, { query }),
+  get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>("GET", path, { query, signal }),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, { body }),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, { body }),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, { body }),

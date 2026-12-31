@@ -18,7 +18,7 @@ const DETAILS = {
   tracks: [{ id: "t", source_id: "s", source_name: "Source S", language: "en", kind: "source", availability: "available", listing_id: "l", unit_count: 3 }],
   selected_track_id: "t", continue_unit_id: "u1", units: UNITS };
 
-let calls: { url: string; method: string; body: unknown }[];
+let calls: { url: string; method: string; body: unknown; signal?: AbortSignal | null }[];
 let answers: Record<string, () => Response | Promise<Response>>;
 const progress = (page: number | null, revision = 0) =>
   Response.json({ read_state: "partial", fraction: 0.5, locator: page === null ? null : { page }, revision });
@@ -34,7 +34,8 @@ beforeEach(() => {
   saveSettings("w", { ...DEFAULT_SETTINGS, mode: "single" });
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) as unknown : null });
+    calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) as unknown : null,
+                 signal: init?.signal });
     const path = url.split("?")[0]!;
     const answer = answers[path];
     if (answer !== undefined) return answer();
@@ -194,4 +195,56 @@ it("asks the server to read ahead after a few turns, not at each", async () => {
     await wait(400);
   }
   expect(asked("/read-ahead").map((call) => call.body)).toEqual([{ page: 2, next_pages: 2 }, { page: 5, next_pages: 2 }]);
+});
+
+/** An answer that never comes, given up like a real request when its signal says so. */
+const never = (path: string) => () => new Promise<Response>((_, reject) => {
+  asked(path).at(-1)!.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+});
+
+it("gives up the page request of a chapter that is left, which holds a place in front of the source", async () => {
+  answers["/api/reader/units/u2/pages/1"] = never("/u2/pages/1");
+  await openFirst();
+  const loaded = await image(1);
+  Object.defineProperty(loaded, "complete", { value: true });
+  go(/chapter 2/i);
+  const waiting = await image(1);
+  expect(waiting).toHaveAttribute("src", "/api/reader/units/u2/pages/1");
+  // The page that had arrived has nothing to give up.
+  expect(loaded).toHaveAttribute("src");
+  go(/chapter 3/i);
+  expect(waiting).not.toBeInTheDocument();
+  expect(waiting).not.toHaveAttribute("src");
+  expect(asked("/u2/pages/1?prefetch=1").every((call) => call.signal?.aborted)).toBe(true);
+});
+
+it("gives up the page list of a chapter that is left, so pressing next quickly waits for the last one only", async () => {
+  answers["/api/reader/units/u2/pages"] = never("/u2/pages");
+  answers["/api/reader/units/u2/pages/1"] = never("/u2/pages/1");
+  await openFirst();
+  go(/chapter 2/i);
+  await wait(20);
+  const list = asked("/u2/pages").filter((call) => call.url === "/api/reader/units/u2/pages");
+  expect(list).toHaveLength(1);
+  expect(list[0]!.signal?.aborted).toBe(false);
+  go(/chapter 3/i);
+  expect(list[0]!.signal?.aborted).toBe(true);
+  expect(await image(1)).toHaveAttribute("src", expect.stringContaining("/units/u3/pages/1"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  // Going back asks again: a list that was given up is not taken for one that failed.
+  delete answers["/api/reader/units/u2/pages"];
+  go(/chapter 2/i);
+  expect(await image(1)).toHaveAttribute("src", expect.stringContaining("/units/u2/pages/1"));
+});
+
+it("asks for nothing of the next chapter while the page on screen is still on its way", async () => {
+  answers["/api/reader/units/u2/pages/1"] = never("/u2/pages/1");
+  await openFirst();
+  go(/chapter 2/i);
+  await image(1);
+  await wait(8000);
+  expect(asked("/units/u3/pages")).toEqual([]);
+  fireEvent.load(await image(1));
+  await wait(6000);
+  expect(asked("/units/u3/pages/1?prefetch=1")).toHaveLength(1);
 });

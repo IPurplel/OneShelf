@@ -26,6 +26,7 @@ type Chapter = {
   held: Map<number, HeldPage>;
   failedAt: number;
 };
+type Asked = { answer: Promise<Page[]>; controller: AbortController };
 type Warming = { unitId: string; pages: number; controller: AbortController };
 
 /** Someone who asked their browser to save data does not want pages they may never open. */
@@ -47,7 +48,7 @@ function savesData(): boolean {
 export class ChapterMemory {
   private work: string | null = null;
   private chapters = new Map<string, Chapter>();          // the least recently used first
-  private lists = new Map<string, Promise<Page[]>>();
+  private lists = new Map<string, Asked>();
   private kinds = new Map<string, TrackKind>();
   private shown: { workId: string; trackId: string; data: WorkDetails; at: number } | null = null;
   private reading: string | null = null;
@@ -86,7 +87,7 @@ export class ChapterMemory {
     this.stopWarming();
     for (const chapter of this.chapters.values()) this.release(chapter);
     this.chapters = new Map();
-    this.lists = new Map();
+    for (const unitId of [...this.lists.keys()]) this.dropList(unitId);
     this.kinds = new Map();
     this.shown = null;
     this.work = null;
@@ -128,6 +129,16 @@ export class ChapterMemory {
     else this.stopWarming();
   }
 
+  /**
+   * The chapter is not on screen any more. What is still being asked for it is given up and not only ignored: it
+   * holds a place in the queue in front of the source, which whatever is opened next would have to wait behind.
+   */
+  leave(unitId: string): void {
+    if (this.reading === unitId) this.reading = null;
+    if (this.warming?.unitId === unitId) this.stopWarming();
+    this.dropList(unitId);
+  }
+
   pages(unitId: string): Page[] | null { return this.chapters.get(unitId)?.pages ?? null; }
 
   pagesFresh(unitId: string): boolean {
@@ -138,9 +149,11 @@ export class ChapterMemory {
   /** Ask for a chapter's page list, once however many want it. A list that did not change stays the same object. */
   loadPages(unitId: string): Promise<Page[]> {
     const running = this.lists.get(unitId);
-    if (running !== undefined) return running;
+    if (running !== undefined) return running.answer;
     const work = this.work;
-    const asked: Promise<Page[]> = api.get<PagesResponse>(`/api/reader/units/${unitId}/pages`).then((answer) => {
+    const controller = new AbortController();
+    const path = `/api/reader/units/${unitId}/pages`;
+    const answer = api.get<PagesResponse>(path, undefined, controller.signal).then((answer) => {
       if (this.work !== work) return answer.pages;
       const chapter = this.touch(unitId);
       if (chapter.pages === null || !samePages(chapter.pages, answer.pages)) chapter.pages = answer.pages;
@@ -148,9 +161,14 @@ export class ChapterMemory {
       this.trimLists();
       this.changed();
       return chapter.pages;
-    }).finally(() => { if (this.lists.get(unitId) === asked) this.lists.delete(unitId); });
-    this.lists.set(unitId, asked);
-    return asked;
+    }).finally(() => { if (this.lists.get(unitId)?.controller === controller) this.lists.delete(unitId); });
+    this.lists.set(unitId, { answer, controller });
+    return answer;
+  }
+
+  private dropList(unitId: string): void {
+    this.lists.get(unitId)?.controller.abort();
+    this.lists.delete(unitId);
   }
 
   progress(unitId: string): ProgressState | null { return this.chapters.get(unitId)?.progress ?? null; }
@@ -209,8 +227,11 @@ export class ChapterMemory {
   }
 
   private stopWarming(): void {
-    this.warming?.controller.abort();
+    const stopped = this.warming;
+    if (stopped === null) return;
     this.warming = null;
+    stopped.controller.abort();
+    if (stopped.unitId !== this.reading) this.dropList(stopped.unitId);
   }
 
   private async fill(warming: Warming): Promise<void> {
