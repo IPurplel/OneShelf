@@ -3,6 +3,7 @@ import { beforeEach } from "vitest";
 // jsdom does not implement window.scrollTo (it only logs "Not implemented"); the app scrolls
 // to top on route changes, so stub it for tests.
 window.scrollTo = () => {};
+import { chapters } from "@/features/reader/chapterMemory";
 import { setViewport } from "./viewport";
 
 // jsdom has no object URLs; the reader creates them for book resources, so give it a simple stand-in.
@@ -35,6 +36,7 @@ if (window.localStorage === undefined) {
 // Desktop unless a test says otherwise, and no remembered preferences leaking between tests.
 beforeEach(() => {
   setViewport("desktop");
+  chapters.clear();
   try {
     window.localStorage.clear();
   } catch {
