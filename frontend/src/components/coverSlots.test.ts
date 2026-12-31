@@ -22,4 +22,15 @@ describe("cover slots", () => {
     expect(granted).toEqual([0, 1, 2, 3]);
     for (const request of requests) request.release();
   });
+
+  it("gives a free slot to a cover on the screen before one that was asked for earlier", () => {
+    const granted: string[] = [];
+    const ask = (name: string, onScreen: boolean) => requestCoverSlot(() => granted.push(name), () => onScreen);
+    const requests = [ask("a", true), ask("b", true), ask("c", true), ask("above", false), ask("seen", true)];
+    requests[0]!.release();
+    expect(granted).toEqual(["a", "b", "c", "seen"]);
+    requests[1]!.release();
+    expect(granted).toEqual(["a", "b", "c", "seen", "above"]);
+    for (const request of requests) request.release();
+  });
 });

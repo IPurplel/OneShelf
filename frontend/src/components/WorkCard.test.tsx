@@ -1,0 +1,50 @@
+/**
+ * A fast scroll used to leave every later cover blank: three cards scrolled far past kept the three slots, and the
+ * browser never loads a lazy image that far away (seen in Chromium, 2026-12-31: 0 of 15 covers after 200 s).
+ */
+import { act, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+
+import { I18nProvider } from "@/i18n/i18n";
+import { WorkCard } from "./WorkCard";
+
+const observers = new Map<Element, (near: boolean) => void>();
+
+beforeEach(() => {
+  observers.clear();
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe(node: Element) { observers.set(node, (near) => this.callback([{ isIntersecting: near }])); }
+    disconnect() {}
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function shelf(count: number) {
+  const { container } = render(<MemoryRouter><I18nProvider>
+    {Array.from({ length: count }, (_, i) =>
+      <WorkCard key={i} work={{ work_id: `w${i}`, title: `Work ${i}`, cover_url: `/api/covers?source=s&url=${i}` }} />)}
+  </I18nProvider></MemoryRouter>);
+  const cards = [...container.querySelectorAll(".workcard__cover")];
+  return { image: (i: number) => cards[i]!.querySelector("img"),
+           near: (i: number, value: boolean) => act(() => observers.get(cards[i]!)!(value)) };
+}
+
+it("gives up the turn of a card that was scrolled past before its cover came", () => {
+  const { image, near } = shelf(4);
+  for (const i of [0, 1, 2, 3]) near(i, true);
+  expect([0, 1, 2, 3].map((i) => image(i) !== null)).toEqual([true, true, true, false]);
+  near(0, false);
+  expect(image(0)).toBeNull();
+  expect(image(3)).not.toBeNull();
+});
+
+it("keeps a cover that has loaded, however far the page scrolls", () => {
+  const { image, near } = shelf(1);
+  near(0, true);
+  Object.defineProperty(image(0)!, "naturalWidth", { value: 240 });
+  fireEvent.load(image(0)!);
+  near(0, false);
+  expect(image(0)).not.toBeNull();
+});
