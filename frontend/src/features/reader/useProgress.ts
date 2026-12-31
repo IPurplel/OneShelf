@@ -58,8 +58,10 @@ function progressSession(unitId: string, memory?: Memory) {
     void send();
   };
   const load = (): Promise<ProgressState> => initial ??= api.get<ProgressState>(path).then((state) => {
-      if (recalled !== null && state.revision > recalled.revision) {
+      if (recalled !== null && state.revision > recalled.revision
+          && JSON.stringify(state.locator) !== JSON.stringify(recalled.locator)) {
         // Moved on somewhere else since: a page turned here before that was known was turned from the old position.
+        // (The same place with a higher revision is what was remembered here, saved in the meantime.)
         pending = null;
         due = false;
         clearTimer();

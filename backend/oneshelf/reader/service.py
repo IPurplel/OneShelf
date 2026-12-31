@@ -26,7 +26,9 @@ from oneshelf.integrity.validators import _is_image_entry, _natural_key, validat
 from oneshelf.library.copies import local_copy
 from oneshelf.net.governor import Priority
 from oneshelf.plugins.results import ResourceDescriptor
-from oneshelf.plugins.runtime import AuthRequired, CapabilityError, PageTemporarilyRefused, PublicReaderExpired, RateLimited
+from oneshelf.plugins.runtime import (
+    AuthRequired, CapabilityError, PageTemporarilyRefused, PublicReaderExpired, RateLimited, TrafficDeferred,
+)
 from oneshelf.goals.service import record_reading
 from oneshelf.reader.cache import ReaderCache, content_etag
 from oneshelf.reader.page_image import normalize_page_image
@@ -47,6 +49,9 @@ DESCRIPTOR_TTL_SECONDS = 30 * 60
 # An old page list is asked for anew only after the pages being opened have had their turn: a source that allows
 # one request every few seconds would otherwise spend the first one on the list, and the page would wait.
 REVALIDATE_AFTER_SECONDS = 1.5
+
+# How long a screen waits for a reading position that is just being written.
+SAVE_WAIT_SECONDS = 1.0
 
 logger = logging.getLogger(__name__)
 
@@ -620,6 +625,7 @@ class ReaderService:
         self._check_public_refusal(unit_id)
         governor = getattr(self.sources, "governor", None)
         flight = self._page_fetches.get(key)
+        joined = flight is not None
         if flight is None:
             flight = _PageFlight()
             task = flight.task = asyncio.create_task(self._fetch_online_page(
@@ -647,6 +653,11 @@ class ReaderService:
         try:
             data, etag = await (asyncio.wait_for(asyncio.shield(flight.task), timeout)
                                 if timeout else asyncio.shield(flight.task))
+        except TrafficDeferred:
+            if prefetch or not joined:
+                raise
+            # Refused as read-ahead in the very moment this page was turned to: a visible page asks for itself.
+            data = None
         finally:
             flight.interests -= 1
             flight.visible -= not prefetch
@@ -655,6 +666,8 @@ class ReaderService:
             if flight.interests == 0 and not flight.task.done():
                 flight.orphan_timer = asyncio.get_running_loop().call_later(
                     0.15, self._cancel_orphan_page, key, flight)
+        if data is None:
+            return await self.page(unit_id, index, timeout=timeout, known=known)
         if etag is not None and etag in known:
             return PageData(index, b"", "online", etag=etag, unchanged=True)
         return PageData(index, data, "online", etag=etag)
@@ -790,9 +803,10 @@ class ReaderService:
         return await asyncio.shield(saving)
 
     async def saved(self) -> None:
-        """Wait for the positions being written now, so that what is shown next includes them."""
+        """Wait for the positions being written now, so that what is shown next includes them. Not for long: with
+        a disk that does not answer, a slightly older position is better than no screen at all."""
         if self._saving:
-            await asyncio.wait(set(self._saving))
+            await asyncio.wait(set(self._saving), timeout=SAVE_WAIT_SECONDS)
 
     def _read_state(self, fraction: float | None) -> str:
         threshold = self.settings.get("global", None, "reader.auto_read_threshold",

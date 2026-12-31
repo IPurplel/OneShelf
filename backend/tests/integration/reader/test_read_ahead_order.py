@@ -400,3 +400,43 @@ def test_a_list_on_its_way_is_kept_when_a_page_fails(reading, monkeypatch):
         return source.sent.count(("irr-2", "list"))
 
     assert with_reader(reading, body) == 1
+
+
+def test_a_save_that_does_not_finish_holds_a_screen_up_only_briefly(reading, monkeypatch):
+    async def body(env, reader, cache):
+        monkeypatch.setattr(reader_module, "SAVE_WAIT_SECONDS", 0.05)
+        stuck = asyncio.create_task(asyncio.sleep(30))
+        reader._saving.add(stuck)
+        await asyncio.wait_for(reader.saved(), 2)
+        still = not stuck.done()
+        stuck.cancel()
+        return still
+
+    assert with_reader(reading, body)
+
+
+def test_a_visible_page_never_gets_the_refusal_meant_for_reading_ahead(reading, monkeypatch):
+    async def body(env, reader, cache):
+        unit = env.unit_id("irr-1")
+        await reader.pages(unit)
+        refuse, calls, fetch = asyncio.Event(), [], reader._fetch_online_page
+
+        async def fetched(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                await refuse.wait()
+                raise TrafficDeferred("later")
+            return await fetch(*args, **kwargs)
+
+        monkeypatch.setattr(reader, "_fetch_online_page", fetched)
+        ahead = asyncio.create_task(reader.page(unit, 1, prefetch=True))
+        await asyncio.sleep(0.02)
+        visible = asyncio.create_task(reader.page(unit, 1))
+        await asyncio.sleep(0.02)
+        refuse.set()
+        page = await visible
+        with pytest.raises(TrafficDeferred):
+            await ahead
+        return len(page.data) > 0, len(calls)
+
+    assert with_reader(reading, body) == (True, 2)

@@ -4,7 +4,7 @@ import { api, ApiError } from '@/api/client';
 import { useProgress } from './useProgress';
 
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
-const state = (revision: number) => ({ read_state: 'partial', fraction: .2, locator: null, revision });
+const state = (revision: number, page?: number) => ({ read_state: 'partial', fraction: .2, locator: page === undefined ? null : { page }, revision });
 afterEach(() => vi.restoreAllMocks());
 
 it('recovers saving after the initial revision request fails', async () => {
@@ -74,10 +74,10 @@ it('never saves a page turned from a remembered position over a newer one from e
   const initial = deferred<ReturnType<typeof state>>();
   vi.spyOn(api, 'get').mockReturnValue(initial.promise);
   const post = vi.spyOn(api, 'post').mockResolvedValue(state(10));
-  const memory = () => ({ recall: () => state(1), remember: () => {} });
+  const memory = () => ({ recall: () => state(1, 3), remember: () => {} });
   const { result } = renderHook(() => useProgress('unit', memory));
   act(() => { result.current.record(.4, { page: 4 }); result.current.flush(); });
-  await act(async () => initial.resolve(state(9)));          // the phone was further on
+  await act(async () => initial.resolve(state(9, 8)));       // the phone was further on
   act(() => result.current.flush());
   expect(post).not.toHaveBeenCalled();
   act(() => { result.current.record(.5, { page: 5 }); result.current.flush(); });
@@ -93,4 +93,15 @@ it('saves a page turned from a remembered position that is still the last one', 
   act(() => { result.current.record(.4, { page: 4 }); result.current.flush(); });
   await act(async () => initial.resolve(state(9)));
   expect(post).toHaveBeenCalledWith('/api/reader/units/unit/progress', expect.objectContaining({ fraction: .4, revision: 9 }));
+});
+
+it('keeps a page turned while the position it remembers was still being saved', async () => {
+  const initial = deferred<ReturnType<typeof state>>();
+  vi.spyOn(api, 'get').mockReturnValue(initial.promise);
+  const post = vi.spyOn(api, 'post').mockResolvedValue(state(2, 4));
+  const memory = () => ({ recall: () => state(0, 3), remember: () => {} });
+  const { result } = renderHook(() => useProgress('unit', memory));
+  act(() => { result.current.record(.4, { page: 4 }); result.current.flush(); });
+  await act(async () => initial.resolve(state(1, 3)));       // this browser's own save of page 3
+  expect(post).toHaveBeenCalledWith('/api/reader/units/unit/progress', { fraction: .4, locator: { page: 4 }, revision: 1 });
 });

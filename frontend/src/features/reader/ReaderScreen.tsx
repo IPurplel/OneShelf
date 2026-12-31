@@ -677,7 +677,9 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
    * next chapter's first page is here, those that cannot come into view before another page is the current one wait.
    */
   const waits = (slot: number) => settings.mode === "long_strip" && !nextSettled && Math.abs(slot - index) > NEAR_PAGES
-    && room(shownPages.slice(Math.min(slot, index) + 1, Math.max(slot, index))) >= window.innerHeight;
+    // A page that failed or was skipped is only a small box: the one under it may be in view.
+    && room(shownPages.slice(Math.min(slot, index) + 1, Math.max(slot, index))
+      .filter((page) => !failed.has(page.index) && !skipped.has(page.index))) >= window.innerHeight;
   const currentHere = shownPages[index] !== undefined && here(shownPages[index]);
   const nearHere = shownPages.length > 0 && shownPages.slice(index, near).every(here);
   const nextId = next?.id ?? null;

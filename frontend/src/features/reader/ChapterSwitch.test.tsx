@@ -254,6 +254,22 @@ it("lets the far pages of a long strip wait until the next chapter's first page 
   expect(address(2)).toBe("/api/reader/units/u1/pages/2");
 });
 
+it("gives the page under a failed one its address: that one is only a small box", async () => {
+  answers["/api/reader/units/u2/pages/1"] = never("/u2/pages/1");
+  saveSettings("w", { ...DEFAULT_SETTINGS, mode: "long_strip" });
+  await openFirst();
+  const address = (n: number) => document.querySelector(`[data-page="${n}"] img`)?.getAttribute("src") ?? null;
+  expect(address(3)).toBeNull();
+  vi.useFakeTimers();
+  try {
+    for (let i = 0; i < 6 && address(2) !== null; i += 1) {
+      fireEvent.error(document.querySelector('[data-page="2"] img')!);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    }
+  } finally { vi.useRealTimers(); }
+  await waitFor(() => expect(address(3)).toBe("/api/reader/units/u1/pages/3"));
+});
+
 it("asks for nothing of the next chapter while the page on screen is still on its way", async () => {
   answers["/api/reader/units/u2/pages/1"] = never("/u2/pages/1");
   await openFirst();

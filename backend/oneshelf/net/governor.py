@@ -208,7 +208,8 @@ class TrafficGovernor:
         self._seq = itertools.count()
         self._timer: asyncio.TimerHandle | None = None
         self._promoted: WeakKeyDictionary[asyncio.Task, Priority] = WeakKeyDictionary()
-        self._joined: WeakKeyDictionary[asyncio.Task, asyncio.Task] = WeakKeyDictionary()
+        # who waits for a request another task has queued -> that task, and how urgent it is to them
+        self._joined: WeakKeyDictionary[asyncio.Task, tuple[asyncio.Task, Priority]] = WeakKeyDictionary()
         self._rng = rng or random.random
 
     # -- configuration --------------------------------------------------------------------------
@@ -329,15 +330,18 @@ class TrafficGovernor:
         self._raise_queued(task, priority)
         joined = self._joined.get(task)
         if joined is not None:
-            self._raise_queued(joined, priority)
+            self._joined[task] = joined[0], min(joined[1], priority)
+            self._raise_queued(joined[0], priority)
 
     def demote(self, task: asyncio.Task, priority: Priority) -> None:
         """Whoever made this task urgent waits no more, and only `priority` is left: a request of its that is still
-        queued stands back, and what it asks for from here on is no longer raised."""
+        queued stands back, though never behind what it is to someone who joined it, and what it asks for from here
+        on is no longer raised."""
         self._promoted.pop(task, None)
+        priority = min([Priority(priority), *(urgency for other, urgency in self._joined.values() if other is task)])
         for waiter in self._waiters:
             if waiter.task is task and waiter.priority < priority:
-                waiter.priority = Priority(priority)
+                waiter.priority = priority
         self._dispatch()
 
     def _raise_queued(self, task: asyncio.Task, priority: Priority) -> None:
@@ -350,8 +354,9 @@ class TrafficGovernor:
         """`task` now waits for the request `other` has queued instead of making its own: that one request
         gets the higher of the two priorities, also when `task` is promoted later. Nothing else `other` does
         afterwards is raised."""
-        self._joined[task] = other
-        self._raise_queued(other, min(Priority(priority), self._promoted.get(task, Priority(priority))))
+        urgency = min(Priority(priority), self._promoted.get(task, Priority(priority)))
+        self._joined[task] = other, urgency
+        self._raise_queued(other, urgency)
 
     def part(self, task: asyncio.Task) -> None:
         self._joined.pop(task, None)
@@ -363,7 +368,7 @@ class TrafficGovernor:
     def queued(self, task: asyncio.Task) -> bool:
         """Whether this task is still waiting its turn, by itself or for the request it joined: the source has not
         been asked for it yet."""
-        waited_for = (task, self._joined.get(task))
+        waited_for = (task, self._joined.get(task, (None,))[0])
         return any(waiter.task in waited_for for waiter in self._waiters if waiter.task is not None)
 
     def _shed(self, source: str, host: str, retry_after: float) -> TrafficShed:

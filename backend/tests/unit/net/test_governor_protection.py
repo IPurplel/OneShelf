@@ -185,3 +185,37 @@ def test_snapshot_counts_requests_and_outcomes_per_host():
     cdn = run(scenario())
     assert cdn["requests"] == 2 and cdn["outcomes"] == {"ok": 1, "throttled": 1}
     assert cdn["requests_last_minute"] == 2 and cdn["penalty"] == 2.0
+
+
+@pytest.mark.parametrize("joiner, left", [(None, Priority.READ_AHEAD), (Priority.INTERACTIVE, Priority.INTERACTIVE)])
+def test_a_request_stands_back_only_as_far_as_those_who_joined_it_allow(joiner, left):
+    async def scenario():
+        gov = TrafficGovernor(rng=lambda: 0.0)
+        gov.configure_source("s", concurrency=1, requests_per_minute=None)
+        order, held, release = [], asyncio.Event(), asyncio.Event()
+
+        async def holder():
+            async with gov.acquire("s", Priority.MANUAL, host="h"):
+                held.set()
+                await release.wait()
+
+        async def ask(name, priority):
+            async with gov.acquire("s", priority, host="h"):
+                order.append(name)
+
+        holding = asyncio.create_task(holder())
+        await held.wait()
+        listing = asyncio.create_task(ask("list", Priority.READ_AHEAD))
+        download = asyncio.create_task(ask("download", Priority.MANUAL))
+        await asyncio.sleep(0.01)
+        gov.promote(listing, Priority.READER)
+        waiting = asyncio.create_task(asyncio.sleep(5))
+        if joiner is not None:
+            gov.join(waiting, listing, joiner)
+        gov.demote(listing, Priority.READ_AHEAD)
+        priority = next(w.priority for w in gov._waiters if w.task is listing)
+        release.set()
+        await asyncio.gather(holding, listing, download)
+        waiting.cancel()
+        return priority, order
+    assert run(scenario()) == (left, ["download", "list"] if joiner is None else ["list", "download"])
