@@ -550,15 +550,15 @@ describe("Sequential Reader", () => {
     await screen.findAllByRole("img", { name: /page \d/i });
     const stage = screen.getByTestId("reader-stage");
 
-    const sources = () => screen.getAllByRole("img", { name: /page \d/i })
-      .map((img) => Number(img.getAttribute("src")!.split("/").pop()));
-    expect(sources()).toContain(1);
+    const mounted = () => screen.getAllByRole("img", { name: /page \d/i })
+      .map((img) => Number(img.closest<HTMLElement>("[data-page]")!.dataset.page));
+    expect(mounted()).toContain(1);
 
     act(() => { scrollStage(stage, 20_000); });                // about page 21 of 60
 
-    await waitFor(() => expect(sources()).toContain(21));
-    expect(sources()).not.toContain(1);                        // the far page was released
-    expect(sources().length).toBeLessThanOrEqual(20);
+    await waitFor(() => expect(mounted()).toContain(21));
+    expect(mounted()).not.toContain(1);                        // the far page was released
+    expect(mounted().length).toBeLessThanOrEqual(20);
 
     // The spacers stand in for what is not mounted, so the strip keeps its full height.
     const total = [...stage.querySelectorAll<HTMLElement>("[data-spacer]")]
@@ -574,7 +574,7 @@ describe("Sequential Reader", () => {
 
     await waitFor(() => {
       const shown = screen.getAllByRole("img", { name: /page \d/i })
-        .map((img) => Number(img.getAttribute("src")!.split("/").pop()));
+        .map((img) => Number(img.closest<HTMLElement>("[data-page]")!.dataset.page));
       expect(Math.min(...shown)).toBe(26);                     // 30 − 4
       expect(Math.max(...shown)).toBe(45);                     // 30 + 15
     });

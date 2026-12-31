@@ -237,6 +237,23 @@ it("gives up the page list of a chapter that is left, so pressing next quickly w
   expect(await image(1)).toHaveAttribute("src", expect.stringContaining("/units/u2/pages/1"));
 });
 
+it("lets the far pages of a long strip wait until the next chapter's first page is here", async () => {
+  let open: (response: Response) => void = () => {};
+  answers["/api/reader/units/u2/pages/1"] = () => new Promise((resolve) => { open = resolve; });
+  saveSettings("w", { ...DEFAULT_SETTINGS, mode: "long_strip" });
+  await openFirst();
+  const address = (n: number) => document.querySelector(`[data-page="${n}"] img`)?.getAttribute("src") ?? null;
+  expect(address(2)).toBe("/api/reader/units/u1/pages/2");
+  expect(address(3)).toBeNull();
+  fireEvent.load(await image(2));
+  await wait(50);
+  expect(asked("/u2/pages/1?prefetch=1")).toHaveLength(1);
+  expect(address(3)).toBeNull();
+  open(new Response(new Blob(["page"])));
+  await waitFor(() => expect(address(3)).toBe("/api/reader/units/u1/pages/3"));
+  expect(address(2)).toBe("/api/reader/units/u1/pages/2");
+});
+
 it("asks for nothing of the next chapter while the page on screen is still on its way", async () => {
   answers["/api/reader/units/u2/pages/1"] = never("/u2/pages/1");
   await openFirst();

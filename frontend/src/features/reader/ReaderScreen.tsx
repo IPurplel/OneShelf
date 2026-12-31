@@ -672,6 +672,12 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const heldPage = (page: Page) => chapters.page(id, page.index) ?? currentPreloads?.page(page.index);
   const here = (page: Page) => loaded.has(page.index) || heldPage(page) !== undefined;
   const near = index + (settings.mode === "long_strip" ? 1 : visible.length) + NEAR_PAGES;
+  /**
+   * In Long Strip the browser asks for pages well off the screen, as urgently as for the one being read. Until the
+   * next chapter's first page is here, those that cannot come into view before another page is the current one wait.
+   */
+  const waits = (slot: number) => settings.mode === "long_strip" && !nextSettled && Math.abs(slot - index) > NEAR_PAGES
+    && room(shownPages.slice(Math.min(slot, index) + 1, Math.max(slot, index))) >= window.innerHeight;
   const currentHere = shownPages[index] !== undefined && here(shownPages[index]);
   const nearHere = shownPages.length > 0 && shownPages.slice(index, near).every(here);
   const nextId = next?.id ?? null;
@@ -893,7 +899,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
             <PageFrame key={`${id}:${page.index}`} index={page.index} label={page.label} slot={firstSlot + offset}
                        src={pageRetries.has(page.index)
                          ? `/api/reader/units/${id}/pages/${page.index}?retry=${pageRetries.get(page.index)}`
-                         : heldPage(page)?.url ?? (currentPreloads?.pending(page.index)
+                         : heldPage(page)?.url ?? (currentPreloads?.pending(page.index) || waits(firstSlot + offset)
                            ? undefined : `/api/reader/units/${id}/pages/${page.index}`)}
                        held={pageRetries.has(page.index) ? undefined : heldPage(page)}
                        loaded={loaded.has(page.index)} strip={settings.mode === "long_strip"}
