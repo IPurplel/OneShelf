@@ -1,6 +1,8 @@
 base_url: https://www.webtoons.com
 url_patterns:
-  - pattern: '^https://www\.webtoons\.com/[a-z]{2}/[^/]+/[^/]+/list\?title_no=(\d+)'
+  # Not /canvas/ or /challenge/: creators' own series are numbered separately, so their number names a different
+  # comic here. RE2 has no lookahead; no genre of WEBTOON's own series starts with "ca" or "ch".
+  - pattern: '^https://www\.webtoons\.com/[a-z]{2}/(?:[^/c]|c[^/ah])[^/]*/[^/]+/list\?title_no=(\d+)'
     capability: work
     id_group: 1
 rate_limit:

@@ -1,22 +1,22 @@
 # One ebook is one Reading Unit — a whole book is the Master's one_shot (§4.4); its formats are the
-# downloads capability's (§41.3). Only the entry whose id is the key counts: see work.yaml.
+# downloads capability's (§41.3).
 capability: catalog
 inputs: [listing_key]
 request:
-  url: "{base_url}/feeds/opds/all?query={listing_key}"
+  url: "{base_url}/ebooks/{listing_key:segments}"
 response:
   format: html
 extract:
-  items: {xpath: "//entry[translate(substring-after(id,'/ebooks/'),'/','2')=translate(substring-before(substring-after(//feed/id,'query='),'&'),'%F','')]"}
+  items: {css: "article.ebook[about]"}
   order: source_listed
   fields:
     unit_key:
-      xpath: "id/text()"
-      transforms: [{regex_extract: {pattern: 'standardebooks\.org/ebooks/(.+)$', group: 1}}]
+      css: "::attr(about)"
+      transforms: [{regex_extract: {pattern: '^/ebooks/([^/?#]+/[^?#]+)$', group: 1}}]
       required: true
-    title: {xpath: "title/text()", transforms: [trim]}
-    url: {xpath: "id/text()"}
-    release_date: {xpath: "published/text()", transforms: [parse_date]}
+    title: {css: "h1[property='schema:name']::text", transforms: [trim]}
+    url: {css: "::attr(about)", transforms: [normalize_url]}
+    release_date: {css: "#read-free meta[property='schema:datePublished']::attr(content)", transforms: [parse_date]}
     unit_type: {template: "one_shot"}
 pagination:
   mode: none

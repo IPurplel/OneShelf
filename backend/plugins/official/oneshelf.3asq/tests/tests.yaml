@@ -84,6 +84,16 @@ cases:
     min_items: 4
     fields_present: [listing_key, title]
     first: {listing_key: wistoria-wand-and-sword}
+# The site's Trending order (captured 2026-11-03): a translator's link inside a title block is not a series.
+- capability: trending
+  inputs: {page: 1}
+  fixtures:
+  - url: https://3asq.online/manga/page/1/?m_orderby=trending
+    file: fixtures/trending.html
+  expect:
+    min_items: 4
+    fields_present: [listing_key, title, url]
+    first: {listing_key: one-piece}
 # A chapter after the site turned on lazy-loaded pages (captured 2026-10-30): only the first image has a real
 # `src`; every page must still be read, from `data-src`.
 - capability: reader

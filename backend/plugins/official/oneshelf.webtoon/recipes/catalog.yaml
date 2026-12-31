@@ -1,11 +1,14 @@
 capability: catalog
-inputs: [listing_key, offset]
+inputs: [listing_key]
 # WEBTOON's own episode API, which is what the site's mobile client reads. The HTML list page was used
 # before and could not be paginated: `episodeList?titleNo=..&page=N` 301s to the canonical URL and
 # drops the page, so every page came back identical and the catalog stopped at nine episodes of six
-# hundred (I-21). The API returns them in reading order with a plain numeric cursor.
+# hundred (I-21). The API returns them in reading order, up to a thousand at a time, and says in
+# `nextCursor` where the next page starts (0 on the last one; seen 2026-12-31). The list follows that number
+# and never works it out from the page size: if WEBTOON one day answers with fewer than it was asked for,
+# the list takes more requests instead of losing the episodes in between.
 request:
-  url: "https://m.webtoons.com/api/v1/webtoon/{listing_key}/episodes?pageSize=30&cursor={offset}"
+  url: "https://m.webtoons.com/api/v1/webtoon/{listing_key}/episodes?pageSize=1000&cursor=0"
   headers: {Accept: application/json}
 response:
   format: json
@@ -22,8 +25,10 @@ extract:
     url: {json: "$.viewerLink", transforms: [normalize_url]}
     release_date: {json: "$.exposureDateMillis"}
 pagination:
-  mode: offset
-  start: 0
-  step: 30
+  mode: next_link
   max_pages: 60
-  stop_when: empty_items
+  next:
+    json: "$.result.nextCursor"
+    transforms:
+      - regex_extract: {pattern: "^[1-9][0-9]*$"}
+      - regex_replace: {pattern: "^", replacement: "?pageSize=1000&cursor="}

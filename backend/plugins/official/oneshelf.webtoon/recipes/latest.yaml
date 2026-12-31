@@ -1,0 +1,19 @@
+capability: latest
+inputs: []
+# WEBTOON's own Originals list sorted by update. The page answers with the current weekday's series only (its
+# weekday tab is preselected; seen 2026-12-31), all on one page: other weekdays and completed series are not in it.
+# Each entry carries its title_no, the same key the work recipe and a pasted series URL give.
+request:
+  url: "{base_url}/en/originals?sortOrder=UPDATE"
+  headers: {Accept: text/html}
+response:
+  format: html
+extract:
+  items: {css: "a._originals_title_a"}
+  fields:
+    listing_key: {xpath: "./@data-title-no", required: true}
+    title: {css: "strong.title::text", required: true, transforms: [trim]}
+    url: {xpath: "./@href", transforms: [normalize_url]}
+    cover_url: {css: "img::attr(src)", transforms: [trim, normalize_url]}
+pagination:
+  mode: none

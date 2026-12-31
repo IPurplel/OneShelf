@@ -1,18 +1,20 @@
-# The EPUBs of the one entry whose id is the key (see work.yaml): the compatible EPUB first, which is the
-# file a download takes, then the advanced EPUB 3 as a variant. The feed's own links are used as given;
-# the website's link to the same file answers with a thank-you page instead of the book.
+# The EPUBs the book's page offers: the compatible EPUB first, which is the file a download takes, then the
+# advanced EPUB 3 as a variant. The links are used exactly as the page gives them.
+# Not tested live since the move away from the feeds: an earlier version of this recipe recorded that the
+# website's link can answer with a thank-you page instead of the book. OneShelf checks that what it stored is
+# an EPUB, so in that case the download fails and says so.
 capability: downloads
 inputs: [unit_key]
 request:
-  url: "{base_url}/feeds/opds/all?query={unit_key}"
+  url: "{base_url}/ebooks/{unit_key:segments}"
 response:
   format: html
 extract:
-  items: {xpath: "//entry[translate(substring-after(id,'/ebooks/'),'/','2')=translate(substring-before(substring-after(//feed/id,'query='),'&'),'%F','')]/link[@type='application/epub+zip']"}
+  items: {css: "#read-free a.epub[property='schema:contentUrl']"}
   fields:
-    url: {xpath: "@href", required: true}
+    url: {css: "::attr(href)", transforms: [normalize_url], required: true}
     format: {template: "epub", required: true}
-    variant: {xpath: "@href", transforms: [{regex_extract: {pattern: '_(advanced)\.epub', group: 1}}]}
+    variant: {css: "::attr(href)", transforms: [{regex_extract: {pattern: '_(advanced)\.epub$', group: 1}}]}
 pagination:
   mode: none
   complete_when: single_response
