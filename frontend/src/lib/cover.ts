@@ -14,6 +14,11 @@ export function coverSizes(url: string, cssWidth: number): { srcSet?: string; si
   return { srcSet: CARD_WIDTHS.map((width) => `${sized(url, width)} ${width}w`).join(", "), sizes: `${cssWidth}px` };
 }
 
+/** The one cover a work's own page shows: fetched beside the page's other requests, not after its chapter list. */
+export function coverNow(url: string): string {
+  return resizable(url) ? `${url}&now=1` : url;
+}
+
 /** The wide artwork behind the hero. */
 export function coverBackdrop(url: string): string {
   return resizable(url) ? sized(url, BACKDROP_WIDTH) : url;

@@ -7,11 +7,15 @@ are filled in quietly in the background, at the lowest priority the traffic gove
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+from PIL import Image
 
 from oneshelf.covers.cache import WIDTHS, CachedCover, CoverCache, resized
 from oneshelf.downloads.engine import detect_image_suffix
@@ -29,6 +33,10 @@ CAPABILITY_ORDER = ("work", "search", "reader", "catalog")
 # An answer that will not change by asking again at once: no such image, not an image, too large.
 REFUSAL_SECONDS = 600
 MAX_REMEMBERED_REFUSALS = 2000
+# A larger file is kept only as a reduced picture, and only when its size in pixels is modest: the header says so
+# before anything is decoded. (Pillow's own decompression-bomb limit still applies to every image.)
+KEEP_WHOLE_BYTES = 4 * 1024 * 1024
+MAX_REDUCED_PIXELS = 40_000_000
 # The warm-up stops at this share of the cache, well before anything has to be evicted for it.
 WARM_UP_TO = 0.8
 
@@ -70,7 +78,12 @@ class CoverService:
 
         The source's current policy is asked every time: a cover kept from before is not a way around an
         update that no longer allows its host.
+
+        A cover someone is looking at on its own (a work's page) may ask with a higher priority, so it does not
+        wait behind the work's whole chapter list. A host under pressure is still left alone, as for any cover.
         """
+        if priority < Priority.READ_AHEAD and self.governor.under_pressure(source_id, urlsplit(url).hostname):
+            priority = Priority.READ_AHEAD
         try:
             self.sources.policy_for(package).check_url(url)
         except DisallowedTarget:
@@ -166,8 +179,7 @@ class CoverService:
             response = await self.sources.fetch_resource(source_id, url, capability=capability, priority=priority,
                                                          max_bytes=max_bytes, headers=headers or None)
         except ResponseTooLarge:
-            raise CoverProblem(413, "COVER_TOO_LARGE", "The cover is larger than OneShelf accepts.",
-                               lasting=True) from None
+            raise _too_large() from None
         except AuthRequired:
             raise CoverProblem(404, "SESSION_REQUIRED", "This cover needs a connected account.") from None
         except TrafficDeferred as exc:
@@ -182,9 +194,26 @@ class CoverService:
         if response.status != 200:
             raise CoverProblem(404, "COVER_UNAVAILABLE", f"The source answered {response.status}.",
                                lasting=response.status in (404, 410))
+        if len(response.body) > KEEP_WHOLE_BYTES and _pixels(response.body) > MAX_REDUCED_PIXELS:
+            raise _too_large()
         if await validate_image_off_loop(response.body) or detect_image_suffix(response.body) not in MEDIA_TYPES:
             raise CoverProblem(415, "NOT_AN_IMAGE", "The source did not return an image.", lasting=True)
-        return response.body
+        return response.body if len(response.body) <= KEEP_WHOLE_BYTES else await self._reduced(response.body)
+
+    @staticmethod
+    async def _reduced(body: bytes) -> bytes:
+        """A cover too heavy to keep, as the widest picture the interface ever draws."""
+        def work() -> bytes:
+            with _IMAGE_SLOTS:
+                return resized(body, WIDTHS[-1])
+
+        try:
+            small = await asyncio.to_thread(work)
+        except Exception:                                # Pillow raises many types
+            small = body
+        if len(small) > KEEP_WHOLE_BYTES:                # an animation, say, which is never re-made
+            raise _too_large()
+        return small
 
     # -- sizes -------------------------------------------------------------------------------------
 
@@ -204,6 +233,21 @@ class CoverService:
             return self._as_cached(original)
         await asyncio.to_thread(self.cache.put, key, body, width)
         return self._as_cached(body)
+
+
+def _too_large() -> CoverProblem:
+    return CoverProblem(413, "COVER_TOO_LARGE", "The cover is larger than OneShelf accepts.", lasting=True)
+
+
+def _pixels(body: bytes) -> int:
+    """How many pixels an image says it has, read from its header alone; 0 when it is not an image."""
+    try:
+        with Image.open(io.BytesIO(body)) as image:
+            return image.width * image.height
+    except Image.DecompressionBombError:
+        return MAX_REDUCED_PIXELS + 1
+    except Exception:
+        return 0
 
 
 def _again(problem: CoverProblem) -> CoverProblem:

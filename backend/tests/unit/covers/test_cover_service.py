@@ -9,7 +9,7 @@ from PIL import Image
 
 from oneshelf.covers.cache import CoverCache
 from oneshelf.covers.service import CoverProblem, CoverService, CoverWarmer
-from oneshelf.net.governor import Priority
+from oneshelf.net.governor import Priority, TrafficGovernor
 from oneshelf.net.policy import DisallowedTarget
 from oneshelf.plugins.runtime import TrafficDeferred
 
@@ -42,6 +42,7 @@ class Source:
         self.gate = asyncio.Event()
         self.gate.set()
         self.raises: Exception | None = None
+        self.pressed = False                             # whether the host is under pressure
         self.waiting = False                             # whether requests are still in the governor's queue
 
     def policy_for(self, package):
@@ -62,6 +63,9 @@ class Source:
 
     def queued(self, task):
         return self.waiting
+
+    def under_pressure(self, source, host):
+        return self.pressed
 
 
 def service(tmp_path, source, **options):
@@ -162,6 +166,26 @@ async def test_a_person_moves_a_background_fetch_up_the_queue(tmp_path):
 
 
 @runs
+async def test_a_works_own_cover_takes_its_turn_with_the_page_unless_the_host_is_unwell(tmp_path):
+    source = Source()
+    covers = service(tmp_path, source)
+    await ask(covers, priority=Priority.INTERACTIVE)
+    source.pressed = True
+    await ask(covers, "http://cdn.example/b.jpg", priority=Priority.INTERACTIVE)
+    assert [priority for _, priority in source.asked] == [Priority.INTERACTIVE, Priority.READ_AHEAD]
+    assert source.promoted == [Priority.INTERACTIVE, Priority.READ_AHEAD]
+
+
+def test_the_governor_says_when_a_host_is_under_pressure():
+    governor = TrafficGovernor()
+    assert not governor.under_pressure("a.source", "cdn.example")
+    for _ in range(2):
+        governor.observe("a.source", "cdn.example", "throttled")
+    assert governor.under_pressure("a.source", "CDN.example")
+    assert not governor.under_pressure("a.source", "other.example")
+
+
+@runs
 async def test_a_kept_cover_is_refused_once_the_source_no_longer_allows_its_host(tmp_path):
     source = Source()
     covers = service(tmp_path, source)
@@ -222,6 +246,39 @@ async def test_a_passing_failure_is_tried_again_at_once(tmp_path):
         await ask(covers)
     source.status = 200
     assert (await ask(covers)).body == source.body
+
+
+def noisy_png(width, height) -> bytes:
+    out = io.BytesIO()
+    Image.effect_noise((width, height), 90).convert("RGB").save(out, "PNG", compress_level=1)
+    return out.getvalue()
+
+
+@runs
+async def test_a_cover_too_heavy_to_keep_is_shown_reduced_and_asked_for_once(tmp_path):
+    heavy = noisy_png(1500, 2200)
+    assert len(heavy) > LIMIT
+    source = Source(body=heavy)
+    covers = service(tmp_path, source)
+    whole, card = await ask(covers), await ask(covers, width=240)
+    assert Image.open(io.BytesIO(whole.body)).size == (1080, 1584) and whole.media_type == "image/webp"
+    assert Image.open(io.BytesIO(card.body)).width == 240
+    assert len(source.asked) == 1 and covers.cache.total_bytes() < LIMIT
+
+
+@runs
+async def test_a_heavy_cover_with_too_many_pixels_is_refused_before_it_is_decoded(tmp_path, monkeypatch):
+    from oneshelf.covers import service as module
+    monkeypatch.setattr(module, "MAX_REDUCED_PIXELS", 1500 * 2200 - 1)
+
+    async def decoded(body):
+        raise AssertionError("it was decoded")
+
+    monkeypatch.setattr(module, "validate_image_off_loop", decoded)
+    covers = service(tmp_path, Source(body=noisy_png(1500, 2200)))
+    with pytest.raises(CoverProblem) as refused:
+        await ask(covers)
+    assert refused.value.status == 413 and refused.value.lasting
 
 
 @runs

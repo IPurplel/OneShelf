@@ -495,7 +495,7 @@ describe("Work Details", () => {
     const { container } = renderWithProviders(<WorkScreen workId="w1" />);
     await screen.findByRole("heading", { level: 1, name: "The Irregular Chronicle" });
     const img = container.querySelector(".work__cover img")!;
-    expect(img).toHaveAttribute("src", cover);
+    expect(img).toHaveAttribute("src", `${cover}&now=1`);
     const { fireEvent } = await import("@testing-library/react");
     fireEvent.error(img);
     expect(container.querySelector(".work__cover img")).toBeNull();
@@ -511,10 +511,10 @@ describe("Work Details", () => {
     const user = userEvent.setup();
     const { container } = renderWithProviders(<WorkScreen workId="w1" />);
     await screen.findByRole("heading", { level: 1, name: "The Irregular Chronicle" });
-    expect(container.querySelector(".work__cover img")).toHaveAttribute("src", enCover);
+    expect(container.querySelector(".work__cover img")).toHaveAttribute("src", `${enCover}&now=1`);
     await user.click(screen.getByRole("tab", { name: /sources/i }));
     await user.click(await screen.findByRole("button", { name: /mangadex/i }));
-    await screen.findByText((_, el) => el?.getAttribute?.("src") === arCover);
+    await screen.findByText((_, el) => el?.getAttribute?.("src") === `${arCover}&now=1`);
   });
 
 
