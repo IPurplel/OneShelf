@@ -1,0 +1,6 @@
+.quotes__books { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.quotes__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-inline-size: 760px; }
+.quote { padding: var(--space-5); border-radius: var(--radius-panel); background: var(--surface); }
+.quote__text { margin: 0; font-family: var(--font-book); font-size: 20px; line-height: 1.75; }
+.quote__source { margin-block-start: var(--space-3); color: var(--muted); font-size: var(--text-s); }
+.quote__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-3); }

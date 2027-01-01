@@ -1,0 +1,13 @@
+.resultcard { position: relative; min-inline-size: 0; }
+.resultcard__download { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; z-index: var(--z-raised); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.workrow__item > .resultcard { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
+.workrow__item > .resultcard > .workcard { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
+/* In a row the covers stand at the bottom of their cell, and the button goes with them. */
+.workrow__item .resultcard__download { inset-block-start: 10px; }
+.workgrid[data-view="list"] .resultcard__download { inset-block: 0; inset-inline-end: 0; margin-block: auto; background: transparent; box-shadow: none; color: var(--muted); }
+.choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.choice__option { inline-size: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; text-align: start; justify-content: stretch; }
+.choice__title { font-size: var(--text-s); font-weight: 400; color: var(--muted); }
+.search__scope-hint, .search__status, .search__reasons { color: var(--muted); font-size: var(--text-s); }
+.search__reasons { display: grid; gap: var(--space-1); }
+.search__scopes, .search__retries { display: flex; flex-wrap: wrap; gap: var(--space-2); }

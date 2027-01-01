@@ -21,8 +21,6 @@
   --reader-chrome-hover: rgba(255, 255, 255, 0.12);
   --reader-chrome-line: rgba(255, 255, 255, 0.1);
   --reader-accent: #a8cf86;
-  --reader-panel: #181818;
-  --reader-panel-raised: #222;
 }
 .reader--white {
   --reader-chrome: rgba(250, 249, 245, 0.9);
@@ -31,8 +29,6 @@
   --reader-chrome-hover: rgba(28, 27, 24, 0.07);
   --reader-chrome-line: rgba(28, 27, 24, 0.1);
   --reader-accent: #4c6b3c;
-  --reader-panel: #faf9f5;
-  --reader-panel-raised: #fff;
 }
 
 .reader__bar {
@@ -74,11 +70,11 @@
   min-width: 44px;
   padding: 0 var(--space-3);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: var(--text-sm, 14px);
+  font-size: var(--text-s, 14px);
   text-decoration: none;
   cursor: pointer;
   transition: background 120ms ease;
@@ -98,14 +94,14 @@
 /* Title over chapter, both cut short rather than wrapped: the bar stays one row on every screen. */
 .reader__heading { flex: 1 1 auto; min-inline-size: 0; display: grid; padding-inline: var(--space-2); line-height: 1.25; }
 .reader__title, .reader__unit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reader__title { font-family: var(--font-display); font-size: var(--text-md, 15px); }
-.reader__unit { color: var(--reader-chrome-muted); font-size: var(--text-xs, 12px); }
+.reader__title { font-family: var(--font); font-size: var(--text-m, 15px); }
+.reader__unit { color: var(--reader-chrome-muted); font-size: var(--text-s, 12px); }
 .reader__progress {
   flex: none;
   min-inline-size: 7ch;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  font-size: var(--text-sm, 14px);
+  font-size: var(--text-s, 14px);
   color: var(--reader-chrome-muted);
 }
 .reader__scrubber {
@@ -120,9 +116,9 @@
   flex: none;
   padding: 2px var(--space-2);
   border: 1px solid var(--reader-chrome-line);
-  border-radius: var(--radius-pill, 999px);
+  border-radius: var(--radius-round, 999px);
   color: var(--reader-chrome-muted);
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-s, 12px);
   white-space: nowrap;
 }
 .reader__state--downloaded { color: var(--reader-accent); border-color: color-mix(in srgb, var(--reader-accent) 45%, transparent); }
@@ -142,7 +138,7 @@
   padding: calc(56px + env(safe-area-inset-top, 0px)) 0 calc(56px + env(safe-area-inset-bottom, 0px));
   scroll-behavior: smooth;
 }
-.reader__stage .notice { color: var(--ink-900); }
+.reader__stage .notice { color: var(--ink); }
 .reader__stage[data-mode="single"], .reader__stage[data-mode="double"] {
   flex-direction: row;
   justify-content: center;
@@ -188,7 +184,7 @@ img.reader__page { background: #fff; }
 .reader__page--skeleton {
   background: linear-gradient(105deg, rgba(255, 255, 255, 0.04) 30%, rgba(255, 255, 255, 0.09) 50%,
               rgba(255, 255, 255, 0.04) 70%);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-cover);
   inline-size: min(100%, 900px);
 }
 .reader--white .reader__page--skeleton {
@@ -221,7 +217,7 @@ img.reader__page { background: #fff; }
 .reader__source {
   flex: none;
   color: var(--reader-chrome-muted);
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-s, 12px);
   padding-inline: var(--space-2);
 }
 
@@ -243,7 +239,7 @@ img.reader__page { background: #fff; }
 }
 .reader__hint {
   padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-pill, 999px);
+  border-radius: var(--radius-round, 999px);
   background: rgba(10, 10, 10, 0.72);
   color: #f4f4f4;
   font-size: 0.9rem;
@@ -268,11 +264,11 @@ img.reader__page { background: #fff; }
   justify-items: center;
   inline-size: min(100%, 520px);
   margin-inline: auto;
-  padding: var(--space-7) var(--space-5) calc(var(--space-7) + 56px);
+  padding: var(--space-6) var(--space-5) calc(var(--space-6) + 56px);
   text-align: center;
   animation: reader-end-in 240ms var(--reader-ease-out);
 }
-.reader__endNote { margin: 0; color: var(--reader-chrome-muted); font-size: var(--text-sm, 14px); }
+.reader__endNote { margin: 0; color: var(--reader-chrome-muted); font-size: var(--text-s, 14px); }
 .reader__endTitle { margin: 0 0 var(--space-4); font-size: var(--text-xl, 22px); line-height: 1.3; }
 .reader__endNext {
   display: grid;
@@ -282,7 +278,7 @@ img.reader__page { background: #fff; }
   gap: 2px var(--space-4);
   inline-size: 100%;
   padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: var(--reader-accent);
   color: #10180c;
   text-align: start;
@@ -293,8 +289,8 @@ img.reader__page { background: #fff; }
 .reader__endNext:active { transform: scale(0.98); }
 @media (hover: hover) and (pointer: fine) { .reader__endNext:hover { filter: brightness(1.06); } }
 .reader__endNext:focus-visible { outline: 3px solid var(--reader-chrome-ink); outline-offset: 3px; }
-.reader__endNextLabel { grid-area: label; font-size: var(--text-sm, 14px); opacity: 0.8; }
-.reader__endNextTitle { grid-area: title; font-size: var(--text-lg, 19px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader__endNextLabel { grid-area: label; font-size: var(--text-s, 14px); opacity: 0.8; }
+.reader__endNextTitle { grid-area: title; font-size: var(--text-l, 19px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader__endNext .reader__icon { grid-area: icon; }
 .reader__endBack { color: inherit; border-color: transparent; background: transparent; }
 @keyframes reader-end-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
@@ -316,7 +312,7 @@ img.reader__page { background: #fff; }
   padding: var(--space-4);
   background: rgba(0, 0, 0, 0.55);
   color: #f2f0ea;
-  font-size: var(--text-sm, 14px);
+  font-size: var(--text-s, 14px);
   text-align: center;
 }
 @keyframes reader-zones { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
@@ -326,98 +322,24 @@ img.reader__page { background: #fff; }
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
   margin: 0 0 var(--space-1); padding: var(--space-2) var(--space-3);
   border-block-end: 1px solid var(--reader-chrome-line);
-  color: var(--reader-chrome-muted); font-size: var(--text-xs, 12px);
+  color: var(--reader-chrome-muted); font-size: var(--text-s, 12px);
 }
 
-/* Drawers: warm paper even inside the reader (§32.19). */
-.drawer {
-  position: fixed;
-  inset-block: 0;
-  inset-inline-end: 0;
-  z-index: 10;
-  inline-size: min(420px, 92vw);
-  display: flex;
-  flex-direction: column;
-  background: var(--paper);
-  color: var(--ink-900);
-  box-shadow: var(--shadow-raised);
-  animation: drawer-in var(--motion-slow) var(--ease);
-}
-@keyframes drawer-in { from { transform: translateX(8%); opacity: 0.6; } to { transform: none; opacity: 1; } }
-[dir="rtl"] .drawer { animation-name: drawer-in-rtl; }
-@keyframes drawer-in-rtl { from { transform: translateX(-8%); opacity: 0.6; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
-
-.drawer__header { display: flex; align-items: center; justify-content: space-between;
-                  padding: calc(var(--space-4) + env(safe-area-inset-top, 0px)) var(--space-4) var(--space-4);
-                  border-bottom: 1px solid var(--ivory-200); }
-.drawer__header h2 { margin: 0; font-size: 19px; }
-.drawer__close { min-width: 44px; min-height: 44px; border: 0; background: transparent; font-size: 22px; cursor: pointer; }
-.drawer__body { overflow: auto; padding: var(--space-4); }
-.drawer__filters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
-.drawer__units { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.drawer__unit {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: var(--space-3);
-  align-items: center;
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  color: inherit;
-  text-decoration: none;
-}
-.drawer__unit:hover { background: var(--ivory-100); }
-.drawer__unit.is-current { background: var(--ivory-200); }
-.drawer__unitTitle { font-family: var(--font-display); }
-.drawer__unitState, .drawer__unitBadge { color: var(--ink-500); font-size: 13px; }
-
-.panel__group { border: 0; margin: 0 0 var(--space-5); padding: 0; display: grid; gap: var(--space-2); }
-.panel__group legend { padding: 0 0 var(--space-2); color: var(--ink-500); }
-.panel__choice { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; }
-
-/* A short list of exclusive choices reads as one segmented control: each option a segment, the chosen one lit. */
-.panel__group--segmented { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: var(--radius-md);
-                           background: var(--surface-sunken, rgba(0, 0, 0, 0.06)); }
-.panel__group--segmented legend { inline-size: 100%; float: inline-start; }
-.panel__group--segmented .panel__choice {
-  position: relative; flex: 1 1 auto; justify-content: center; min-height: 40px;
-  padding: 0 var(--space-3); border-radius: var(--radius-sm); cursor: pointer; text-align: center;
-  transition: background 120ms ease, color 120ms ease;
-}
-.panel__group--segmented .panel__choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.panel__group--segmented .panel__choice:has(input:checked) { background: var(--paper-raised, #fff); box-shadow: var(--shadow-card); font-weight: 600; }
-.panel__group--segmented .panel__choice:has(input:focus-visible) { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 1px; }
-
-/* Inside the reader its panels take the reader's own colours, never the library's ivory paper (§32.18). */
-.reader .drawer {
-  --paper: var(--reader-panel);
-  --paper-raised: var(--reader-panel-raised);
-  --ink-900: var(--reader-chrome-ink);
-  --ink-700: var(--reader-chrome-ink);
-  --ink-500: var(--reader-chrome-muted);
-  --ivory-100: var(--reader-chrome-hover);
-  --ivory-200: var(--reader-chrome-line);
-  --surface-border: var(--reader-chrome-line);
-  --control-border: var(--reader-chrome-line);
-  --surface-sunken: var(--reader-chrome-hover);
-  --surface-hover: var(--reader-chrome-hover);
-  --primary-bg: var(--reader-accent);
-  --focus-ring: var(--reader-accent);
-  background: var(--reader-panel);
-  color: var(--reader-chrome-ink);
-  border-inline-start: 1px solid var(--reader-chrome-line);
-}
-.reader .drawer .drawer__close { color: inherit; }
-.reader .drawer input { accent-color: var(--reader-accent); }
-.reader:not(.reader--white) .drawer .chip[aria-selected="true"],
-.reader:not(.reader--white) .drawer .chip[aria-pressed="true"] { color: #10180c; }
+/* Lists inside the reader's sheets: chapters, bookmarks, highlights, search hits. */
+.drawer__filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.drawer__units { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.drawer__unit { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-3); align-items: center; inline-size: 100%;
+  min-block-size: var(--target); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); color: inherit; text-align: start; text-decoration: none; }
+.drawer__unit:hover { background: var(--hover); }
+.drawer__unit.is-current { background: var(--pine-soft); font-weight: 600; }
+.drawer__unitState, .drawer__unitBadge { color: var(--muted); font-size: var(--text-s); }
 
 /* Book readers: the document itself is isolated, the chrome is ours. */
 .book { background: #fffdf8; }
 .book__frame { flex: 1; inline-size: 100%; border: 0; background: #fffdf8; }
 /* The book's bars are in the flow, so the pane needs no second reserved band above and below it. */
 .book__pdf { flex: 1; display: grid; place-items: center; overflow: auto; padding: 0; }
-.book__pdf canvas { max-inline-size: 100%; box-shadow: var(--shadow-raised); background: #fff; }
+.book__pdf canvas { max-inline-size: 100%; box-shadow: var(--float); background: #fff; }
 
 /* The highlight pane: the text OneShelf extracted, set for reading and selecting (§26.22). */
 .book__passage {
@@ -425,10 +347,10 @@ img.reader__page { background: #fff; }
   padding: var(--space-4);
   max-block-size: 46vh;
   overflow: auto;
-  background: var(--ivory-100);
-  border-radius: var(--radius-md);
-  font: 16px/1.7 var(--font-display);
-  color: var(--ink-900);
+  background: var(--ground);
+  border-radius: var(--radius-control);
+  font: 16px/1.7 var(--font-book);
+  color: var(--ink);
   white-space: pre-wrap;
   user-select: text;
 }
@@ -438,7 +360,7 @@ img.reader__page { background: #fff; }
 .reader__stage .reader__page {
   transform: translate(var(--reader-pan-x, 0), var(--reader-pan-y, 0)) scale(var(--reader-zoom, 1));
   transform-origin: center center;
-  transition: transform var(--motion-fast, 120ms) ease-out;
+  transition: transform var(--quick, 120ms) ease-out;
 }
 .reader__stage[data-zoom="1"] .reader__page { transform: none; }
 .reader__stage:not([data-zoom="1"]) { overflow: hidden; touch-action: none; cursor: grab; }
@@ -454,10 +376,10 @@ img.reader__page { background: #fff; }
   gap: var(--space-1);
   padding: var(--space-2);
   min-inline-size: 220px;
-  background: var(--reader-panel);
+  background: var(--surface);
   color: var(--reader-chrome-ink);
   border: 1px solid var(--reader-chrome-line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   box-shadow: 0 16px 40px rgb(0 0 0 / 45%);
   z-index: 5;
   transform-origin: top right;
@@ -467,8 +389,6 @@ img.reader__page { background: #fff; }
 .reader__more .reader__button { justify-content: flex-start; }
 @keyframes reader-more-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 
-/* A book's own navigation occupies the full screen; the library's mobile navigation is behind it. */
-body:has(.reader) .bottomnav { display: none; }
 /*
  * Only a book's bars sit in the flow: its frame is the flex item between them. The image reader keeps
  * the overlay bars from the top of this file and reserves their height on `.reader__stage`; making
@@ -528,11 +448,6 @@ body:has(.reader) .bottomnav { display: none; }
   .reader__zones { animation: none; }
 }
 
-/* Range input in settings panel. */
-.panel__choice--range { gap: var(--space-4); }
-.panel__rangeValue { font-variant-numeric: tabular-nums; min-inline-size: 3ch; text-align: end; }
-
 /* The preload band and the spacers are structure, not content: no space, no sound, no interaction. */
-.reader__preload { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; }
 .reader__spacer { inline-size: 100%; flex: none; pointer-events: none; }
-.book__pdf:focus-visible { outline: 3px solid var(--olive-600); outline-offset: -3px; }
+.book__pdf:focus-visible { outline: 3px solid var(--pine); outline-offset: -3px; }

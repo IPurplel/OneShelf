@@ -1,0 +1,11 @@
+.gen__draft, .gen__inspector { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin-block-start: var(--space-4); }
+.gen__states { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.gen__states li { display: flex; align-items: center; gap: var(--space-2); }
+.gen__inspector { padding: var(--space-4); border-radius: var(--radius-control); background: var(--ground); }
+.gen__fields { inline-size: 100%; font-size: var(--text-s); }
+.gen__fields th { text-align: start; color: var(--muted); font-weight: 600; padding-block: var(--space-1); }
+.gen__fields td { padding-block: var(--space-1); vertical-align: top; }
+.gen__changes { display: grid; gap: var(--space-2); }
+.gen__changes li { display: grid; gap: 2px; }
+.gen__before { color: var(--muted); text-decoration: line-through; }
+.gen__after { color: var(--pine); }

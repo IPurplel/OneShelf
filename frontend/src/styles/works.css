@@ -1,0 +1,168 @@
+/* Works stand on a ledge, and the piece of ledge under a work is how far you have read it. */
+.ledge { position: relative; display: block; block-size: var(--ledge-size); border-block-start: 2px solid var(--ledge-top); background: var(--ledge); }
+.ledge__read { position: absolute; inset-block: -2px 0; inset-inline-start: 0; inline-size: calc(var(--read) * 100%); min-inline-size: 4px; background: var(--mark); }
+
+[data-color="pine"] { --book: var(--book-pine); } [data-color="sea"] { --book: var(--book-sea); }
+[data-color="violet"] { --book: var(--book-violet); } [data-color="rose"] { --book: var(--book-rose); }
+[data-color="amber"] { --book: var(--book-amber); } [data-color="clay"] { --book: var(--book-clay); }
+[data-color="slate"] { --book: var(--book-slate); } [data-color="sky"] { --book: var(--book-sky); }
+
+/* A cover that is missing: a plain book with its title on it. */
+.cover-placeholder {
+  display: flex; flex-direction: column; justify-content: center; position: absolute; inset: 0; container-type: inline-size;
+  padding-block: 10%; padding-inline: 16% 11%; overflow: hidden; background: var(--book); color: #fff; text-align: start;
+}
+.cover-placeholder::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 7%; inline-size: 2px; background: rgb(255 255 255 / 25%); }
+/* Its words come from an attribute: the card already says them once, as text. */
+.cover-placeholder::after { content: attr(data-title); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden;
+  overflow-wrap: break-word; hyphens: auto; font-weight: 600; font-size: clamp(10px, 11.5cqi, 21px); line-height: 1.4; }
+
+/* Too small for words: there the title stands beside it. */
+@container (max-width: 72px) { .cover-placeholder::after { display: none; } }
+
+.workcard { position: relative; display: block; min-inline-size: 0; color: inherit; }
+.cover { position: relative; display: block; inline-size: 100%; aspect-ratio: 2 / 3; border-radius: var(--radius-cover) var(--radius-cover) 1px 1px; background: var(--sunken); overflow: hidden; }
+.cover img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover; }
+/* A cover the same colour as the page still has an edge. */
+.cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 9%); pointer-events: none; }
+[data-resolved-theme="dark"] .cover::after { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%); }
+.workcard__text { display: block; padding-block-start: 10px; }
+/* Cut off below, not at the sides: where the page runs the other way the "…" stands just outside the last line. */
+.workcard__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-y: clip; overflow-wrap: anywhere;
+  font-size: var(--text-m); font-weight: 500; line-height: 21px; }
+.workcard__line { display: block; margin-block-start: 1px; color: var(--muted); font-size: var(--text-s); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workcard__line--wrap { white-space: normal; overflow: visible; }
+.workcard__line--problem { color: var(--danger); }
+/* The whole card is the link, and the link's name is the title. */
+.workcard__open { color: inherit; text-decoration: none; }
+.workcard__open::after { content: ""; position: absolute; inset: 0; cursor: pointer; }
+.workcard__open:focus-visible { outline: none; }
+.workcard:has(.workcard__open:focus-visible) .cover { outline: 3px solid var(--focus); outline-offset: 3px; }
+@media (hover: hover) { .workcard:hover:has(.workcard__open) .workcard__title { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; } }
+.workcard[aria-busy="true"] .cover { opacity: 0.6; }
+.workcard__new { position: absolute; inset-block-end: calc(12px + var(--ledge-size)); inset-inline-start: -6px; max-inline-size: calc(100% + 6px); padding: 2px 9px; border-radius: 3px;
+  background: var(--mark); color: var(--on-mark); font-size: var(--text-s); font-weight: 600; line-height: 20px; pointer-events: none; }
+.workcard__text > .skeleton__bar { margin-block: 4px 7px; }
+.workcard__stand { position: relative; display: block; }
+.workcard__menu { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); opacity: 0; transition: opacity var(--quick); }
+.workcard__menu:focus-visible, .workcard__menu[aria-expanded="true"] { opacity: 1; }
+@media (hover: hover) { .workcard:hover .workcard__menu { opacity: 1; } .workcard__menu:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--sunken); } }
+/* In the hand the card answers a long press; the button would only be hit by accident. */
+@media (hover: none) { .workcard__menu { pointer-events: none; } .workcard:has(.workcard__menu) { -webkit-touch-callout: none; } }
+/* Choosing several: the card is the checkbox's label. */
+.workcard--choosing { cursor: pointer; }
+.workcard__check { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; inline-size: 26px; block-size: 26px; accent-color: var(--pine); cursor: pointer; }
+.workcard--chosen .cover { outline: 4px solid var(--pine); outline-offset: -4px; }
+.workcard--chosen .cover::after { background: color-mix(in srgb, var(--pine) 25%, transparent); }
+
+/* The grid. Its cells hold half the gap inside them, so a cell that is skipped while off screen (content-visibility
+   clips it) never loses the ledge that runs to its neighbour, the focus ring or the "new" flag. */
+.workgrid { container-type: inline-size; }
+.workgrid__list {
+  --cols: 3; --gap: 12px; --rows: 10px; --words: 84px;
+  /* Whole pixels, or a hairline of the page shows between two pieces of the same board. */
+  --cell: round(down, (100cqi + var(--gap)) / var(--cols), 1px);
+  display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); row-gap: var(--rows); margin-inline: calc(var(--gap) / -2);
+}
+.workgrid__cell {
+  position: relative; min-inline-size: 0; padding: 6px calc(var(--gap) / 2) 0;
+  content-visibility: auto; overflow-clip-margin: 8px;
+  contain-intrinsic-block-size: auto calc(6px + 1.5 * (var(--cell) - var(--gap)) + var(--ledge-size) + var(--words));
+}
+.workgrid__cell .workcard__text { block-size: var(--words); overflow-y: clip; }
+.workgrid__cell .workcard__text:has(.workcard__line--wrap) { block-size: auto; min-block-size: var(--words); }
+.workgrid__cell .cover { aspect-ratio: auto; block-size: round(1.5 * (var(--cell) - var(--gap)), 1px); }
+/* One board under the whole row. */
+.workgrid__cell .workcard__stand > .ledge { margin-inline: calc(var(--gap) / -2); }
+.workgrid__cell .workcard__stand > .ledge > .ledge__read { inset-inline-start: calc(var(--gap) / 2); inline-size: calc(var(--read) * (100% - var(--gap))); }
+/* It runs on to the end of the row when the last works do not fill it. */
+.workgrid__list { overflow-x: clip; }
+.workgrid__cell:last-child { content-visibility: visible; }
+.workgrid__cell:last-child .workcard__stand > .ledge::after { content: ""; position: absolute; inset-block: -2px 0; inset-inline-start: 100%; inline-size: 200vw;
+  border-block-start: 2px solid var(--ledge-top); background: var(--ledge); }
+@container (max-width: 250px) { .workgrid__list { --cols: 2; } }
+@container (min-width: 480px) { .workgrid__list { --cols: 4; --gap: 16px; } }
+@container (min-width: 700px) { .workgrid__list { --cols: 5; --gap: 20px; --rows: 16px; } }
+@container (min-width: 900px) { .workgrid__list { --cols: 6; --gap: 24px; } }
+@container (min-width: 1120px) { .workgrid__list { --cols: 7; } }
+.workgrid[data-view="large"] .workgrid__list { --cols: 2; --gap: 14px; }
+@container (min-width: 480px) { .workgrid[data-view="large"] .workgrid__list { --cols: 3; --gap: 20px; } }
+@container (min-width: 900px) { .workgrid[data-view="large"] .workgrid__list { --cols: 4; --gap: 28px; } }
+@container (min-width: 1120px) { .workgrid[data-view="large"] .workgrid__list { --cols: 5; } }
+@media (max-width: 899px) { .workgrid__cell .workcard__title { font-size: 14px; } .workgrid__list { --words: 80px; } }
+
+/* The list: a small cover on its own piece of ledge, the words beside it, the menu always in sight. */
+.workgrid[data-view="list"] .workgrid__list { display: block; margin-inline: 0; overflow: visible; }
+.workgrid[data-view="list"] .workgrid__cell { padding: 0; contain-intrinsic-block-size: auto 97px; border-block-end: 1px solid var(--line); }
+.workgrid[data-view="list"] .cover { block-size: 72px; grid-area: 1 / 1 / 3; align-self: end; }
+.workgrid[data-view="list"] .workcard { display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: minmax(auto, 1fr) auto auto; column-gap: var(--space-4); align-items: center; min-block-size: 96px; padding-block: 8px; padding-inline: 0 52px; }
+/* The flag moves under the words, out of the small cover. */
+.workgrid[data-view="list"] .workcard__stand { display: contents; }
+.workgrid[data-view="list"] .workcard__stand > .ledge { grid-area: 3 / 1; margin-inline: 0; }
+.workgrid[data-view="list"] .workcard__stand > .ledge::after { content: none; }
+.workgrid[data-view="list"] .workcard__stand > .ledge > .ledge__read { inset-inline-start: 0; inline-size: calc(var(--read) * 100%); }
+.workgrid[data-view="list"] .workcard__text { grid-area: 1 / 2; block-size: auto; padding-block-start: 0; }
+.workgrid[data-view="list"] .workcard__new { grid-area: 2 / 2; position: static; justify-self: start; margin-block: 2px; }
+.workgrid[data-view="list"] .workcard__menu { inset-block: 0; inset-inline-end: 0; margin-block: auto; opacity: 1; background: transparent; box-shadow: none; pointer-events: auto; color: var(--muted); }
+.workgrid[data-view="list"] .workcard__check { inset-block: 0; margin-block: auto; inset-inline: auto 12px; }
+.workgrid[data-view="list"] .workcard__open:focus-visible::after { outline: 3px solid var(--focus); outline-offset: -3px; }
+.workgrid[data-view="list"] .workcard:has(.workcard__open:focus-visible) .cover { outline: none; }
+
+/* A row that goes on sideways. Three rows of one grid: covers, ledge, words; so works of any size share the ledge. */
+.workrow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.workrow__head { display: flex; align-items: center; gap: var(--space-3); min-block-size: var(--target); min-inline-size: 0; }
+.workrow__head > h2 { min-inline-size: 0; }
+.workrow__titlebar { inline-size: 160px; }
+.workrow__all { flex: none; display: inline-flex; align-items: center; min-block-size: var(--target); padding-inline: var(--space-1); color: var(--pine); font-weight: 500; text-decoration: none; }
+.workrow__all:hover { text-decoration: underline; text-underline-offset: 4px; }
+.workrow__steps { display: flex; flex: none; margin-inline-start: auto; }
+.workrow__steps > [aria-disabled="true"] { opacity: 0.35; }
+@media (hover: none) { .workrow__steps { display: none; } }
+/* The shelf runs a little past the first and the last cover, which also leaves room for the flag and the focus ring. */
+.workrow__scroll { --past: 12px; margin-inline: calc(-1 * var(--past)); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; scroll-padding-inline: var(--past); }
+.workrow__scroll::-webkit-scrollbar { display: none; }
+.workrow__scroll--still { overflow-x: hidden; }
+.workrow__list { --cover: 152px; --gap: 24px; position: relative; display: grid; grid-auto-flow: column; grid-template-rows: auto var(--ledge-size) auto; justify-content: start;
+  column-gap: var(--gap); inline-size: max-content; min-inline-size: 100%; padding-block: 6px 4px; padding-inline: var(--past); }
+.workrow__list::before { content: ""; position: absolute; inset: 0; grid-row: 2 / 3; border-block-start: 2px solid var(--ledge-top); background: var(--ledge); }
+.workrow__item { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); inline-size: var(--cover); }
+.workrow__item > .workcard { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
+.workrow__item .workcard__stand { grid-row: 1 / 3; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
+.workrow__item .cover { align-self: end; }
+/* The top corner of the cover, which is not the top of the shelf when a larger one stands beside it. */
+.workrow__item .workcard__menu { grid-row: 1 / 2; inset-block: auto calc(1.5 * var(--cover) - var(--target) - 4px); }
+.workrow__item .ledge { background: none; border-color: transparent; }
+
+/* The book you are in, larger than the rest and on the same ledge. */
+.workrow__item--lead { inline-size: 620px; }
+.worklead { position: relative; grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: 216px minmax(0, 1fr); column-gap: 26px; }
+.worklead__text { grid-row: 1; align-self: end; display: grid; justify-items: start; gap: var(--space-3); padding-block-end: 26px; min-inline-size: 0; }
+.worklead__title { max-inline-size: 100%; font-size: var(--text-xxl); line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow-y: clip; }
+.worklead__title a { text-decoration: none; }
+.worklead__line { max-inline-size: 100%; color: var(--muted); text-wrap: balance; }
+@media (max-width: 899px) {
+  .workrow__scroll { --past: var(--page-pad); }
+  .workrow__list { --cover: 112px; --gap: 14px; }
+  .workrow__item .workcard__title { font-size: 14px; }
+  /* The next one looks in from the side: there is more this way. */
+  .workrow__item--lead { inline-size: min(420px, calc(100vw - var(--page-pad) - 52px)); }
+  .worklead { grid-template-columns: 134px minmax(0, 1fr); column-gap: var(--space-4); }
+  .worklead__title { font-size: 21px; }
+  .worklead__text { gap: var(--space-2); padding-block-end: var(--space-3); }
+}
+
+.viewpicker { display: inline-flex; gap: 2px; }
+
+/* An account is a book on the same shelf. */
+.accountbook { --size: 38px; position: relative; display: inline-grid; place-items: center; flex: none; inline-size: var(--size); block-size: var(--size);
+  border-radius: 7px; background: var(--book); color: #fff; }
+/* Dark books on the dark page still show where they end. */
+[data-resolved-theme="dark"] .accountbook:not(.accountbook--new) { box-shadow: 0 0 0 1px rgb(255 255 255 / 28%); }
+.accountbook--tiny { --size: 24px; border-radius: 5px; }
+.accountbook--standing { inline-size: 132px; block-size: 184px; border-radius: 2px; border-start-start-radius: 12px; border-start-end-radius: var(--radius-cover); transition: block-size var(--calm) var(--ease); }
+.accountbook--standing::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 12px; inline-size: 2px; background: rgb(255 255 255 / 25%); }
+.accountbook--standing[data-chosen="true"] { block-size: 206px; }
+.accountbook--new { background: transparent; border: 2px dashed var(--edge); border-block-end: 0; color: var(--muted); }
+.accountbook--new::before { content: none; }
+.accountbook__lock { position: absolute; inset-block-end: 10px; inset-inline-end: 10px; }
+@media (max-width: 599px) { .accountbook--standing { inline-size: 96px; block-size: 134px; } .accountbook--standing[data-chosen="true"] { block-size: 150px; } }

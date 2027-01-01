@@ -1,159 +1,131 @@
-/* OneShelf visual identity (Master §32): personal library + classic reading room + modern web app.
-   Deep forest green, warm ivory canvas, muted olive accents, natural wood, restrained shadows. */
-:root {
+/* OneShelf's look in one place: covers are the colour, everything else is quiet.
+   The theme hangs on an attribute, not on :root alone, so one page can show both (see /dev/parts). */
+:root, [data-resolved-theme="light"] {
   color-scheme: light;
-  /* Sampled from the approved reference. */
-  --forest-900: #14231a;
-  --forest-800: #1b2c20;
-  --forest-700: #223528;
-  --forest-600: #24402c;      /* hero panel */
-  --forest-500: #2f5238;
-  --olive-600: #6f8f5e;       /* primary action, progress fill */
-  --olive-700: #4c6b3c;       /* the same olive, dark enough to read as small text (WCAG AA) */
-  --wood-600: #6f5336;        /* the same wood, dark enough to carry ivory text */
-  --olive-500: #7d9c62;
-  --olive-400: #8fae74;
-  --olive-300: #a8bf8e;
-  --ivory-50: #faf6ec;
-  --ivory-100: #f3eee5;       /* main canvas */
-  --ivory-200: #e7dfce;
-  --paper: #fffcf5;
-  --paper-raised: #fffefa;
-  --surface-border: #e4ddcf;
-  --canvas-spot: rgba(255, 252, 245, 0.78);
-  --wood-700: #6f5335;
-  --wood-500: #8a6a45;
-  --wood-300: #ab875c;
-  --ink-900: #1c1b18;
-  --ink-700: #3a372f;
-  --ink-500: #6b665a;
-  --ink-300: #9c968a;
-  --danger-600: #8c3b2e;
-  --warning-600: #856219;     /* amber, dark enough to read as small text on ivory as well as paper */
-  --link-text: var(--forest-600);
-  --positive-text: var(--olive-700);
-  --warning-text: var(--warning-600);
-  --danger-text: var(--danger-600);
-  --neutral-chip: var(--ink-500);
-  --recessed-surface: linear-gradient(180deg, rgba(250, 246, 236, 0.72), rgba(250, 246, 236, 0.35));
-  --cover-blank-text: rgba(31, 29, 26, 0.18);
-  --progress-track: rgba(31, 29, 26, 0.12);
-  --control-color-scheme: light;
-  --press-accent: var(--forest-600);
-  --primary-bg: var(--forest-600);
-  --primary-hover-bg: var(--forest-500);
-  /* A control's edge must be seen to be found (WCAG 1.4.11: 3:1 against paper and canvas). */
-  --control-border: #8f816a;
-  --progress-fill: var(--olive-700);
-  --focus-ring: var(--forest-600);
-  /* Status surfaces: a calm tint behind the text colour of the same name. */
-  --danger-surface: #f8e9e4;
-  --danger-border: #d9a99d;
-  --on-danger: #fff8f0;
-  --warning-surface: #f7efd9;
-  --warning-border: #d8c08a;
-  --success-surface: #ebf1e2;
-  --success-border: #b5c9a2;
-  --info-text: var(--forest-600);
-  --info-surface: #e9efe6;
-  --info-border: #b9c9b6;
-  --shadow-overlay: 0 24px 64px rgb(20 26 20 / 28%);
-  --scrim: rgb(26 32 26 / 42%);
-  --font-display: "Noto Serif", "Noto Naskh Arabic", "Iowan Old Style", Palatino, Georgia, ui-serif, serif;
-  --font-ui: system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Naskh Arabic", sans-serif;
+  --ground: #eef2ef;           /* the page */
+  --surface: #ffffff;          /* bars, panels, fields */
+  --sunken: #e3e9e5;           /* quiet controls, what is not here yet */
+  --ink: #14211a;
+  --muted: #52625a;
+  --line: #cfd9d2;             /* separates; never the only edge of a control */
+  --edge: #71817a;             /* the edge of a control: 3:1 on every background above (WCAG 1.4.11) */
+  --hover: rgb(20 33 26 / 6%);
 
-  --radius-sm: 6px;
-  --radius-md: 12px;
-  --radius-lg: 20px;
-  --radius-2: var(--radius-md);
-  --radius-pill: 999px;
-  --shadow-card: 0 1px 2px rgba(28, 27, 24, 0.035), 0 10px 28px rgba(44, 45, 30, 0.055);
-  --shadow-raised: 0 4px 12px rgba(28, 27, 24, 0.08), 0 20px 42px rgba(28, 27, 24, 0.12);
+  /* The one action colour. */
+  --pine: #1b5b41;
+  --pine-hover: #154a35;
+  --pine-soft: #d9e9df;
+  --on-pine: #ffffff;
+  --focus: #1b5b41;
 
-  --sidebar-width: 244px;
-  --header-height: 64px;
+  /* Progress, new, "you are here", and nothing else. */
+  --mark: #f0a51a;
+  --on-mark: #2b1c00;
+  --mark-ink: #6f4600;
+  --mark-soft: #fdeec9;
+
+  --ledge: #c3cfc7;
+  --ledge-top: #ffffff;
+
+  --danger: #b0392b;
+  --danger-hover: #942d21;
+  --danger-soft: #f9e5e1;
+  --on-danger: #ffffff;
+
+  --scrim: rgb(20 33 26 / 45%);
+  /* Only things that float have a shadow. */
+  --float: 0 2px 6px rgb(20 33 26 / 10%), 0 16px 40px rgb(20 33 26 / 18%);
+}
+
+[data-resolved-theme="dark"] {
+  color-scheme: dark;
+  --ground: #18221d;
+  --surface: #22302a;
+  --sunken: #121b16;
+  --ink: #ebf2ed;
+  --muted: #a5b6ac;
+  --line: #37473f;
+  --edge: #7f9488;
+  --hover: rgb(235 242 237 / 8%);
+
+  --pine: #86d1aa;
+  --pine-hover: #9bdcba;
+  --pine-soft: #2a4337;
+  --on-pine: #0f1f17;
+  --focus: #86d1aa;
+
+  --mark: #f5b840;
+  --on-mark: #2b1c00;
+  --mark-ink: #f9d48a;
+  --mark-soft: #43351a;
+
+  --ledge: #35453d;
+  --ledge-top: #4b5f55;
+
+  --danger: #ff9d8e;
+  --danger-hover: #ffb3a7;
+  --danger-soft: #47271f;
+  --on-danger: #2c0d07;
+
+  --scrim: rgb(0 0 0 / 60%);
+  --float: 0 2px 6px rgb(0 0 0 / 30%), 0 16px 40px rgb(0 0 0 / 45%);
+}
+
+/* The books that stand for accounts: the same in both themes, each dark enough to carry a white drawing. */
+:root {
+  --book-pine: #1b5b41;
+  --book-sea: #1f5f7a;
+  --book-violet: #7a4fa3;
+  --book-rose: #a8405f;
+  --book-amber: #8a5a00;
+  --book-clay: #a8471f;
+  --book-slate: #4c5b66;
+  --book-sky: #2c65ab;
+
+  --font: "Readex Pro Variable", "Readex Pro Fallback", system-ui, sans-serif;
+  /* Reading books, and nothing else. Loaded with the reader. */
+  --font-book: "Noto Serif", "Noto Naskh Arabic", Georgia, ui-serif, serif;
+  --text-s: 13px;
+  --text-m: 15px;
+  --text-l: 18px;
+  --text-xl: 25px;
+  --text-xxl: 32px;
+
+  --radius-cover: 5px;
+  --radius-control: 12px;
+  --radius-panel: 20px;
+  --radius-round: 999px;
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
-  --space-6: 32px;
-  --space-7: 48px;
+  --space-6: 40px;
 
-  /* Type scale: 12px is the floor, so Naskh stays legible at its smallest. */
-  --text-xs: 12px;
-  --text-sm: 14px;
-  --text-md: 15px;
-  --text-base: 16px;
-  --text-lg: 19px;
-  --text-xl: 22px;
-  --text-2xl: 28px;
-  --text-display: clamp(30px, 3.4vw, 46px);
+  /* The smallest thing a finger is asked to hit. */
+  --target: 44px;
+  --ledge-size: 7px;
 
-  --z-shelf: 1;
-  --z-raised: 4;
-  --z-sticky: 10;
-  --z-nav: 20;
-  --z-overlay: 50;
-  --z-skip: 100;
-  --surface-hover: rgba(31, 29, 26, 0.045);
-  --surface-sunken: var(--ivory-200);
+  --topbar: 68px;
+  --bottombar: 0px;
+  --page-pad: 40px;
+  --page-width: 1360px;
 
-  /* Motion stays subtle: a 2–4px cover lift, a soft drawer slide, a hero crossfade (§32.20). */
-  --motion-fast: 120ms;
-  --motion-slow: 260ms;
-  --ease: cubic-bezier(0.2, 0, 0.2, 1);
-  /* Things arriving or answering a tap: quick to start, settling softly (never ease-in on UI). */
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --z-raised: 1;
+  --z-bar: 10;
+  --z-skip: 20;
+
+  /* Motion only answers an action. */
+  --quick: 120ms;
+  --calm: 200ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 
-:root[data-resolved-theme="dark"] {
-  color-scheme: dark;
-  --ivory-100: #111b15;
-  --ivory-200: #34483b;
-  --paper: #1c2a21;
-  --paper-raised: #223329;
-  --surface-border: #34483b;
-  --canvas-spot: rgba(45, 67, 51, 0.24);
-  --ink-900: #f5f3e9;
-  --ink-700: #e1e9dc;
-  --ink-500: #bbcaba;
-  --ink-300: #a8bba6;
-  --link-text: #c9e6a7;
-  --positive-text: #c4dfa7;
-  --warning-text: #f3d18b;
-  --danger-text: #ffb7a5;
-  --neutral-chip: #415547;
-  --recessed-surface: linear-gradient(180deg, #24372b, #1b2a21);
-  --cover-blank-text: #abc39d;
-  --control-color-scheme: dark;
-  --press-accent: #c9e6a7;
-  --primary-bg: #557952;
-  --primary-hover-bg: #4c6f4b;
-  --surface-hover: rgba(255, 255, 255, 0.06);
-  --surface-sunken: #1b2a21;
-  --control-border: #6f8a74;
-  --progress-track: #2b3a30;
-  --progress-fill: #a8cf86;
-  --focus-ring: #c9e6a7;
-  --danger-surface: #3a2622;
-  --danger-border: #7a4639;
-  --warning-surface: #3a3220;
-  --warning-border: #7a6533;
-  --success-surface: #26362a;
-  --success-border: #4f6b4a;
-  --info-text: #c9e6a7;
-  --info-surface: #24342a;
-  --info-border: #4a6150;
-  --shadow-overlay: 0 24px 64px rgb(0 0 0 / 50%);
-  --scrim: rgb(0 0 0 / 55%);
-  --shadow-card: 0 1px 3px rgb(0 0 0 / 28%), 0 6px 18px rgb(0 0 0 / 20%);
-  --shadow-raised: 0 2px 4px rgb(0 0 0 / 28%), 0 12px 28px rgb(0 0 0 / 30%);
+@media (max-width: 899px) {
+  :root { --topbar: 58px; --bottombar: 68px; --page-pad: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root {
-    --motion-fast: 0ms;
-    --motion-slow: 0ms;
-  }
+  :root { --quick: 0ms; --calm: 0ms; }
 }

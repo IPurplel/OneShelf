@@ -1,0 +1,72 @@
+/* Shared words of the pages behind your book: panels, lists of things with their actions, facts. */
+.paper { padding: var(--space-5); border-radius: var(--radius-panel); background: var(--surface); min-inline-size: 0; }
+.paper > h2 { margin-block-end: var(--space-3); }
+.paper > h3 { margin-block: var(--space-5) var(--space-2); }
+.paper > * + p, .paper > p + *, .paper > .button, .paper > .field { margin-block-start: var(--space-3); }
+@media (max-width: 599px) { .paper { padding: var(--space-4); } }
+.field__label { display: grid; gap: 6px; margin-block-start: var(--space-4); font-weight: 500; }
+.field__label > .field { font-weight: 400; }
+.field__label:first-child { margin-block-start: 0; }
+.field__row { display: flex; align-items: center; gap: var(--space-2); }
+.field__row > .field { flex: 1; min-inline-size: 0; }
+.field__error { color: var(--danger); font-size: var(--text-s); }
+.panel__choiceTitle, .panel__choiceHelp { display: block; }
+.panel__choiceHelp { color: var(--muted); font-size: var(--text-s); font-weight: 400; }
+.panel__advanced { margin-block-start: var(--space-5); padding-block-start: var(--space-4); border-block-start: 1px solid var(--line); }
+.panel__advancedBody { display: grid; gap: var(--space-4); margin-block-start: var(--space-4); }
+
+.cards { display: grid; border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
+.cards__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding: var(--space-3) 20px; }
+.cards__row + .cards__row { border-block-start: 1px solid var(--line); }
+.paper .cards { border-radius: 0; }
+.paper .cards__row { padding-inline: 0; }
+.cards__name { font-weight: 500; min-inline-size: 0; }
+.cards__meta, .cards__state { color: var(--muted); font-size: var(--text-s); min-inline-size: 0; }
+.cards__warn { color: var(--danger); font-size: var(--text-s); }
+.cards__ok { color: var(--pine); font-size: var(--text-s); }
+.cards__row > .chip, .cards__row > .button { margin-inline-start: auto; }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.toolbar__end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-inline-start: auto; min-inline-size: 0; max-inline-size: 100%; }
+.toolbar__end > .field { inline-size: auto; flex: 1 1 180px; }
+.toolbar__count { margin-inline-end: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.details { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: var(--space-2) var(--space-5); }
+.details dt { color: var(--muted); }
+
+.filepicker { cursor: pointer; }
+.filepicker__control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-weight: 400; }
+.filepicker__button { pointer-events: none; }
+.filepicker__name { min-inline-size: 0; color: var(--muted); }
+.filepicker:focus-within .filepicker__button { outline: 3px solid var(--focus); outline-offset: 2px; }
+.filepicker:has(input:disabled) { opacity: 0.6; cursor: default; }
+
+.folderpicker__current { padding: var(--space-2) var(--space-3); border-radius: 8px; background: var(--sunken); font-size: var(--text-s); }
+.folderpicker__list { max-block-size: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.folderpicker__entry { display: flex; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: var(--target); padding: 6px var(--space-3); text-align: start; }
+.folderpicker__entry > svg { flex: none; color: var(--muted); }
+.folderpicker__entry:hover { background: var(--hover); }
+.folderpicker__entry:focus-visible { outline-offset: -3px; }
+
+.wizard__steps { display: flex; flex-wrap: wrap; gap: var(--space-4); color: var(--muted); font-size: var(--text-s); }
+.wizard__steps li[aria-current="step"] { color: var(--pine); font-weight: 600; }
+
+/* Lists the same in several features. */
+.units, .tracks { display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
+.tracks__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding: var(--space-3) 20px; }
+.tracks__row + .tracks__row, .units__row + .units__row { border-block-start: 1px solid var(--line); }
+.tracks__name { display: grid; flex: 1 1 20ch; min-inline-size: 0; font-weight: 500; }
+.tracks__count { color: var(--muted); font-size: var(--text-s); }
+.sheet .tracks, .dialog .tracks { border-radius: 0; }
+.sheet .tracks__row, .dialog .tracks__row { padding-inline: 0; }
+.restore__step { display: grid; gap: var(--space-2); }
+.restore__counts, .restore__plugins, .restore__issues, .install__permissions { display: grid; gap: var(--space-2); }
+.restore__plugins li { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: baseline; }
+.install__permissions li { display: grid; gap: 2px; }
+.firstrun__actions, .drawer__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-block-start: var(--space-4); }
+.firstrun__lede, .shelf__empty { color: var(--muted); }
+.chip--static { cursor: default; color: var(--muted); min-block-size: 32px; padding-block: 2px; }
+/* How far something has come, as a plain bar. */
+.bar { display: block; inline-size: 100%; block-size: 8px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
+.paper .bar, .batches__row .bar { background: var(--ground); }
+.bar > span { display: block; block-size: 100%; background: var(--mark); transition: inline-size var(--calm) var(--ease); }

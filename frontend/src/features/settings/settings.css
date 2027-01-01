@@ -1,0 +1,11 @@
+.settings__layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.settings__panel { min-inline-size: 0; max-inline-size: 76ch; }
+.settings__panel, .settings__general { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.settings__navRail { min-inline-size: 0; }
+@media (max-width: 899px) {
+  .settings__layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .settings__navRail { display: flex; align-items: center; gap: var(--space-1); }
+  .settings__navRail > .tabs { flex: 1; min-inline-size: 0; }
+}
+.settings__navStep { flex: none; inline-size: var(--target); block-size: var(--target); border-radius: var(--radius-control); font-size: 24px; text-align: center; }
+.settings__navStep:hover { background: var(--hover); }
