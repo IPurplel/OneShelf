@@ -142,6 +142,9 @@ def test_a_card_that_scrolled_past_stops_waiting(api, monkeypatch, card):  # noq
     monkeypatch.setattr("starlette.requests.Request.is_disconnected", gone)
     before = governor.snapshot()["hosts"]
     assert client.get(card).status_code == 204
+    deadline = time.monotonic() + 0.5                    # it leaves the line a moment after the answer, long before its turn
+    while governor.snapshot()["waiting"] and time.monotonic() < deadline:
+        time.sleep(0.005)
     after = governor.snapshot()
     assert seen == [1] and after["waiting"] == 0 and after["hosts"] == before      # nothing reached the source
 
