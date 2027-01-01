@@ -9,7 +9,7 @@ export const PLACES: readonly Place[] = [
   { path: "/discover", label: "nav.discover", icon: "discover" },
   { path: "/shelf", label: "nav.shelf", icon: "shelf" },
 ];
-export const ACCOUNT_PLACE: Place = { path: "/me", label: "nav.me", icon: "people" };
+export const ACCOUNT_PLACE: Place = { path: "/me", label: "nav.me", icon: "person" };
 
 /** The pages behind your book, and the name each of them has everywhere. */
 export const BEHIND_YOUR_BOOK = [
