@@ -115,7 +115,15 @@ def test_follow_reports_new_releases_and_notifies_without_downloading(api):
     release = next(n for n in notifications["notifications"] if n["dedupe_key"] == f"new-release:{work}")
     assert release["summary"].startswith("293 new releases")
     assert notifications["needs_attention"] == 0                      # releases are inbox items, not problems
-    assert client.get("/api/follows").json()["follows"][0]["state"] == "new_releases"
+    follow = client.get("/api/follows").json()["follows"][0]
+    assert follow["state"] == "new_releases" and follow["unseen_releases"] == 293
+    # Enough for a card of its own: a followed Work need not be on the shelf.
+    assert follow["content_type"] == client.get(f"/api/works/{work}").json()["work"]["content_type"]
+    assert "cover_url" in follow
+    fresh = client.get("/api/home", params={"feeds": False}).json()["new_chapters"]
+    assert [(i["work_id"], i["count"], i["newest_at"]) for i in fresh] == [(work, 293, follow["newest_release_at"])]
+    client.post(f"/api/follows/{work}/seen")
+    assert client.get("/api/home", params={"feeds": False}).json()["new_chapters"] == []
 
 
 def test_marking_notifications_seen_never_changes_reading_state(api):
