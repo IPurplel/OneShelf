@@ -350,6 +350,56 @@ def test_a_reset_by_a_manager_is_told_to_the_account_and_to_nobody_else(parent, 
     assert notices(parent) == []
 
 
+def password_notice(client):
+    found = [n for n in client.get("/api/notifications").json()["notifications"] if n["dedupe_key"] == "account-password"]
+    return found[0] if found else None
+
+
+def put_away(client):
+    for action in ("mark-all-seen", "clear-seen", "cleanup"):
+        assert client.post(f"/api/notifications/{action}").status_code == 200
+
+
+def test_the_notice_says_when_the_account_was_opened_with_a_managers_password(app, browser, parent, child):
+    path = f"/api/profiles/{child.profile['id']}/password"
+    parent.put(path, json={"current_password": SECRET, "new_password": "fresh start"})
+    for _ in range(2):
+        inside = browser()
+        assert select(inside, child.profile["id"], "fresh start").status_code == 200
+        put_away(inside)
+    data = password_notice(inside)["payload"]
+    assert data["by"] == "Mona" and data["held"] is True and len(data["opened_at"]) == 2
+    assert data["opened_at"] == sorted(data["opened_at"]) and datetime.fromisoformat(data["opened_at"][0]).tzinfo
+    # A wrong guess opens nothing, and another new password does not wipe what happened with the one before.
+    select(browser(), child.profile["id"], "a wrong guess")
+    parent.put(path, json={"current_password": SECRET, "new_password": "once again"})
+    assert select(child, child.profile["id"], "once again").status_code == 200
+    assert password_notice(child)["payload"]["opened_at"][:2] == data["opened_at"]
+    assert len(password_notice(child)["payload"]["opened_at"]) == 3 and password_notice(child)["seen"] is False
+
+
+def test_a_held_notice_outlives_the_history_limits(app, parent, child):
+    parent.put(f"/api/profiles/{child.profile['id']}/password",
+               json={"current_password": SECRET, "new_password": "fresh start"})
+    select(child, child.profile["id"], "fresh start")
+    app.state.services.conn.execute("UPDATE notifications SET updated_at = '2020-01-01T00:00:00+00:00'")
+    put_away(child)
+    assert password_notice(child) is not None
+
+
+def test_the_notice_can_be_put_away_once_the_account_has_a_password_of_its_own(parent, child):
+    path = f"/api/profiles/{child.profile['id']}/password"
+    parent.put(path, json={"current_password": SECRET, "new_password": "fresh start"})
+    select(child, child.profile["id"], "fresh start")
+    assert child.put(path, json={"current_password": "fresh start", "new_password": "my own choice"}).status_code == 200
+    data = password_notice(child)["payload"]
+    assert data["held"] is False and len(data["opened_at"]) == 1
+    select(child, child.profile["id"], "my own choice")          # no longer the manager's password: nothing to tell
+    assert password_notice(child)["payload"] == data
+    put_away(child)
+    assert password_notice(child) is None
+
+
 def test_an_account_restored_from_a_backup_stays_closed_until_a_manager_acts(app, browser, parent, child):
     """Backups carry that there was a password, never the password."""
     app.state.services.conn.execute("DELETE FROM profile_secrets WHERE profile_id = ?", (child.profile["id"],))

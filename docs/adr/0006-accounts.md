@@ -37,5 +37,10 @@ Reading, searching and asking for a download are for everybody.
 **What a password does, and does not.** It keeps the people of a house out of each other's places inside OneShelf.
 It does not encrypt the database: whoever can open the files on the disk, or a backup, can read them.
 
+**A manager can set somebody's password, and not in secret.** They could enter with it, so the account gets a notice
+that says who did it and each time the account was opened since. It cannot be put away until the account has a password
+of its own. This leaves a trace, it does not prevent: a manager who is inside can also set that password, and then
+the one the owner was told no longer works.
+
 **Backups carry the accounts, never their passwords or sessions.** After a restore an account that had a password
 stays locked until a manager sets a new one. A backup made before accounts restores into the first account.
