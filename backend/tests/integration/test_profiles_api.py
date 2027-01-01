@@ -629,6 +629,13 @@ def test_the_host_command_lets_a_locked_out_owner_in_while_oneshelf_runs(browser
     assert child.get(MANAGERS).status_code == 200
 
 
+def test_the_host_command_opens_a_manager_whose_password_stayed_behind_in_a_restore(app, browser, parent, host):
+    app.state.services.conn.execute("DELETE FROM profile_secrets")
+    assert refused(select(browser(PHONE), "first", SECRET), 401, "WRONG_PASSWORD")["locked"] is True
+    assert host("clear-password", "first")[0] == 0
+    assert select(browser(PHONE), "first").status_code == 200
+
+
 def test_the_host_command_says_what_is_wrong(parent, host, monkeypatch, tmp_path, config):
     code, out, err = host("clear-password", "nobody")
     assert code == 1 and not out and "No account has the id nobody" in err

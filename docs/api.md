@@ -1,6 +1,6 @@
 # OneShelf API
 
-The HTTP surface as it exists today (107 routes), with the auth boundary and the event stream.
+The HTTP surface as it exists today, with the auth boundary and the event stream.
 Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 
 ## Conventions
@@ -26,6 +26,12 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
   must be allowlisted. Both are enforced before routing.
 - Remote clients need the `oneshelf_remote` session cookie; loopback and genuine LAN clients do not.
   Only `POST /api/auth/sign-in/options` and `POST /api/auth/sign-in` are reachable remotely without it.
+- After that, every request acts for one account (ADR 0006, [Accounts](#accounts-adr-0006)). Without one the answer is
+  `401 PROFILE_REQUIRED`; what concerns the whole household is `403 MANAGER_REQUIRED` for everybody but managers.
+  `backend/oneshelf/profiles/registry.py` says which routes those are; a route missing there is closed.
+- A page sends `X-OneShelf-Profile: <account id>` (an EventSource adds `?profile=`) with the account it was loaded for.
+  If this browser has since changed account the answer is `409 PROFILE_CHANGED` and nothing is done. The header never
+  grants anything.
 - Times are ISO-8601 UTC. Identifiers are opaque strings.
 
 ## Health and events
@@ -36,6 +42,32 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 | `GET /api/ready` | Readiness: migrations applied, startup recovery finished, storage locations seen. Used by the container healthcheck. |
 | `GET /api/diagnostics/traffic` | Requests sent to each source and host since start, what they answered (`ok`, `throttled`, `refused`…), time spent queueing, requests shed, and each host's current backoff penalty and circuit. Counters only: no URL, header or body. |
 | `GET /api/events` | Server-sent events. One stream for progress and domain changes: downloads, catalogue refreshes, shelf, follows, notifications, health. Clients render from these rather than polling. |
+
+## Accounts (ADR 0006)
+
+A profile is `{id, name, icon, color, is_manager, is_protected}`. Icons: `book`, `leaf`, `cat`, `rocket`, `moon`,
+`star`, `coffee`, `crown`. Colours: `pine`, `sea`, `violet`, `rose`, `amber`, `clay`, `slate`, `sky`. Answers are
+never cached. A name has 1 to 40 characters and is unique whatever its case or way of writing; a password is
+optional and has 6 to 200 characters of any kind.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/profiles` | `{profiles, current, setup_required, can_create, limit}`. Answers without an account. While there is a single account and it has no password, it is `current` for every browser. |
+| `POST /api/profiles/setup` `{name, icon, color, password?, remember?}` | Names the first account, once. From home, or by a manager. `409 ALREADY_SET_UP`. |
+| `POST /api/profiles` `{name, icon, color, password?, remember?, stay?}` | `201`, and this browser is signed in to the new account; a manager sends `stay: true` to remain where they are. `403 SIGN_UP_CLOSED` when a manager closed it, or for a remote device that is not a manager's. `409 NAME_TAKEN`, `409 PROFILE_LIMIT`. |
+| `POST /api/profiles/{id}/select` `{password?, remember?}` | Signs this browser in. `remember` keeps it for 90 days since the last use, otherwise until the browser closes, 24 hours at most. `401 WRONG_PASSWORD` (with `locked: true` when a restored account waits for a manager to set a password), `404 PROFILE_NOT_FOUND`, `429 TOO_MANY_ATTEMPTS`. |
+| `POST /api/profiles/sign-out` | `{signed_out: true}`. The session ends on the server too. |
+| `PATCH /api/profiles/{id}` `{name?, icon?, color?, is_manager?}` | One's own look; a manager may edit anyone and decides who is a manager. `409 LAST_MANAGER`. |
+| `PUT /api/profiles/{id}/password` `{current_password?, new_password}` | `current_password` is always that of whoever asks. Ends the account's other sessions. When a manager did it, the account finds a notice (`account-password`). A manager without a password cannot do this to a protected account: `401 WRONG_PASSWORD` with `own_password_required: true`. |
+| `DELETE /api/profiles/{id}/password` `{current_password}` | Only one's own. |
+| `GET /api/profiles/{id}/deletion-summary` | `{works, quotes, notes, shelves}` that would go with the account. |
+| `DELETE /api/profiles/{id}` `{current_password?}` | `{deleted: true}`. Takes what is personal; works, files and sources stay. |
+| `GET /api/profiles/sessions` · `DELETE /api/profiles/sessions/{id}` | The browsers signed in to one's own account, and ending one: `{revoked}`. |
+| `GET` · `PUT /api/profiles/settings` `{open_sign_up}` | Managers: whether people at home can make an account. |
+
+`422 INVALID_PROFILE` and `422 INVALID_PASSWORD` say what to change. Five wrong passwords are free, then the account
+waits 30 seconds, doubling up to 15 minutes, also across a restart; each device has a budget of its own besides.
+`429 TOO_MANY_ATTEMPTS` carries `retry_after` in seconds and the `Retry-After` header.
 
 ## Sources and sessions (§9–13)
 
@@ -102,10 +134,10 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 
 | Route | Purpose |
 |---|---|
-| `GET /api/auth/state` | Passkeys, sessions, recovery state, trusted networks, the single-gateway warning. |
+| `GET /api/auth/state` | For managers: passkeys, sessions, recovery state, trusted networks, the single-gateway warning. Everybody else, signed in or not, gets `{canonical_hostname, remote_enabled, access, session_lifetimes}`. |
 | `POST /api/auth/hostname` · `POST /api/auth/networks` | The canonical HTTPS hostname and the trusted network configuration. |
 | `POST /api/auth/passkeys/register/options` · `/register` · `DELETE /api/auth/passkeys/{id}` | Registration needs LAN, a Recovery Code or an existing session. The first passkey returns the Recovery Code once. |
-| `POST /api/auth/sign-in/options` · `/sign-in` · `/sign-out` | The passkey ceremony; the session token only ever travels in an HttpOnly cookie. |
+| `POST /api/auth/sign-in/options` · `/sign-in` · `/sign-out` | The passkey ceremony; the session token only ever travels in an HttpOnly cookie. Signing out also leaves the account this browser was in. |
 | `GET /api/auth/sessions` · `DELETE /api/auth/sessions/{id}` · `POST /api/auth/sessions/revoke-others` | Session list with labels and activity, revoke one or all others. |
 | `POST /api/auth/recovery/regenerate` · `POST /api/auth/lan-recovery` | A new code invalidates the old one; LAN Recovery clears remote auth only and says so. |
 | `GET /api/first-run` · `POST /api/first-run/{storage,access-mode,finish}` | The short setup flow. Nothing else is gated on it. |
