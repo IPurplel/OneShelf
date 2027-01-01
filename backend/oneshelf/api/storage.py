@@ -16,7 +16,7 @@ from oneshelf.services.worker import in_worker, rebound
 from oneshelf.api.sources import error, services
 from oneshelf.backup.service import BackupError
 from oneshelf.domain.ids import new_id
-from oneshelf.export.service import ExportBlocked, ExportContract, ExportError
+from oneshelf.export.service import DestinationRefused, ExportBlocked, ExportContract, ExportError
 from oneshelf.importer.service import ChooseWork, CreateLocalWork, ImportRejected, import_file, inspect_import
 from oneshelf.importer.suggest import suggest_targets
 from oneshelf.profiles.current import CurrentProfile, require_profile
@@ -448,13 +448,18 @@ def _contracts(body: ExportBody) -> list[ExportContract]:
                            conflict=body.conflict) for w in selections]
 
 
+def _export_refused(exc: ExportError) -> JSONResponse:
+    extra = {"category": exc.category} if isinstance(exc, DestinationRefused) else {}
+    return error(422, "EXPORT_REFUSED", str(exc), **extra)
+
+
 @router.post("/export/preview")
 async def export_preview(request: Request, body: ExportBody):
     s = services(request)
     try:
         plan = s.exports.plan_selection(_contracts(body))
     except ExportError as exc:
-        return error(422, "EXPORT_REFUSED", str(exc))
+        return _export_refused(exc)
     return {"files": len(plan.files), "total_bytes": plan.total_bytes, "missing_units": plan.missing_units,
             "choices": plan.choices, "disclosure": s.exports.disclosure(plan) if plan.missing_units else None}
 
@@ -474,7 +479,7 @@ async def start_export(request: Request, body: ExportBody, background: bool = Fa
     except ExportBlocked as exc:
         return error(409, "PERMANENT_DOWNLOAD_NOTICE_REQUIRED", str(exc))
     except ExportError as exc:
-        return error(422, "EXPORT_REFUSED", str(exc))
+        return _export_refused(exc)
 
     async def job():
         try:

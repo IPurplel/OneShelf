@@ -228,6 +228,25 @@ def test_export_preview_and_run(api):
     assert client.delete("/api/export/history").json()["removed"] == 0     # recent job is kept
 
 
+def test_export_says_what_is_wrong_with_the_folder(api, monkeypatch):
+    client, tmp_path, _ = api
+    _, outcome = import_cbz(client, tmp_path)
+    body = {"work_id": outcome["work_id"], "language": "en", "source_id": "local",
+            "unit_ids": [outcome["reading_unit_id"]], "destination": str(tmp_path / "nowhere")}
+    for route in ("/api/export/preview", "/api/export"):
+        refused = client.post(route, json=body)
+        assert refused.status_code == 422
+        assert refused.json()["error"]["code"] == "EXPORT_REFUSED"
+        assert refused.json()["error"]["category"] == "destination_missing"
+    full = tmp_path / "full"
+    full.mkdir()
+    monkeypatch.setattr("oneshelf.export.service.preflight", lambda **_: type("Full", (), {"allowed": False})())
+    assert client.post("/api/export/preview", json={**body, "destination": str(full)}).json()["error"]["category"] == "destination_full"
+    # Something else that is wrong is not blamed on the folder.
+    other = client.post("/api/export/preview", json={**body, "destination": str(full), "unit_ids": ["unknown"]}).json()["error"]
+    assert other["code"] == "EXPORT_REFUSED" and "category" not in other
+
+
 def test_export_accepts_several_selected_works(api):
     client, tmp_path, _ = api
     first = import_cbz(client, tmp_path, title="First Work", name="first.cbz")[1]
