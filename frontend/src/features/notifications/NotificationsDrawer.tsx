@@ -102,7 +102,7 @@ function NoteActions({ item, onClose, onAct }: {
     links.push({ to: "/sources", label: t("nav.sources") });
   }
   if (kind === "storage-low" || kind === "storage-unavailable") {
-    links.push({ to: "/settings/storage", label: t("downloads.storageSettings") });
+    links.push({ to: "/settings/downloads#storage", label: t("downloads.toStorage") });
   }
   const retry = kind === "download-failed" && payload.unit_id && item.state === "active";
   if (links.length === 0 && !retry) return null;
