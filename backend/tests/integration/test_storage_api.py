@@ -158,6 +158,58 @@ def test_backup_restore_round_trip(api):
     assert client.get("/api/shelf").json()["entries"][0]["work_id"] == outcome["work_id"]
 
 
+def test_a_backup_is_restored_with_what_the_list_gave(api):
+    """The list names no folder, so what it gives has to be enough by itself."""
+    client, tmp_path, _ = api
+    _, outcome = import_cbz(client, tmp_path)
+    client.post("/api/backups", json={"kind": "library"})
+    listed = client.get("/api/backups").json()["backups"][0]
+    assert listed["path"] == Path(listed["path"]).name
+    which = {"backup_id": listed["id"]}
+    assert client.post("/api/backups/verify", json=which).json() == {"ok": True, "reason": None}
+    assert client.post("/api/restore/preflight", json=which).json()["counts"]["works"] == 1
+    for mode in ("merge", "replace"):
+        client.delete(f"/api/shelf/{outcome['work_id']}")
+        assert client.get("/api/shelf").json()["entries"] == []
+        restored = client.post("/api/restore", json={**which, "mode": mode})
+        assert restored.status_code == 200 and restored.json()["accounts"]["locked"] == []
+        assert [entry["work_id"] for entry in client.get("/api/shelf").json()["entries"]] == [outcome["work_id"]]
+
+
+def test_two_backups_of_one_name_are_told_apart(api):
+    client, tmp_path, _ = api
+    conn = client.app.state.services.conn
+    import_cbz(client, tmp_path, title="First Work", name="first.cbz")
+    one = client.post("/api/backups", json={"kind": "library", "location": str(tmp_path / "one")}).json()
+    import_cbz(client, tmp_path, title="Second Work", name="second.cbz")
+    two = client.post("/api/backups", json={"kind": "library", "location": str(tmp_path / "two")}).json()
+    moved = Path(two["path"]).rename(tmp_path / "two" / Path(one["path"]).name)
+    conn.execute("UPDATE backup_records SET location = ? WHERE id = ?", (str(moved), two["id"]))
+    conn.commit()
+    listed = {entry["id"]: entry["path"] for entry in client.get("/api/backups").json()["backups"]}
+    assert listed[one["id"]] == listed[two["id"]]
+    for record, works in ((one, 1), (two, 2)):
+        assert client.post("/api/restore/preflight", json={"backup_id": record["id"]}).json()["counts"]["works"] == works
+
+
+@pytest.mark.parametrize("route", ["/api/backups/verify", "/api/restore/preflight", "/api/restore"])
+def test_a_backup_that_cannot_be_opened_says_why(api, route, monkeypatch):
+    client, tmp_path, _ = api
+    created = client.post("/api/backups", json={"kind": "library"}).json()
+    monkeypatch.chdir(Path(created["path"]).parent)     # where a bare name would be found by accident
+
+    def refused(**which):
+        answer = client.post(route, json=which)
+        return answer.status_code, answer.json()["error"]["code"]
+
+    assert refused(path=Path(created["path"]).name) == (422, "BACKUP_PATH_INCOMPLETE")
+    assert refused() == (422, "BACKUP_PATH_INCOMPLETE")
+    assert refused(path=created["path"], backup_id=created["id"]) == (422, "BACKUP_PATH_INCOMPLETE")
+    assert refused(backup_id="nobody") == (404, "BACKUP_NOT_FOUND")
+    Path(created["path"]).unlink()
+    assert refused(backup_id=created["id"]) == (422, "BACKUP_FILE_GONE")
+
+
 def test_export_preview_and_run(api):
     client, tmp_path, _ = api
     _, outcome = import_cbz(client, tmp_path)
@@ -174,6 +226,47 @@ def test_export_preview_and_run(api):
     metadata = json.loads((exported[0].parent / "oneshelf-export.json").read_text())
     assert metadata["source"] == "local" and metadata["units"][0]["files"][0]["sha256"]
     assert client.delete("/api/export/history").json()["removed"] == 0     # recent job is kept
+
+
+@pytest.mark.parametrize("route,code", [("/api/storage/roots", "ROOT_REJECTED"), ("/api/first-run/storage", "STORAGE_REJECTED")])
+def test_a_folder_that_cannot_hold_the_library_is_refused_with_the_reason(api, monkeypatch, route, code):
+    client, tmp_path, _ = api
+    before = client.get("/api/storage").json()["roots"]
+    inside = tmp_path / "library" / "inside"
+    inside.mkdir()
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    real_mkdir = Path.mkdir
+
+    def mkdir(self, *args, **kwargs):
+        if str(self).startswith(str(closed)):
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_mkdir(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    for path, category in ((tmp_path / "nowhere", "folder_missing"), (inside, "folder_overlaps"), (closed, "folder_closed")):
+        refused = client.post(route, json={"name": "New", "path": str(path)})
+        assert refused.status_code == 422, path
+        assert refused.json()["error"]["code"] == code and refused.json()["error"]["category"] == category
+    assert client.get("/api/storage").json()["roots"] == before      # and nothing half added
+
+
+def test_export_says_what_is_wrong_with_the_folder(api, monkeypatch):
+    client, tmp_path, _ = api
+    _, outcome = import_cbz(client, tmp_path)
+    body = {"work_id": outcome["work_id"], "language": "en", "source_id": "local",
+            "unit_ids": [outcome["reading_unit_id"]], "destination": str(tmp_path / "nowhere")}
+    for route in ("/api/export/preview", "/api/export"):
+        refused = client.post(route, json=body)
+        assert refused.status_code == 422
+        assert refused.json()["error"]["code"] == "EXPORT_REFUSED"
+        assert refused.json()["error"]["category"] == "destination_missing"
+    full = tmp_path / "full"
+    full.mkdir()
+    monkeypatch.setattr("oneshelf.export.service.preflight", lambda **_: type("Full", (), {"allowed": False})())
+    assert client.post("/api/export/preview", json={**body, "destination": str(full)}).json()["error"]["category"] == "destination_full"
+    # Something else that is wrong is not blamed on the folder.
+    other = client.post("/api/export/preview", json={**body, "destination": str(full), "unit_ids": ["unknown"]}).json()["error"]
+    assert other["code"] == "EXPORT_REFUSED" and "category" not in other
 
 
 def test_export_accepts_several_selected_works(api):

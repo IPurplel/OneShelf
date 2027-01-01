@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { FIRST_ACCOUNT, setAccount } from "@/api/account";
 import { ApiError, api, guardWithPassword, listenForAccountTrouble, writesSettled } from "@/api/client";
@@ -52,6 +52,18 @@ function restart(): boolean {
   }
   page.reload();
   return true;
+}
+
+const FirstStart = lazy(() => import("@/features/profiles/FirstStart").then((m) => ({ default: m.FirstStart })));
+const FIRST_START = "oneshelf.firstStart";
+
+/** Asked once on a device, and never over a book that was opened by its address. */
+function firstStartIsDue(): boolean {
+  if (window.location.pathname.startsWith("/read/")) return false;
+  try { return window.localStorage.getItem(FIRST_START) === null; } catch { return true; }
+}
+function putFirstStartOff() {
+  try { window.localStorage.setItem(FIRST_START, "later"); } catch { /* then it is asked again the next time */ }
 }
 
 type Phase = "asking" | "away" | "choosing" | "in" | "leaving";
@@ -125,6 +137,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     gate.current = null;
   }, []);
 
+  const [firstStart, setFirstStart] = useState(firstStartIsDue);
+
   const switchAccount = useCallback(async () => {
     setPhase("leaving");
     // Taking the screens away closes the stream and makes an open book save its place; then wait for that to arrive.
@@ -147,6 +161,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
              managerPasswordRequired: known.manager_password_required ?? false, refresh: ask, switchAccount };
   }, [known, ask, switchAccount]);
 
+  // Only for somebody the library lets give the first account its name; for everyone else nothing has changed.
+  if (phase === "in" && firstStart && value.setupRequired && value.account.id === FIRST_ACCOUNT && value.account.is_manager) {
+    return (
+      <Suspense fallback={<div className="layout" aria-busy="true" />}>
+        <FirstStart account={value.account} alone={value.accounts.length === 1} onNamed={ask}
+                    onLater={() => { putFirstStartOff(); setFirstStart(false); }} />
+      </Suspense>
+    );
+  }
   if (phase === "in") {
     return (
       <AccountContext.Provider value={value}>
@@ -156,7 +179,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     );
   }
   if (phase === "choosing" && known !== null) {
-    return <WhoScreen accounts={known.profiles} onChosen={() => {
+    return <WhoScreen accounts={known.profiles} canCreate={known.can_create} managerPasswordRequired={known.manager_password_required ?? false} onChosen={() => {
       if (used.current) page.reload();
       else void ask();
     }} />;

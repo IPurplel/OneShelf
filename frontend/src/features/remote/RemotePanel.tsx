@@ -1,190 +1,184 @@
 import { useState } from "react";
 
-import { ApiError, api } from "@/api/client";
+import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
+import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { TextField } from "@/components/Field";
 import { Notice } from "@/components/Notice";
+import { toast } from "@/components/Toast";
+import { deviceName } from "@/features/profiles/deviceName";
+import { Panel, Waiting } from "@/features/settings/Panel";
 import { useI18n } from "@/i18n/i18n";
-import "./remote.css";
+import { isolate } from "@/lib/format";
 
-/** What somebody who is not an account manager is told. */
-type ReducedAuthState = Pick<AuthState, "access">;
-type AuthState = {
-  canonical_hostname: string | null;
-  remote_enabled: boolean;
-  passkeys: { credential_id: string; label: string; created_at: string; last_used_at: string | null;
-              backed_up: boolean }[];
-  sessions: { id: string; label: string; created_at: string; last_active_at: string;
-              expires_at: string | null; current: boolean }[];
-  recovery: { configured: boolean; created_at: string | null; last_used_at: string | null };
-  access: string;
-  network: { trusted_networks: string[]; trusted_proxies: string[];
-             gateway_warning: { message: string } | null };
-  session_lifetimes: string[];
+type Passkey = { credential_id: string; label: string; created_at: string; last_used_at: string | null };
+type Remote = {
+  canonical_hostname: string | null; passkeys: Passkey[];
+  sessions: { id: string; label: string; last_active_at: string; current: boolean }[];
+  recovery: { configured: boolean };
+  network: { gateway_warning: { address: string } | null };
 };
+/** Anybody but an account manager is told less. */
+type Answer = Remote | { access: string };
 
-/** The browser owns the WebAuthn ceremony; OneShelf only ever sees its result (Master §28.3). */
-type WebAuthnStatics = { parseCreationOptionsFromJSON(json: unknown): PublicKeyCredentialCreationOptions };
+/** The browser makes the key and keeps it; OneShelf only ever sees the public half. */
+type WebAuthn = { parseCreationOptionsFromJSON(json: unknown): PublicKeyCredentialCreationOptions };
 
 /**
- * Remote access (Master §28, §32.14).
- *
- * With no hostname, this says plainly that remote access is not set up and what answers today. A passkey
- * can only be registered once the canonical hostname is settled, because the credential is bound to it.
- * The Recovery Code is shown exactly once, and resetting remote access spells out what it clears and what
- * it leaves completely alone.
+ * Reading from outside your home. First the address, because a passkey belongs to one; then the passkeys, the devices
+ * that are signed in, and the code for the day every passkey is lost.
  */
 export function RemotePanel() {
   const { t } = useI18n();
-  const { data, reload } = useResource<AuthState | ReducedAuthState>("/api/auth/state");
-  const [hostname, setHostname] = useState("");
-  const [label, setLabel] = useState("");
-  const [freshCode, setFreshCode] = useState<string | null>(null);
-  const [resetting, setResetting] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const say = (error: unknown) =>
-    setProblem(error instanceof ApiError || error instanceof Error ? error.message : t("state.offline"));
-
-  const run = async (call: Promise<unknown>) => {
-    setProblem(null);
-    try {
-      await call;
-    } catch (error) {
-      say(error);
-    } finally {
-      reload();
-    }
-  };
-
-  const addPasskey = async () => {
-    setProblem(null);
-    try {
-      const ceremony = await api.post<{ ceremony_id: string; options: unknown }>(
-        "/api/auth/passkeys/register/options", { label: label || "Passkey" });
-      const statics = PublicKeyCredential as unknown as WebAuthnStatics;
-      const credential = await navigator.credentials.create({
-        publicKey: statics.parseCreationOptionsFromJSON(ceremony.options),
-      }) as (PublicKeyCredential & { toJSON(): unknown }) | null;
-      if (credential === null) throw new Error(t("remote.cancelled"));
-      const enrolment = await api.post<{ recovery_code: string | null }>("/api/auth/passkeys/register", {
-        ceremony_id: ceremony.ceremony_id, label: label || "Passkey", response: credential.toJSON(),
-      });
-      if (enrolment.recovery_code !== null) setFreshCode(enrolment.recovery_code);
-      setMessage(t("remote.passkeyAdded"));
-      setLabel("");
-    } catch (error) {
-      say(error);
-    } finally {
-      reload();
-    }
-  };
-
-  if (data === null) return <section className="paper"><p>{t("state.loading")}</p></section>;
+  const { data, error, reload } = useResource<Answer>("/api/auth/state");
+  if (data === null) return <Panel title={t("remote.address")}><Waiting error={error} retry={reload} /></Panel>;
   if (!("network" in data)) return <Notice>{t("error.code.managerRequired")}</Notice>;
+  return <>
+    {/* True until there is a page for it: the library refuses every visit from outside before one could sign in. */}
+    <Notice title={t("remote.notReady.title")}>{t("remote.notReady")}</Notice>
+    {data.network.gateway_warning && <Notice kind="problem">{t("remote.gateway", { address: isolate(data.network.gateway_warning.address) })}</Notice>}
+    {data.canonical_hostname === null ? <Address onSaved={reload} /> : <>
+      <Panel title={t("remote.address")}><p><bdi className="remote__host" dir="ltr">{data.canonical_hostname}</bdi></p></Panel>
+      <Keys {...data} reload={reload} />
+    </>}
+  </>;
+}
 
+function Address({ onSaved }: { onSaved: () => void }) {
+  const { t, errorText } = useI18n();
+  const [hostname, setHostname] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api.post("/api/auth/hostname", { hostname: hostname.trim() });
+      onSaved();
+    } catch (failure) {
+      setProblem(errorText(failure));
+    }
+    setBusy(false);
+  };
   return (
-    <section className="paper">
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {message !== null && <p className="notice" role="status">{message}</p>}
-      {data.network.gateway_warning !== null && (
-        <p className="notice notice--problem">{data.network.gateway_warning.message}</p>
-      )}
-
-      {data.canonical_hostname === null ? (
-        <>
-          <p>{t("settings.remote.none")}</p>
-          <p className="firstrun__lede">{t("remote.hostHelp")}</p>
-          <label className="field__label">
-            {t("settings.remote.host")}
-            <input type="text" className="field" value={hostname} placeholder="oneshelf.example.net"
-                   onChange={(event) => setHostname(event.target.value)} />
-          </label>
-          <div className="firstrun__actions">
-            <button type="button" className="button button--primary"
-                    onClick={() => void run(api.post("/api/auth/hostname", { hostname: hostname.trim() }))}>
-              {t("remote.saveHost")}
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <dl className="details">
-            <dt>{t("settings.remote.host")}</dt><dd>{data.canonical_hostname}</dd>
-          </dl>
-
-          <h3>{t("settings.remote.passkeys")}</h3>
-          {data.passkeys.length === 0 && <p className="shelf__empty">{t("remote.noPasskeys")}</p>}
-          <ul className="cards">
-            {data.passkeys.map((passkey) => (
-              <li key={passkey.credential_id} className="cards__row">
-                <span className="cards__name">{passkey.label}</span>
-                <span className="cards__meta">{new Date(passkey.created_at).toLocaleDateString()}</span>
-                <button type="button" className="chip"
-                        onClick={() => void run(api.delete(`/api/auth/passkeys/${passkey.credential_id}`))}>
-                  {t("remote.removePasskey")}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <label className="field__label">
-            {t("remote.passkeyLabel")}
-            <input type="text" className="field" value={label}
-                   onChange={(event) => setLabel(event.target.value)} />
-          </label>
-          <div className="firstrun__actions">
-            <button type="button" className="button button--primary" onClick={() => void addPasskey()}>
-              {t("remote.addPasskey")}
-            </button>
-          </div>
-          <p className="cards__meta">{t("remote.addFromHere")}</p>
-
-          <h3>{t("settings.remote.sessions")}</h3>
-          {data.sessions.length === 0 && <p className="shelf__empty">{t("remote.noSessions")}</p>}
-          <ul className="cards">
-            {data.sessions.map((session) => (
-              <li key={session.id} className="cards__row">
-                <span className="cards__name">{session.label}</span>
-                <span className="cards__meta">
-                  {t("remote.lastActive", { when: new Date(session.last_active_at).toLocaleString() })}
-                </span>
-                {session.current && <span className="cards__ok">{t("remote.thisDevice")}</span>}
-                <button type="button" className="chip"
-                        onClick={() => void run(api.delete(`/api/auth/sessions/${session.id}`))}>
-                  {t("remote.signOut")}
-                </button>
-              </li>
-            ))}
-          </ul>
-
-          <h3>{t("remote.recovery")}</h3>
-          <p>{data.recovery.configured ? t("remote.recoverySet") : t("remote.recoveryNone")}</p>
-          {freshCode !== null && (
-            <div className="remote__code">
-              <code className="remote__codeValue">{freshCode}</code>
-              <p>{t("remote.codeOnce")}</p>
-              <p>{t("remote.codeReplaces")}</p>
-            </div>
-          )}
-          <div className="firstrun__actions">
-            <button type="button" className="button"
-                    onClick={() => void run(api.post<{ recovery_code: string }>("/api/auth/recovery/regenerate")
-                      .then((result) => setFreshCode(result.recovery_code)))}>
-              {t("remote.newCode")}
-            </button>
-            <button type="button" className="button" onClick={() => setResetting(true)}>
-              {t("remote.reset")}
-            </button>
-          </div>
-        </>
-      )}
-
-      {resetting && (
-        <ConfirmDialog title={t("remote.reset")} body={t("remote.resetBody")} confirmLabel={t("remote.reset")}
-                       onCancel={() => setResetting(false)}
-                       onConfirm={() => { setResetting(false); void run(api.post("/api/auth/lan-recovery")); }} />
-      )}
-    </section>
+    <Panel title={t("remote.off")} help={t("remote.off.help")}>
+      <form className="stack" noValidate onSubmit={(event) => { event.preventDefault(); if (!busy && hostname.trim() !== "") void save(); }}>
+        <TextField label={t("remote.host")} hint={t("remote.hostHelp")} problem={problem} dir="ltr" inputMode="url" autoCapitalize="none" spellCheck={false}
+                   value={hostname} onChange={setHostname} />
+        <div className="panel__actions"><Button type="submit" variant="primary" busy={busy} disabled={hostname.trim() === ""}>{t("remote.saveHost")}</Button></div>
+      </form>
+    </Panel>
   );
+}
+
+type Asking = { what: "passkey"; key: Passkey } | { what: "code" } | { what: "reset" };
+
+function Keys({ passkeys, sessions, recovery, reload }: Remote & { reload: () => void }) {
+  const { t, date, errorText } = useI18n();
+  const [label, setLabel] = useState("");
+  const [making, setMaking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [busy, setBusy] = useState(false);
+  const canMake = typeof PublicKeyCredential !== "undefined";
+
+  const add = async () => {
+    setMaking(true);
+    setProblem(null);
+    const name = label.trim() || t("remote.passkeyDefault");
+    try {
+      const ceremony = await api.post<{ ceremony_id: string; options: unknown }>("/api/auth/passkeys/register/options", { label: name });
+      const credential = await navigator.credentials.create({
+        publicKey: (PublicKeyCredential as unknown as WebAuthn).parseCreationOptionsFromJSON(ceremony.options),
+      }).catch(() => null) as (PublicKeyCredential & { toJSON(): unknown }) | null;
+      if (credential === null) setProblem(t("remote.cancelled"));
+      else {
+        const made = await api.post<{ recovery_code: string | null }>("/api/auth/passkeys/register", { ceremony_id: ceremony.ceremony_id, label: name, response: credential.toJSON() });
+        if (made.recovery_code !== null) setCode(made.recovery_code);
+        toast.success(t("remote.passkeyAdded"));
+        setLabel("");
+      }
+    } catch (failure) {
+      setProblem(errorText(failure));
+    }
+    setMaking(false);
+    reload();
+  };
+  const run = async (call: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await call();
+    } catch (failure) {
+      toast.error(errorText(failure));
+    }
+    setBusy(false);
+    setAsking(null);
+    reload();
+  };
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(t("remote.codeCopied"));
+    } catch {
+      toast.error(t("quotes.copyFailed"));
+    }
+  };
+
+  return <>
+    <Panel title={t("remote.passkeys")} help={t("remote.passkeys.help")}>
+      {passkeys.length === 0 ? <p>{t("remote.noPasskeys")}</p> : (
+        <ul className="rows">{passkeys.map((key) => (
+          <li key={key.credential_id} className="rows__row">
+            <div className="rows__words">
+              <p className="rows__name"><bdi>{key.label}</bdi></p>
+              <p className="rows__note">{key.last_used_at ? t("account.devices.active", { date: date(key.last_used_at) }) : t("remote.passkeyMade", { date: date(key.created_at) })}</p>
+            </div>
+            <Button aria-label={t("remote.removePasskeyOf", { name: key.label })} onClick={() => setAsking({ what: "passkey", key })}>{t("remote.removePasskey")}</Button>
+          </li>
+        ))}</ul>
+      )}
+      {canMake ? (
+        <form className="stack" onSubmit={(event) => { event.preventDefault(); if (!making) void add(); }}>
+          <TextField label={t("remote.passkeyLabel")} hint={t("remote.passkeyLabel.hint")} problem={problem} maxLength={80} value={label} onChange={setLabel} />
+          <div className="panel__actions"><Button type="submit" variant="primary" busy={making}>{t("remote.addPasskey")}</Button></div>
+        </form>
+      ) : <Notice>{t("remote.noWebAuthn")}</Notice>}
+    </Panel>
+
+    <Panel title={t("remote.recovery")} help={t(recovery.configured ? "remote.recoverySet" : "remote.recoveryNone")}>
+      {code && (
+        <Notice kind="success" title={t("remote.codeOnce")} action={<Button icon="copy" onClick={() => void copy(code)}>{t("quotes.copy")}</Button>}>
+          <code className="remote__code" dir="ltr">{code}</code>
+        </Notice>
+      )}
+      <div className="panel__actions"><Button onClick={() => setAsking({ what: "code" })}>{t("remote.newCode")}</Button></div>
+    </Panel>
+
+    <Panel title={t("remote.sessions")}>
+      {sessions.length === 0 ? <p className="panel__help">{t("remote.noSessions")}</p> : (
+        <ul className="rows">{sessions.map((each) => (
+          <li key={each.id} className="rows__row">
+            <div className="rows__words">
+              <p className="rows__name">{deviceName(each.label, t)}</p>
+              <p className="rows__note">{each.current ? t("account.devices.here") : t("account.devices.active", { date: date(each.last_active_at, { dateStyle: "medium", timeStyle: "short" }) })}</p>
+            </div>
+            <Button aria-label={t("account.devices.endOf", { device: deviceName(each.label, t) })} onClick={() => void run(() => api.delete(`/api/auth/sessions/${each.id}`))}>{t("account.devices.end")}</Button>
+          </li>
+        ))}</ul>
+      )}
+    </Panel>
+
+    <Panel title={t("remote.reset.heading")} help={t("remote.reset.help")}>
+      <div className="panel__actions"><Button onClick={() => setAsking({ what: "reset" })}>{t("remote.reset")}</Button></div>
+    </Panel>
+
+    {asking?.what === "passkey" && <ConfirmDialog danger title={t("remote.removePasskey.title", { name: asking.key.label })} body={t("remote.removePasskey.body")} confirmLabel={t("remote.removePasskey")}
+      busy={busy} onCancel={() => setAsking(null)} onConfirm={() => void run(() => api.delete(`/api/auth/passkeys/${asking.key.credential_id}`))} />}
+    {asking?.what === "code" && <ConfirmDialog title={t("remote.newCode.title")} body={t(recovery.configured ? "remote.codeReplaces" : "remote.newCode.body")} confirmLabel={t("remote.newCode")}
+      busy={busy} onCancel={() => setAsking(null)} onConfirm={() => void run(async () => setCode((await api.post<{ recovery_code: string }>("/api/auth/recovery/regenerate")).recovery_code))} />}
+    {asking?.what === "reset" && <ConfirmDialog danger title={t("remote.reset.title")} body={t("remote.resetBody")} confirmLabel={t("remote.reset")}
+      busy={busy} onCancel={() => setAsking(null)} onConfirm={() => void run(() => api.post("/api/auth/lan-recovery"))} />}
+  </>;
 }

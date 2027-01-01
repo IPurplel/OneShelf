@@ -23,7 +23,8 @@
   .button[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--pine-soft), var(--pine) 12%); }
 }
 .button:active:not(:disabled), .chip:active:not(:disabled), .iconbutton:active:not(:disabled) { opacity: 0.8; }
-.button:disabled, .chip:disabled, .iconbutton:disabled { opacity: 0.55; }
+/* Unavailable for now, but still holding the focus: a button that counts down. */
+.button:disabled, .chip:disabled, .iconbutton:disabled, .button[aria-disabled="true"]:not([aria-busy]) { opacity: 0.55; cursor: default; }
 /* Working: the words stay, so the button keeps its size, and a small ring says it was heard. */
 .button[aria-busy="true"]::after, .iconbutton[aria-busy="true"]::after {
   content: ""; flex: none; inline-size: 14px; block-size: 14px; border: 2px solid; border-block-start-color: transparent;
@@ -121,6 +122,7 @@ input[type="password"]::-ms-reveal { display: none; }
 
 /* On or off, at once: no Save. */
 .switch { display: flex; align-items: flex-start; gap: var(--space-4); min-block-size: var(--target); padding-block: 8px; cursor: pointer; }
+.switch--bare { align-items: center; justify-content: center; min-inline-size: 64px; padding: 0; }
 .switch__text { flex: 1; min-inline-size: 0; display: grid; gap: 2px; }
 .switch__label { font-weight: 500; }
 .switch__hint { color: var(--muted); font-size: var(--text-s); }

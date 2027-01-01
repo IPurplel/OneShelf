@@ -1,10 +1,11 @@
 import { useId, useRef, useState } from "react";
 
+import { Button } from "@/components/Button";
 import { useI18n } from "@/i18n/i18n";
 
-/** A draft stays editable and visibly unsaved until its save succeeds. */
-export function NumberSetting({ label, value, min, max, disabled = false, onSave }: {
-  label: string; value: number; min: number; max: number; disabled?: boolean;
+/** A number that is kept when the field is left. Until that has worked, what was written stays and says it is not saved. */
+export function NumberSetting({ label, unit, value, min, max, disabled = false, onSave }: {
+  label: string; unit?: string; value: number; min: number; max: number; disabled?: boolean;
   onSave: (value: number) => void | Promise<void>;
 }) {
   const { t, errorText } = useI18n();
@@ -18,38 +19,39 @@ export function NumberSetting({ label, value, min, max, disabled = false, onSave
   const save = async () => {
     if (draft === null || pending.current || disabled) return;
     const number = Number(draft);
-    if (draft.trim() === "" || !Number.isInteger(number) || number < min || number > max) {
-      setProblem(t("settings.numberInvalid", { min, max }));
-      setRetryable(false);
-      return;
-    }
-    if (number === value) { setDraft(null); setProblem(null); setRetryable(false); return; }
-    pending.current = true;
-    setSaving(true);
     setProblem(null);
     setRetryable(false);
+    if (draft.trim() === "" || !Number.isInteger(number) || number < min || number > max) {
+      setProblem(t("settings.numberInvalid", { min, max }));
+      return;
+    }
+    if (number === value) { setDraft(null); return; }
+    pending.current = true;
+    setSaving(true);
     try {
       await onSave(number);
       setDraft(null);
     } catch (error) {
       setProblem(t("settings.notSaved", { message: errorText(error) }));
       setRetryable(true);
-    } finally {
-      pending.current = false;
-      setSaving(false);
     }
+    pending.current = false;
+    setSaving(false);
   };
 
-  return <div>
-    <label className="field__label" htmlFor={id}>{label}</label>
-    <input id={id} type="number" className="field" min={min} max={max} step={1}
-      value={draft ?? value} disabled={disabled || saving} aria-busy={saving}
-      aria-invalid={problem !== null || undefined} aria-describedby={problem ? `${id}-error` : undefined}
-      onChange={event => { setDraft(event.target.value); setProblem(null); setRetryable(false); }}
-      onBlur={() => void save()} />
-    {problem && <p id={`${id}-error`} className="notice notice--problem" role="alert">{problem}</p>}
-    {retryable && <button type="button" className="button" disabled={disabled || saving} onClick={() => void save()}>
-      {t("reader.retry")}
-    </button>}
-  </div>;
+  return (
+    <div className="number">
+      <label className="number__label" htmlFor={id}>{label}</label>
+      <span className="number__box">
+        <input id={id} type="number" inputMode="numeric" className="field" min={min} max={max} step={1}
+               value={draft ?? value} disabled={disabled || saving} aria-busy={saving || undefined}
+               aria-invalid={problem !== null || undefined} aria-describedby={problem ? `${id}-problem` : undefined}
+               onChange={(event) => { setDraft(event.target.value); setProblem(null); setRetryable(false); }}
+               onKeyDown={(event) => { if (event.key === "Enter") void save(); }} onBlur={() => void save()} />
+        {unit && <span className="number__unit">{unit}</span>}
+      </span>
+      {problem && <p className="formfield__problem number__problem" id={`${id}-problem`} role="alert">{problem}</p>}
+      {retryable && <Button className="number__problem" disabled={disabled || saving} onClick={() => void save()}>{t("offline.retry")}</Button>}
+    </div>
+  );
 }

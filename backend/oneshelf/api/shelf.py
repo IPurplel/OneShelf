@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from oneshelf.api.sources import error, managers_only, positions_saved, services
 from oneshelf.follow.service import fresh_works
+from oneshelf.notifications.about import subjects
 from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.profiles.settings import ProfileSettings
 from oneshelf.search.presentation import work_covers
@@ -254,10 +255,12 @@ async def set_notification_settings(request: Request, body: NotificationSettings
 @router.get("/notifications")
 async def list_notifications(request: Request, attention: bool = False,
                              who: CurrentProfile = Depends(require_profile)):
-    service = services(request).notifications
-    needs_attention = service.needs_attention(profile_id=who.id)
-    items = needs_attention if attention else service.active(profile_id=who.id)
-    return {"notifications": [asdict(n) for n in items], "needs_attention": len(needs_attention)}
+    s = services(request)
+    needs_attention = s.notifications.needs_attention(profile_id=who.id)
+    items = needs_attention if attention else s.notifications.active(profile_id=who.id)
+    about = subjects(s.conn, items, source_names={plugin.id: plugin.name for plugin in s.plugins.list()})
+    return {"notifications": [{**asdict(n), "about": of} for n, of in zip(items, about, strict=True)],
+            "needs_attention": len(needs_attention)}
 
 
 @router.post("/notifications/{action}")

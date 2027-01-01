@@ -93,6 +93,41 @@ describe("whether OneShelf answers", () => {
   });
 });
 
+describe("what a failure is called", () => {
+  const said = async (status: number, body: string, language: Language = "en") => {
+    answer = () => new Response(body, { status });
+    const failure = await api.get("/api/a").then(() => null, (error: unknown) => error);
+    return apiErrorText(failure, language, (key: StringKey) => STRINGS[language][key]);
+  };
+
+  it.each(["Internal Server Error", "", "{}"])("a fault inside OneShelf is not its absence: %j", async (body) => {
+    expect(await said(500, body)).toBe("Something went wrong in OneShelf. Try again.");
+    expect(await said(500, body, "ar")).toBe(STRINGS.ar["error.code.serverError"]);
+  });
+
+  it.each(["<html>Bad gateway</html>", ""])("something in front of OneShelf that could not reach it is: %j", async (body) => {
+    for (const status of [502, 503, 504]) expect(await said(status, body)).toBe(STRINGS.en["state.offline"]);
+  });
+
+  it("keeps OneShelf's own words about a failure, whatever its number", async () => {
+    expect(await said(502, JSON.stringify({ error: { code: "TEST", message: "The source did not accept it." } }))).toBe("The source did not accept it.");
+  });
+
+  it("says no answer at all as before", async () => {
+    answer = () => { throw new TypeError("Failed to fetch"); };
+    const failure = await api.get("/api/a").then(() => null, (error: unknown) => error);
+    expect(apiErrorText(failure, "en", (key: StringKey) => STRINGS.en[key])).toBe(STRINGS.en["state.offline"]);
+  });
+
+  it("tells a site that did not answer from an address that may not be opened", () => {
+    const say = (category: string) => apiErrorText(new ApiError(422, "DISCOVERY_FAILED", "x", category), "ar", (key: StringKey) => STRINGS.ar[key]);
+    expect(say("transport")).toBe(STRINGS.ar["error.code.siteSilent"]);
+    expect(say("not_an_address")).toBe(STRINGS.ar["error.code.notAnAddress"]);
+    expect(say("unreadable")).toBe(STRINGS.ar["error.code.siteUnreadable"]);
+    expect(say("not_allowed")).toBe(STRINGS.ar["error.code.siteNotAllowed"]);
+  });
+});
+
 describe("what an error about an account says", () => {
   const say = (code: string, detail = {}, language: Language = "en") =>
     apiErrorText(new ApiError(401, code, "server words", undefined, { code, ...detail }), language, (key: StringKey) => STRINGS[language][key]);

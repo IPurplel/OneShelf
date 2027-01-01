@@ -1,268 +1,201 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 
+import { useAccounts } from "@/app/accounts";
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
-import { useI18n } from "@/i18n/i18n";
 import { useLive } from "@/app/live";
+import { Button, LinkButton } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Empty } from "@/components/Empty";
+import { MenuButton } from "@/components/Menu";
+import { Notice } from "@/components/Notice";
 import { Skeleton } from "@/components/Skeleton";
-import { readerLink } from "@/features/reader/links";
-import { Icon } from "@/components/Icon";
-import { type Deleted, useFileDeletion } from "@/features/files/useFileDeletion";
-import type { StringKey } from "@/i18n/strings";
+import { toast } from "@/components/Toast";
+import { BackToMe } from "@/features/me/BackToMe";
+import { useI18n } from "@/i18n/i18n";
+import { BatchDetails, type BatchDetail } from "./BatchDetails";
+import { reasonFor } from "./reasons";
 import "./downloads.css";
 
-type Batch = {
+export type Batch = {
   batch_id: string;
-  state: "active" | "paused" | "completed" | "completed_with_issues" | "failed";
+  state: "active" | "paused" | "completed" | "completed_with_issues" | "failed" | "canceled";
   completed: number;
   failed: number;
   pending: number;
   canceled: number;
   skipped: number;
   counts: Record<string, number>;
+  /** How many chapters failed, by what went wrong. */
+  problems?: Record<string, number>;
   label?: string | null;
   created_at?: string;
   works?: { work_id: string; title: string }[];
   works_total?: number;
+  /** The list is the household's and names nobody: whether this person may pause, cancel or retry it. */
+  may_change?: boolean;
 };
 
-/** What a batch is, in the words of its works: "A", "A, B", or "A, B +3". */
-function batchName(batch: Batch): string | null {
-  const titles = (batch.works ?? []).map((work) => work.title);
-  if (titles.length === 0) return batch.label ?? null;
-  const shown = titles.slice(0, 2);
-  const more = (batch.works_total ?? titles.length) - shown.length;
-  return `${shown.join(" · ")}${more > 0 ? ` +${more}` : ""}`;
+const FIRST = 20, MOST = 200;
+const GROUPS = ["needs", "now", "waiting", "done"] as const;
+type Group = typeof GROUPS[number];
+
+const held = (batch: Batch) => batch.state !== "paused" && !!batch.counts.WAITING_FOR_SESSION;
+
+/**
+ * Where a download stands. One with chapters behind it stays under "now" while the next one is still in line, or it
+ * would jump between two groups after every chapter.
+ */
+function groupOf(batch: Batch, manager: boolean): Group {
+  if (batch.failed > 0 && batch.pending === 0 && batch.may_change) return "needs";
+  if (held(batch) && manager) return "needs";
+  if (batch.state === "paused") return "waiting";
+  if (batch.state !== "active") return "done";
+  const later = ["RETRY_WAIT", "WAITING_FOR_RATE_LIMIT", "WAITING_FOR_SESSION"].reduce((sum, state) => sum + (batch.counts[state] ?? 0), 0);
+  const inLine = batch.counts.QUEUED ?? 0;
+  return later < batch.pending && (batch.completed > 0 || later + inLine < batch.pending) ? "now" : "waiting";
 }
 
-const RUNNING = new Set(["active", "paused"]);
-
-type DownloadJob = {
-  id: string;
-  reading_unit_id: string;
-  state: string;
-  bytes_done?: number | null;
-  bytes_total?: number | null;
-  error_category?: string | null;
-  last_error?: string | null;
-  work_id?: string | null;
-  work_title?: string | null;
-  track_id?: string | null;
-  unit_title?: string | null;
-  available?: boolean | null;
-  available_format?: string | null;
-  storage_root_name?: string | null;
-};
-type BatchDetail = Batch & { jobs: DownloadJob[]; jobs_total?: number; limit?: number };
-const JOB_ERROR_KEYS: Record<string, StringKey> = {
-  auth_failure: "downloads.error.auth", rate_limit: "downloads.error.rate",
-  transport: "downloads.error.transport", storage_error: "downloads.error.storage",
-  storage_full: "downloads.error.storage", storage_unavailable: "downloads.error.storage",
-  access_refused: "downloads.error.refused",
-  blocked: "downloads.error.blocked", media_invalid: "downloads.error.media",
-  parser_failure: "downloads.error.source", selector_missing: "downloads.error.source",
-  not_found: "downloads.error.source", unexpected_response: "downloads.error.source",
-  resource_missing: "downloads.error.source", source_unlinked: "downloads.error.source",
-};
-
-/** Downloads (Master §16, §32.11): warm paper panels, real states, no shelves and no analytics. */
+/** What is on its way, what waits, what needs somebody, and what has come. */
 export function DownloadsScreen() {
-  const { t, tn, errorText, language } = useI18n();
-  const { data, error, loading, reload } = useResource<{ batches: Batch[] }>("/api/downloads");
-
-  // §36: the queue moves on its own, so the screen follows the library rather than a guess or a refresh.
+  const { t, errorText } = useI18n();
+  const { account } = useAccounts();
+  const [limit, setLimit] = useState(FIRST);
+  const { data, error, loading, reload } = useResource<{ batches: Batch[] }>("/api/downloads", { limit });
+  // The queue moves on its own, so the page follows the library and never guesses.
   useLive(["download.batch", "download.job"], reload);
-  const [confirming, setConfirming] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
 
-  const act = async (call: Promise<unknown>) => {
-    setProblem(null);
+  const clear = async () => {
+    setClearing(false);
     try {
-      await call;
-    } catch (error) {
-      setProblem(errorText(error));
-    } finally {
-      reload();
+      await api.delete("/api/downloads/history");
+      toast.success(t("downloads.cleared"));
+    } catch (failure) {
+      toast.error(errorText(failure));
     }
+    reload();
   };
 
   const batches = data?.batches ?? [];
+  const groups = GROUPS.map((group) => ({ group, items: batches.filter((batch) => groupOf(batch, account.is_manager) === group) }))
+    .filter(({ items }) => items.length > 0);
+  const finished = batches.some((batch) => batch.pending === 0);
 
   return (
-    <section className="screen">
+    <section className="screen screen--narrow">
+      <BackToMe />
       <div className="screen__head">
         <h1 className="screen__title">{t("downloads.title")}</h1>
         <div className="screen__actions">
-          <Link className="button" to="/shelf?view=downloaded">{t("shelf.view.downloaded")}</Link>
-          <Link className="button" to="/settings/storage">{t("downloads.storageSettings")}</Link>
-          {batches.length > 0 && (
-            <button type="button" className="button" onClick={() => setConfirming(true)}>{t("downloads.clear")}</button>
-          )}
+          <LinkButton to="/shelf?view=downloaded">{t("downloads.onShelf")}</LinkButton>
+          <LinkButton to="/settings/downloads" icon="settings">{t("nav.settings")}</LinkButton>
         </div>
       </div>
 
-      {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
-        <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {loading && data === null && <Skeleton shape="rows" />}
-
-      {data !== null && !loading && batches.length === 0 && <div className="empty">
-        <p className="empty__body">{t("downloads.empty")}</p>
-        <Link className="button button--primary" to="/shelf">{t("nav.shelf")}</Link>
-        <Link className="button" to="/settings/storage">{t("downloads.storageSettings")}</Link>
-      </div>}
-
-      {/* What is still moving comes first, under its own heading; what finished follows. */}
-      {[{ id: "running", key: "downloads.section.active" as const, items: batches.filter((b) => RUNNING.has(b.state)) },
-        { id: "finished", key: "downloads.section.done" as const, items: batches.filter((b) => !RUNNING.has(b.state)) }]
-        .filter((group) => group.items.length > 0)
-        .map((group) => (
-      <section key={group.id} className="batches__group" aria-labelledby={`batches-${group.id}`}>
-      {/* Every rendered group names itself, or its aria-labelledby points at an id that does not exist. */}
-      <h2 className="batches__heading" id={`batches-${group.id}`}>{t(group.key)}</h2>
-      <ul className="batches">
-        {group.items.map((batch) => {
-          const processed = batch.completed + batch.failed + batch.canceled + batch.skipped;
-          const total = processed + batch.pending;
-          const name = batchName(batch);
-          return (
-          <li key={batch.batch_id} className="batches__row">
-            {name && (
-              <span className="batches__title" dir="auto">
-                {batch.works?.[0] && batch.works.length === 1
-                  ? <Link to={`/works/${batch.works[0].work_id}`}>{name}</Link> : name}
-              </span>
-            )}
-            {batch.created_at && (
-              <time className="batches__when" dateTime={batch.created_at}>
-                {new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(batch.created_at))}
-              </time>
-            )}
-            <span className={`batches__state batches__state--${batch.state}`}>{t(`downloads.state.${batch.state}`)}</span>
-            <span className="batches__counts">
-              <span>{tn("downloads.done", batch.completed)}</span>
-              {batch.pending > 0 && <span>{tn("downloads.waiting", batch.pending)}</span>}
-              {batch.failed > 0 && <span>{tn("downloads.failed", batch.failed)}</span>}
-              {batch.skipped > 0 && <span>{tn("downloads.skipped", batch.skipped)}</span>}
-              {batch.canceled > 0 && <span>{tn("downloads.canceled", batch.canceled)}</span>}
-            </span>
-            <progress className="batches__progress" data-state={batch.state} value={processed} max={Math.max(1, total)}
-                      aria-label={t("downloads.progress", { done: processed, total })} />
-            {batch.failed > 0 && batch.pending === 0 && expanded !== batch.batch_id && (
-              <p className="batches__note">{t("downloads.failedHint")}</p>
-            )}
-            <span className="batches__actions">
-              <button type="button" className="chip" aria-expanded={expanded === batch.batch_id}
-                      aria-controls={expanded === batch.batch_id ? `batch-details-${batch.batch_id}` : undefined}
-                      onClick={() => setExpanded(expanded === batch.batch_id ? null : batch.batch_id)}>
-                {t("downloads.details")}
-              </button>
-              {batch.state === "active" && (
-                <button type="button" className="chip" disabled={loading} aria-label={`${t("downloads.pause")} · ${name ?? batch.batch_id}`}
-                        onClick={() => void act(api.post(`/api/downloads/${batch.batch_id}/pause`))}>
-                  {t("downloads.pause")}
-                </button>
-              )}
-              {batch.state === "paused" && (
-                <button type="button" className="chip" disabled={loading} aria-label={`${t("downloads.resume")} · ${name ?? batch.batch_id}`}
-                        onClick={() => void act(api.post(`/api/downloads/${batch.batch_id}/resume`))}>
-                  {t("downloads.resume")}
-                </button>
-              )}
-              {batch.failed > 0 && (
-                <button type="button" className="chip" disabled={loading} aria-label={`${t("downloads.retry")} · ${name ?? batch.batch_id}`}
-                        onClick={() => void act(api.post(`/api/downloads/${batch.batch_id}/retry-failed`))}>
-                  {t("downloads.retry")}
-                </button>
-              )}
-              {(batch.state === "active" || batch.state === "paused") && (
-                <button type="button" className="chip" disabled={loading} aria-label={`${t("downloads.cancel")} · ${name ?? batch.batch_id}`}
-                        onClick={() => void act(api.post(`/api/downloads/${batch.batch_id}/cancel`))}>
-                  {t("downloads.cancel")}
-                </button>
-              )}
-            </span>
-            {expanded === batch.batch_id && <BatchDetails batch={batch} />}
-          </li>
-          );
-        })}
-      </ul>
-      </section>
-        ))}
-
-      {confirming && (
-        <ConfirmDialog title={t("downloads.clear")} body={t("downloads.clearExplain")}
-                       confirmLabel={t("downloads.clear")} onCancel={() => setConfirming(false)}
-                       onConfirm={() => { setConfirming(false); void act(api.delete("/api/downloads/history")); }} />
+      {data === null && error === null && <Skeleton shape="rows" />}
+      {error !== null && <Notice kind="problem" action={<Button onClick={reload}>{t("offline.retry")}</Button>}>{error}</Notice>}
+      {data?.batches.length === 0 && (
+        <Empty title={t("downloads.empty.title")} action={<LinkButton variant="primary" to="/shelf">{t("downloads.empty.action")}</LinkButton>}>{t("downloads.empty")}</Empty>
       )}
+
+      {groups.map(({ group, items }) => (
+        <section key={group} className="queue" aria-labelledby={`queue-${group}`}>
+          <h2 id={`queue-${group}`}>{t(`downloads.group.${group}`)}</h2>
+          <ul className="queue__list">{items.map((batch) => <Row key={batch.batch_id} batch={batch} group={group} onChange={reload} />)}</ul>
+        </section>
+      ))}
+
+      {data !== null && batches.length > 0 && (
+        <div className="screen__actions">
+          {batches.length >= limit && limit < MOST && <Button busy={loading} onClick={() => setLimit(MOST)}>{t("downloads.older")}</Button>}
+          {finished && account.is_manager && <Button variant="ghost" onClick={() => setClearing(true)}>{t("downloads.clear")}</Button>}
+        </div>
+      )}
+      {clearing && <ConfirmDialog title={t("downloads.clearTitle")} body={t("downloads.clearExplain")} confirmLabel={t("downloads.clear")}
+        onCancel={() => setClearing(false)} onConfirm={() => void clear()} />}
     </section>
   );
 }
 
-/**
- * Detail requests exist only while their batch is open; live job events refresh an open panel, and so does a
- * Work's files being deleted, since that changes which finished units can still be opened.
- */
-function BatchDetails({ batch }: { batch: Batch }) {
-  const { t, language, tn } = useI18n();
+/** One download: what it is, how far it has come in words and as a bar, and the one thing that helps when it is stuck. */
+function Row({ batch, group, onChange }: { batch: Batch; group: Group; onChange: () => void }) {
+  const { t, tn, date, errorText } = useI18n();
+  const { account } = useAccounts();
+  const list = useId();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<"pause" | "resume" | "retry-failed" | "cancel" | null>(null);
+  const [asking, setAsking] = useState(false);
   const [offset, setOffset] = useState(0);
-  const { data, error, loading, reload } = useResource<BatchDetail>(`/api/downloads/${batch.batch_id}`, offset ? { offset } : undefined);
-  useLive(["download.batch", "download.job", "shelf.changed"], reload);
-  const deletion = useFileDeletion(reload);
-  const bytes = (value: number) => new Intl.NumberFormat(language, { style: "unit", unit: "byte", unitDisplay: "narrow" }).format(value);
-  return <div className="batches__detail" id={`batch-details-${batch.batch_id}`}>
-    {loading && data === null && <Skeleton />}
-    {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
-      <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
-    {data?.jobs.length === 0 && <p className="cards__meta">{t("downloads.noJobs")}</p>}
-    {data?.jobs.map((job, index) => {
-      const state = job.state.toUpperCase();
-      const known = ["QUEUED", "PREPARING", "DOWNLOADING", "VERIFYING", "PACKAGING", "COMMITTING", "COMPLETED",
-        "PAUSED", "WAITING_FOR_SESSION", "WAITING_FOR_RATE_LIMIT", "RETRY_WAIT", "FAILED", "CANCELED", "RECOVERING"];
-      const label = job.unit_title || t("downloads.unitFallback", { number: offset + index + 1 });
-      // Only the API's word that the file is there now makes a unit openable; an older API says nothing (UI-003).
-      const openable = state === "COMPLETED" && job.available === true;
-      return <div key={job.id} className="batches__job">
-        <span className="batches__jobTitle" dir="auto">{label}</span>
-        {job.work_title && <span className="cards__meta" dir="auto">{job.work_title}</span>}
-        <span className="cards__meta">{known.includes(state)
-          ? t(`downloads.job.${state}` as StringKey) : t("downloads.job.unknown")}</span>
-        {job.bytes_done != null && job.bytes_done > 0 && <span className="cards__meta">
-          {job.bytes_total && job.bytes_total > 0 ? t("downloads.bytesProgress", { done: bytes(job.bytes_done), total: bytes(job.bytes_total) })
-            : t("downloads.bytesDone", { done: bytes(job.bytes_done) })}
-        </span>}
-        {job.bytes_total != null && job.bytes_total > 0 && state !== "COMPLETED" &&
-          <progress className="batches__jobProgress" value={Math.min(job.bytes_total, Math.max(0, job.bytes_done ?? 0))}
-            max={job.bytes_total} aria-label={t("downloads.unitProgress", { title: label })} />}
-        {state === "FAILED" && <span className="batches__error">{t(JOB_ERROR_KEYS[job.error_category ?? ""] ?? "downloads.error.other")}</span>}
-        {state === "COMPLETED" && job.available === false && <span className="batches__error">{t("downloads.unavailable")}</span>}
-        {openable && job.storage_root_name && <span className="cards__meta">{t("downloads.storedIn", { location: job.storage_root_name })}</span>}
-        {openable && <span className="batches__actions">
-          <Link className="chip" to={readerLink(job.reading_unit_id, job.work_id ?? "", job.track_id, job.available_format)}
-            aria-label={t("downloads.openUnit", { title: label })}>{t("downloads.open")}</Link>
-          <a className="chip" href={`/api/downloads/jobs/${job.id}/file`} download
-            aria-label={t("downloads.saveFile", { title: label })}>{t("downloads.save")}</a>
-          <button type="button" className="chip chip--danger" aria-label={t("files.delete.aria", { title: label })}
-            onClick={() => deletion.ask({
-              title: t("files.delete.unitTitle", { title: label }),
-              body: t("files.delete.unitBody"),
-              run: () => api.delete<Deleted>(`/api/units/${job.reading_unit_id}/files`),
-            })}>
-            <Icon name="trash" size={15} />{t("files.delete.action")}
-          </button>
-        </span>}
-      </div>;
-    })}
-    {(offset > 0 || (data?.jobs_total ?? 0) > (data?.limit ?? 500)) && <div className="batches__actions">
-      <button type="button" className="chip" disabled={loading || offset === 0}
-        onClick={() => setOffset(Math.max(0, offset - (data?.limit ?? 500)))}>{t("downloads.previousPage")}</button>
-      <button type="button" className="chip" disabled={loading || offset + (data?.limit ?? 500) >= (data?.jobs_total ?? 0)}
-        onClick={() => setOffset(offset + (data?.limit ?? 500))}>{t("downloads.nextPage")}</button>
-    </div>}
-    {batch.skipped > 0 && <p className="cards__meta">{tn("downloads.skippedExplanation", batch.skipped)}</p>}
-    {deletion.dialog}
-  </div>;
+  const details = useResource<BatchDetail>(`/api/downloads/${batch.batch_id}`, offset ? { offset } : undefined, { skip: !open });
+  useLive(["download.batch", "download.job", "shelf.changed"], () => { if (open) details.reload(); });
+
+  const works = batch.works ?? [];
+  const total = batch.completed + batch.failed + batch.canceled + batch.pending;
+  const others = (batch.works_total ?? works.length) - 1;
+  const name = works[0]?.title ?? batch.label ?? t("downloads.unnamed");
+  const session = held(batch);
+  // Each thing that went wrong once, however many chapters it stopped.
+  const reasons = [...new Set([...(session ? ["auth_failure"] : []), ...Object.keys(batch.problems ?? {})].map(reasonFor))];
+
+  const act = async (action: NonNullable<typeof busy>) => {
+    setAsking(false);
+    setBusy(action);
+    try {
+      await api.post(`/api/downloads/${batch.batch_id}/${action}`);
+    } catch (failure) {
+      toast.error(errorText(failure));
+    }
+    setBusy(null);
+    onChange();
+  };
+
+  const state = batch.state === "paused" ? t("downloads.paused")
+    : session ? (group === "needs" ? null : t("downloads.waitsForSession"))
+    : group === "waiting" ? t(batch.counts.QUEUED ? "downloads.inLine" : "downloads.waitsForSource") : null;
+  return (
+    <li className="queue__row" data-group={group}>
+      <p className="queue__name">
+        {works[0] ? <Link to={`/works/${works[0].work_id}`}><bdi>{name}</bdi></Link> : <bdi>{name}</bdi>}
+        {others > 0 && <>{" "}<span className="queue__others">{tn("downloads.others", others)}</span></>}
+      </p>
+      {(group === "now" || (group !== "done" && batch.completed > 0)) && (
+        <progress className="queue__bar" data-still={group !== "now" || undefined} value={batch.completed} max={total} aria-label={t("downloads.progressOf", { title: name })} />
+      )}
+      <p className="queue__facts">
+        {state && <span>{state}</span>}
+        {(group !== "done" || batch.completed < total) && batch.completed > 0 && <span>{t("downloads.doneOf", { done: batch.completed, total })}</span>}
+        {group !== "done" && batch.completed === 0 && batch.pending > 0 && <span>{tn("downloads.chapters", total)}</span>}
+        {group === "done" && batch.completed === total && total > 0 && <span>{tn("downloads.chapters", total)}</span>}
+        {batch.failed > 0 && <span className="queue__bad">{tn("downloads.failed", batch.failed)}</span>}
+        {batch.canceled > 0 && <span>{tn("downloads.canceled", batch.canceled)}</span>}
+        {batch.created_at && <time dateTime={batch.created_at}>{date(batch.created_at, { dateStyle: "medium", timeStyle: "short" })}</time>}
+      </p>
+      {group === "needs" && <ul className="queue__why">{reasons.map((reason) => <li key={reason}>{t(reason)}</li>)}</ul>}
+      <div className="queue__actions">
+        {batch.may_change && batch.failed > 0 && (
+          <Button icon="refresh" busy={busy === "retry-failed"} aria-label={t("downloads.retryOf", { title: name })} onClick={() => void act("retry-failed")}>{t("downloads.retry")}</Button>
+        )}
+        {account.is_manager && reasons.includes("downloads.error.auth") && <LinkButton to="/sources">{t("downloads.toSources")}</LinkButton>}
+        {account.is_manager && reasons.includes("downloads.error.storage") && <LinkButton to="/settings/downloads#storage">{t("downloads.toStorage")}</LinkButton>}
+        {batch.may_change && batch.state === "active" && (
+          <Button busy={busy === "pause"} aria-label={t("downloads.pauseOf", { title: name })} onClick={() => void act("pause")}>{t("downloads.pause")}</Button>
+        )}
+        {batch.may_change && batch.state === "paused" && (
+          <Button busy={busy === "resume"} aria-label={t("downloads.resumeOf", { title: name })} onClick={() => void act("resume")}>{t("downloads.resume")}</Button>
+        )}
+        <Button variant="ghost" aria-expanded={open} aria-controls={list} aria-label={t(open ? "downloads.hideOf" : "downloads.showOf", { title: name })}
+                onClick={() => setOpen(!open)}>{t(open ? "downloads.hide" : "downloads.show")}</Button>
+        {batch.may_change && batch.pending > 0 && (
+          <MenuButton label={t("downloads.more", { title: name })} title={name} entries={[{ label: t("downloads.cancel"), icon: "close", onSelect: () => setAsking(true) }]} />
+        )}
+      </div>
+      <div id={list} hidden={!open}>
+        {open && <BatchDetails batch={batch} resource={details} offset={offset} onPage={setOffset} />}
+      </div>
+      {asking && <ConfirmDialog danger title={t("downloads.cancelTitle", { title: name })} body={tn("downloads.cancelBody", batch.pending)}
+        confirmLabel={t("downloads.cancel")} keepLabel={t("downloads.cancelKeep")} onCancel={() => setAsking(false)} onConfirm={() => void act("cancel")} />}
+    </li>
+  );
 }

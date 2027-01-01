@@ -1,5 +1,5 @@
 import { accountHeader } from "./account";
-import { connection } from "./connection";
+import { connection, inItsPlace } from "./connection";
 
 /** The API client. Same-origin, cookie-carrying, and honest about failure (Master §46). */
 export class ApiError extends Error {
@@ -91,15 +91,28 @@ async function request<T>(method: string, path: string, options: { body?: unknow
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal,
   });
+  return answerOf<T>(response);
+}
+
+/** What the answer holds, or the failure it tells of. Without words of OneShelf's own, its number says whose fault it is. */
+export async function answerOf<T>(response: Response): Promise<T> {
   const text = await response.text();
-  const payload = text ? JSON.parse(text) : null;
-  if (!response.ok) {
-    const error = payload?.error ?? {};
-    throw new ApiError(response.status, error.code ?? "REQUEST_FAILED",
-      error.message || response.statusText || `Could not complete the request (HTTP ${response.status}).`,
-      typeof error.category === "string" ? error.category : undefined, error);
+  if (response.ok) return (text ? JSON.parse(text) : null) as T;
+  const error = errorIn(text);
+  const wordless = !error.code && !error.message;
+  if (wordless && inItsPlace(response.status)) throw new Error(`OneShelf was not reached (HTTP ${response.status}).`);
+  throw new ApiError(response.status, error.code ?? (wordless && response.status >= 500 ? "SERVER_ERROR" : "REQUEST_FAILED"),
+    error.message || response.statusText || `Could not complete the request (HTTP ${response.status}).`,
+    typeof error.category === "string" ? error.category : undefined, error);
+}
+
+type Said = { code?: string; message?: string; category?: unknown };
+function errorIn(text: string): Said {
+  try {
+    return JSON.parse(text)?.error ?? {};
+  } catch {
+    return {};          // a bare "Internal Server Error", or a page of the proxy
   }
-  return payload as T;
 }
 
 export const api = {

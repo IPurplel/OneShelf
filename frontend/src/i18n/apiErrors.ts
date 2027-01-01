@@ -27,6 +27,8 @@ const ACCOUNT_MESSAGES: Record<string, StringKey> = {
 const MESSAGES: Record<string, StringKey> = {
   ...ACCOUNT_MESSAGES,
   BACKUP_FAILED: "error.backupFailed",
+  BACKUP_NOT_FOUND: "error.code.backupNotFound",
+  BACKUP_FILE_GONE: "error.code.backupFileGone",
   BACKUP_UNREADABLE: "error.backupUnreadable",
   RESTORE_REFUSED: "error.restoreRefused",
   ROOT_REJECTED: "error.storageRejected",
@@ -67,6 +69,8 @@ const MESSAGES: Record<string, StringKey> = {
   PASSKEY_ERROR: "error.code.signInFailed",
   LAN_REQUIRED: "error.code.lanRequired",
   REGISTRATION_NOT_AUTHORIZED: "error.code.lanRequired",
+  SERVER_ERROR: "error.code.serverError",
+  DISCOVERY_FAILED: "error.code.siteUnreadable",
   LOGIN_UNAVAILABLE: "error.code.loginUnavailable",
   NOT_FOLLOWED: "error.code.notFollowed",
   PERMANENT_DOWNLOAD_NOTICE_REQUIRED: "error.code.downloadNotice",
@@ -86,12 +90,32 @@ const SOURCE_FAILURES: Record<string, StringKey> = {
  * server's message, which is already written for a person and often names the exact item.
  */
 const ENGLISH_TOO = new Set(["SOURCE_FAILED", "RATE_LIMITED", "SESSION_REQUIRED", "SOURCE_UNAVAILABLE",
-  "UNIT_NOT_FOUND", "UNDO_EXPIRED", "NOT_A_DIRECTORY", "TAG_EXISTS", "STALE_PROGRESS",
-  ...Object.keys(ACCOUNT_MESSAGES)]);
+  "UNIT_NOT_FOUND", "UNDO_EXPIRED", "NOT_A_DIRECTORY", "TAG_EXISTS", "STALE_PROGRESS", "SERVER_ERROR", "EXPORT_REFUSED", "ROOT_REJECTED",
+  "STORAGE_REJECTED", "INVALID_NETWORK", "INVALID_HOSTNAME", ...Object.keys(ACCOUNT_MESSAGES)]);
+
+/** Why a site could not be looked at. */
+const SITE_FAILURES: Record<string, StringKey> = {
+  transport: "error.code.siteSilent",
+  not_allowed: "error.code.siteNotAllowed",
+  not_an_address: "error.code.notAnAddress",
+};
+
+/** Why a folder cannot take copied files, or the library. */
+const FOLDER_FAILURES: Record<string, StringKey> = {
+  folder_missing: "error.code.folderMissing",
+  folder_closed: "error.code.folderClosed",
+  folder_overlaps: "error.code.folderOverlaps",
+  folder_used: "error.code.folderUsed",
+  destination_missing: "error.code.folderMissing",
+  destination_closed: "error.code.folderClosed",
+  destination_full: "error.code.folderFull",
+};
 
 /** One code, several reasons: what the answer adds decides which sentence helps. */
 function precise(error: ApiError): StringKey | undefined {
   if (error.code === "SOURCE_FAILED") return SOURCE_FAILURES[error.category ?? ""];
+  if (error.code === "DISCOVERY_FAILED") return SITE_FAILURES[error.category ?? ""];
+  if (["EXPORT_REFUSED", "ROOT_REJECTED", "STORAGE_REJECTED"].includes(error.code)) return FOLDER_FAILURES[error.category ?? ""];
   if (error.code === "WRONG_PASSWORD" && error.detail.locked === true) return "error.code.accountLocked";
   if (error.code === "WRONG_PASSWORD" && error.detail.own_password_required === true) return "error.code.ownPasswordRequired";
   return undefined;

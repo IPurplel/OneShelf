@@ -2,116 +2,88 @@ import { useState } from "react";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
+import { Button } from "@/components/Button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Field } from "@/components/Field";
 import { Notice } from "@/components/Notice";
+import { toast } from "@/components/Toast";
 import { useI18n } from "@/i18n/i18n";
-import { bytes } from "@/lib/format";
-import { Advanced } from "./Advanced";
+import { bytes, isolate } from "@/lib/format";
+import { Panel, Waiting } from "./Panel";
 
-type Diagnostics = {
-  entries: number;
-  size_bytes: number;
-  oldest_day: string | null;
-  max_bytes: number;
-  max_age_days: number;
-  directory: string;
-};
-
-/** What somebody who is not an account manager is told. */
-type ReducedAuthState = Pick<AuthState, "access">;
 type AuthState = {
-  access: string;
-  network: { trusted_networks: string[]; trusted_proxies: string[]; gateway_warning: { message: string } | null };
+  access: "loopback" | "lan" | "remote";
+  /** Only an account manager is told. */
+  network?: { trusted_networks: string[]; gateway_warning: { address: string } | null };
 };
+type Diagnostics = { entries: number; size_bytes: number; max_bytes: number; max_age_days: number };
 
-/**
- * Advanced settings (Master §32.14, §45, §28.1–28.2; ledger A2).
- *
- * The technical boundary of the install: which networks are trusted, and which proxies may speak for a
- * client. Both are validated by the library, never taken on the UI's word, because widening them widens
- * who can reach the library without a passkey.
- */
-export function AdvancedSettingsPanel() {
+/** Which networks count as home. The library checks each one: widening them widens who gets in without a passkey. */
+export function NetworksPanel() {
   const { t, errorText } = useI18n();
-  const { data, error, reload } = useResource<AuthState | ReducedAuthState>("/api/auth/state");
-  const { data: diagnostics, error: diagnosticsError, reload: reloadDiagnostics } = useResource<Diagnostics>("/api/diagnostics");
+  const { data, error, reload } = useResource<AuthState>("/api/auth/state");
   const [networks, setNetworks] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  if (data === null) return <section className="paper">{error !== null ? <>
-    <p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
-    <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button>
-  </> : <p>{t("state.loading")}</p>}</section>;
-  if (!("network" in data)) return <Notice>{t("error.code.managerRequired")}</Notice>;
-  const current = networks ?? data.network.trusted_networks.join("\n");
-
-  const save = async () => {
+  const save = async (written: string) => {
     setProblem(null);
-    setSaved(false);
+    setBusy(true);
     try {
-      await api.post("/api/auth/networks", {
-        trusted_networks: current.split("\n").map((line) => line.trim()).filter(Boolean),
-      });
-      setSaved(true);
-    } catch (error) {
-      setProblem(errorText(error));
-    } finally {
-      reload();
+      await api.post("/api/auth/networks", { trusted_networks: written.split("\n").map((line) => line.trim()).filter(Boolean) });
+      toast.success(t("settings.advanced.saved"));
+      setNetworks(null);
+    } catch (failure) {
+      setProblem(errorText(failure));
     }
+    setBusy(false);
+    reload();
   };
 
+  const written = networks ?? data?.network?.trusted_networks.join("\n") ?? "";
   return (
-    <section className="paper">
-      <h2>{t("settings.advanced")}</h2>
-      <p className="firstrun__lede">{t("settings.advanced.help")}</p>
-
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {saved && <p className="notice" role="status">{t("settings.advanced.saved")}</p>}
-      {data.network.gateway_warning !== null && (
-        <p className="notice notice--problem">{data.network.gateway_warning.message}</p>
+    <Panel title={t("settings.advanced.networks")} help={t("settings.advanced.networksHelp")}>
+      {data === null ? <Waiting error={error} retry={reload} height={220} /> : !data.network ? <Notice>{t("error.code.managerRequired")}</Notice> : (
+        <form className="stack" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(written); }}>
+          {data.network.gateway_warning && <Notice kind="problem">{t("remote.gateway", { address: isolate(data.network.gateway_warning.address) })}</Notice>}
+          <p>{t(`settings.advanced.access.${data.access}`)}</p>
+          <Field label={t("settings.advanced.networks.field")} problem={problem}>
+            {(wiring) => <textarea {...wiring} className="field field--area" dir="ltr" rows={3} spellCheck={false} value={written} onChange={(event) => setNetworks(event.target.value)} />}
+          </Field>
+          <div className="panel__actions"><Button type="submit" busy={busy} disabled={networks === null}>{t("settings.advanced.save")}</Button></div>
+        </form>
       )}
+    </Panel>
+  );
+}
 
-      <dl className="details">
-        <dt>{t("settings.advanced.access")}</dt><dd>{t(`settings.advanced.access.${data.access}` as never)}</dd>
-      </dl>
-
-      <label className="field__label">
-        {t("settings.advanced.networks")}
-        <textarea className="field field--area" rows={4} value={current}
-                  onChange={(event) => setNetworks(event.target.value)} />
-      </label>
-      <p className="cards__meta">{t("settings.advanced.networksHelp")}</p>
-
-      <div className="firstrun__actions">
-        <button type="button" className="button button--primary" onClick={() => void save()}>
-          {t("settings.advanced.save")}
-        </button>
-      </div>
-
-      <Advanced label={t("settings.advanced.diagnostics")}>
-        {diagnostics === null ? diagnosticsError !== null ? <>
-          <p className="notice notice--problem" role="alert">{diagnosticsError === "offline" ? t("state.offline") : diagnosticsError}</p>
-          <button type="button" className="button" onClick={reloadDiagnostics}>{t("reader.retry")}</button>
-        </> : <p>{t("state.loading")}</p> : (
-          <>
-            <p>{t("settings.advanced.diagnosticsHelp")}</p>
-            <ul className="restore__counts">
-              <li>{t("settings.advanced.diagnosticsCount", { entries: diagnostics.entries })}</li>
-              <li>{t("settings.advanced.diagnosticsSize", { size: bytes(diagnostics.size_bytes),
-                                                            cap: bytes(diagnostics.max_bytes) })}</li>
-              <li>{t("settings.advanced.diagnosticsAge", { days: diagnostics.max_age_days })}</li>
-            </ul>
-            <p className="cards__meta">{t("settings.advanced.diagnosticsLocal")}</p>
-            <div className="firstrun__actions">
-              <button type="button" className="button"
-                      onClick={() => { setProblem(null); void api.delete("/api/diagnostics")
-                        .then(reloadDiagnostics).catch(error => setProblem(errorText(error))); }}>
-                {t("settings.advanced.diagnosticsClear")}
-              </button>
-            </div>
-          </>
-        )}
-      </Advanced>
-    </section>
+/** What OneShelf wrote down about its own troubles, kept here and nowhere else. */
+export function DiagnosticsPanel() {
+  const { t, tn, errorText } = useI18n();
+  const { data, error, reload } = useResource<Diagnostics>("/api/diagnostics");
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const clear = async () => {
+    setBusy(true);
+    try {
+      await api.delete("/api/diagnostics");
+      toast.success(t("settings.advanced.diagnosticsCleared"));
+    } catch (failure) {
+      toast.error(errorText(failure));
+    }
+    setBusy(false);
+    setAsking(false);
+    reload();
+  };
+  return (
+    <Panel title={t("settings.advanced.diagnostics")} help={t("settings.advanced.diagnosticsHelp")}>
+      {data === null ? <Waiting error={error} retry={reload} /> : <>
+        <p>{tn("settings.advanced.diagnosticsCount", data.entries, { size: isolate(bytes(data.size_bytes)), cap: isolate(bytes(data.max_bytes)) })} {tn("settings.advanced.diagnosticsAge", data.max_age_days)}</p>
+        <p className="panel__help">{t("settings.advanced.diagnosticsLocal")}</p>
+        <div className="panel__actions"><Button disabled={data.entries === 0} onClick={() => setAsking(true)}>{t("settings.advanced.diagnosticsClear")}</Button></div>
+      </>}
+      {asking && <ConfirmDialog title={t("settings.advanced.diagnosticsClear.title")} body={t("settings.advanced.diagnosticsClear.body")} confirmLabel={t("settings.advanced.diagnosticsClear")}
+                                busy={busy} onCancel={() => setAsking(false)} onConfirm={() => void clear()} />}
+    </Panel>
   );
 }

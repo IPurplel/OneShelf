@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, Route, Routes, useLocation } from "react-router-dom";
 
 import { useReachable } from "@/api/connection";
@@ -6,7 +6,6 @@ import { LinkButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Skeleton } from "@/components/Skeleton";
-import { NotificationsDrawer } from "@/features/notifications/NotificationsDrawer";
 import { useI18n } from "@/i18n/i18n";
 import { BottomTabs } from "./BottomTabs";
 import { usePageTitle, usePlaceTitle } from "./pageTitle";
@@ -15,6 +14,9 @@ import { routes } from "./routes";
 import { useScrollMemory } from "./scrollMemory";
 import { TopBar } from "./TopBar";
 import { MOBILE_QUERY, useMediaQuery } from "./useMediaQuery";
+
+/** Asked for when the bell is pressed: the first page does not carry it. */
+const NotificationsDrawer = lazy(() => import("@/features/notifications/NotificationsDrawer").then((m) => ({ default: m.NotificationsDrawer })));
 
 /** The chapters of the reader are one screen: going on to the next one does not build it again. */
 const screenOf = (pathname: string) => (pathname.startsWith("/read/") ? "/read" : pathname);
@@ -75,7 +77,7 @@ function Layout() {
         </ErrorBoundary>
       </main>
       {phone && !reading && <BottomTabs />}
-      {noticesOpen && <NotificationsDrawer onClose={closeNotices} />}
+      {noticesOpen && <ErrorBoundary><Suspense fallback={null}><NotificationsDrawer onClose={closeNotices} /></Suspense></ErrorBoundary>}
     </div>
   );
 }

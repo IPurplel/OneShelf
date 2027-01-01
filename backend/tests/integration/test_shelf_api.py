@@ -126,6 +126,32 @@ def test_follow_reports_new_releases_and_notifies_without_downloading(api):
     assert client.get("/api/home", params={"feeds": False}).json()["new_chapters"] == []
 
 
+def test_a_notice_names_what_it_is_about_as_it_is_called_now(api):
+    client, _, tmp_path = api
+    bound = bind(client, "big", "A Very Long Saga")
+    client.post(f"/api/tracks/{bound['track_id']}/catalog/refresh")
+    (tmp_path / "shelf").mkdir()
+    client.post("/api/storage/roots", json={"name": "Big disk", "path": str(tmp_path / "shelf")})
+    s = client.app.state.services
+    unit = s.conn.execute("SELECT id, COALESCE(display_title, raw_title) AS title, source_number FROM reading_units"
+                          " WHERE track_id = ? LIMIT 1", (bound["track_id"],)).fetchone()
+    root = s.conn.execute("SELECT id, name FROM storage_roots").fetchone()
+    me = client.get("/api/profiles").json()["current"]
+    s.notifications.download_failed(unit["id"], "old words", profile_id=me, category="transport",
+                                    work_id=bound["work_id"], source_id=TS)
+    s.notifications.low_storage(root["id"], free_bytes=5)
+    s.notifications.reconnect_required("gone-source")
+    s.conn.execute("UPDATE works SET display_title = 'Renamed' WHERE id = ?", (bound["work_id"],))
+
+    about = {n["dedupe_key"].split(":")[0]: n["about"] for n in client.get("/api/notifications").json()["notifications"]}
+    source = next(p["name"] for p in client.get("/api/sources").json()["sources"] if p["id"] == TS)
+    nothing = {"work_title": None, "unit": None, "source_name": None, "storage_root_name": None}
+    assert about == {
+        "download-failed": {**nothing, "work_title": "Renamed", "source_name": source,
+                            "unit": {"title": unit["title"], "number": unit["source_number"]}},
+        "storage-low": {**nothing, "storage_root_name": root["name"]}, "source-auth": nothing}
+
+
 def test_marking_notifications_seen_never_changes_reading_state(api):
     client, server, tmp_path = api
     bound = bind(client, "big", "A Very Long Saga")

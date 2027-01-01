@@ -20,6 +20,9 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
   first checked within minutes. `GET /api/stats` counts the shelf and the files present on this device.
 - A `download-failed:<unit>` notification is titled "<chapter> · <work>", its summary is a sentence, its payload is
   `{reading_unit_id, unit_id, work_id, track_id, source_id, category}`, and it resolves when that unit downloads.
+- `GET /api/notifications` items carry `about`: `{work_title, unit: {title, number}, source_name, storage_root_name}`, the
+  names behind the ids in `payload` as they are now, each null when the notice has none or it is gone. Word a notice
+  from its `dedupe_key` kind, `payload` and `about`; `title` and `summary` are English.
 - `DELETE /api/units/{unit}/files` and `DELETE /api/works/{work}/files` answer `{deleted_files, freed_bytes}`;
   `POST /api/shelf/batch` accepts `delete_files`; `GET /api/shelf?view=downloaded` lists works with files here.
 - Every state-changing request must be same-origin (`Origin` / `Sec-Fetch-Site`), and every request's `Host`
@@ -78,11 +81,11 @@ waits 30 seconds, doubling up to 15 minutes, also across a restart; each device 
 
 | Route | Purpose |
 |---|---|
-| `GET /api/sources` | Installed sources, versions, state, capabilities, permissions. |
+| `GET /api/sources` | Installed sources, versions, state, capabilities, permissions. `health` is the one word of `health/state` (`healthy`, `unknown` while nothing was asked of it, `rate_limited`, `reconnect_required`, `catalog_suspicious`, `degraded`, `unavailable`), read from what is on record: the list asks no site and writes nothing. |
 | `POST /api/sources/uploads` · `POST /api/sources/install` | Upload an `.osp`, review it, then install with approved permissions. |
 | `POST /api/sources/{id}/approve` · `/disable` · `/enable` · `/rollback` · `DELETE /api/sources/{id}` | Lifecycle, including rollback to the previous version. |
 | `GET|DELETE /api/sources/{id}/session` · `POST /api/sources/{id}/session/validate` | Source session state, disconnect, re-check. |
-| `POST /api/sources/{id}/login` · `GET /api/logins/{id}/frame` · `POST /api/logins/{id}/{input,complete}` · `DELETE /api/logins/{id}` | Use My Session: a screencast login in a Core-owned browser. Raw passwords are never stored. |
+| `POST /api/sources/{id}/login` · `GET /api/logins/{id}/frame` · `POST /api/logins/{id}/{input,complete}` · `DELETE /api/logins/{id}` | Use My Session: a screencast login in a Core-owned browser. Raw passwords are never stored. `409 LOGIN_UNAVAILABLE` also when no browser can be started on the machine. |
 | `GET /api/sources/{id}/health` · `GET /api/sources/{id}/health/state` | Capability health signals and the current state with hysteresis. |
 | `GET /api/registry[?refresh=true&category=Manga&language=AR]` | The Registry set against the library: per plugin `version`, `category` (nullable), `languages` (ordered codes or `Multi`), `trust_label` (claimed), `signed` (a trusted signature verified), `trust_basis` (`signature` | `first_party` | `none`), `effective_trust`, `api`, `state` (`installed`, `available`, `update_available`, `pending_review`, `installed_newer`, `incompatible`), `installed_version`, `plugin_state`, `channel`, `installed_trust`. Repeat `category` or `language` to select several values; `Multi` matches any language. `{"configured": false}` when none is set; **502 `REGISTRY_UNAVAILABLE`** when it cannot be read. Reading changes nothing. |
 | `POST /api/registry/review-package` `{plugin_id, version?}` | Downloads, hash-checks, validates and packaged-tests the package without installing it: `permissions`, `added_permissions`, `tests_passed`, `test_failures`, `effective_trust`, `sha256`, `state`. 422 `REVIEW_REJECTED` (bad hash or signature, requires a newer OneShelf, invalid package). |
@@ -115,7 +118,7 @@ managers. Place, marks, quotes and reader settings are each person's own.
 
 | Route | Purpose |
 |---|---|
-| `POST /api/downloads` · `GET /api/downloads[/{batch}]` | Queue a batch, watch batches and jobs. |
+| `POST /api/downloads` · `GET /api/downloads[/{batch}]` | Queue a batch, watch batches and jobs. In the list each batch says what went wrong in it: `problems` counts its failed chapters by category (`{"transport": 2}`, `{}` when none did). |
 | `POST /api/downloads/{batch}/{pause,resume,retry-failed,cancel}` · `/reorder` · `POST /api/downloads/jobs/{job}/{retry,cancel}` | Control durable jobs. |
 | `DELETE /api/downloads/history` | Clear history only; content and progress are untouched. |
 | `GET /api/reader/units/{id}/pages` · `/pages/{index}` | Page list and page bytes, served with `Content-Security-Policy: sandbox` and `nosniff`. The list is `no-store`; a page is `private` with an `ETag`, reused for an hour and after that shown while it is checked (`If-None-Match` answers `304`). |
@@ -139,11 +142,11 @@ exist. Deleting files is for managers, also as `delete_files` of a shelf route; 
 
 | Route | Purpose |
 |---|---|
-| `GET /api/storage` · `POST /api/storage/roots` · `/{root}/default` · `/{root}/remap` · `/{root}/migrate` · `POST /api/storage/migrations/{id}/discard-old-copy` · `POST /api/storage/scan` | Locations with space and reserve, resumable migration, mount remap, reconciliation. Old storage is never deleted automatically. |
+| `GET /api/storage` · `POST /api/storage/roots` · `/{root}/default` · `/{root}/remap` · `/{root}/migrate` · `POST /api/storage/migrations/{id}/discard-old-copy` · `POST /api/storage/scan` | Locations with space and reserve, resumable migration, mount remap, reconciliation. Old storage is never deleted automatically. `422 ROOT_REJECTED` adds `category`: `folder_missing`, `folder_overlaps` (inside or around a location there is), `folder_used` (holds another library) or `folder_closed` (no writing there). |
 | `POST /api/import/uploads?filename=` · `POST /api/import` | Review an upload (format, pages, association suggestions), then import by Copy or Move. |
-| `GET|POST /api/backups` · `POST /api/backups/verify` | Library and Full backups, retention, due state, same-disk warning. |
+| `GET|POST /api/backups` · `POST /api/backups/verify` | Library and Full backups, retention, due state, same-disk warning. The list gives the file name only. Verifying and restoring take `{backup_id}`, the `id` from the list, or `{path}`, the full path of an archive that is in no list (one brought from another machine): `404 BACKUP_NOT_FOUND`, `422 BACKUP_FILE_GONE` when the recorded file is not there, `422 BACKUP_PATH_INCOMPLETE` for a name without its folder. |
 | `POST /api/restore/preflight` · `POST /api/restore` | Compatibility, plugins and permissions first; then Merge or Replace with a Safety Snapshot. The answer's `accounts` says what passwords that do not travel leave to do: `locked` (`[{id, name}]`, closed until a manager sets a password), `manager_password_required` (a manager is open next to other accounts and has to set one first) and `message` (the same in words, or `null`). |
-| `POST /api/export/preview` · `POST /api/export` · `GET /api/export/{job}` · `POST /api/export/{job}/retry-failed` · `DELETE /api/export/history` | A resumable one-way copy of one or several works; history cleanup never deletes exported files. |
+| `POST /api/export/preview` · `POST /api/export` · `GET /api/export/{job}` · `POST /api/export/{job}/retry-failed` · `DELETE /api/export/history` | A resumable one-way copy of one or several works; history cleanup never deletes exported files. `422 EXPORT_REFUSED` adds `category` when it is about the folder: `destination_missing`, `destination_closed` (no writing there) or `destination_full`. |
 
 ## Remote access and first run (§28–29)
 
@@ -161,11 +164,11 @@ exist. Deleting files is for managers, also as `delete_files` of a shelf route; 
 
 | Route | Purpose |
 |---|---|
-| `POST /api/generator/drafts` · `GET /api/generator/drafts[/{id}]` | Discover a site from a URL; the preview carries recipes, per-capability confidence, the permissions an install would ask for, the domains rejected as ads or analytics, and every fetch discovery made. |
+| `POST /api/generator/drafts` · `GET /api/generator/drafts[/{id}]` | Discover a site from a URL; the preview carries recipes, per-capability confidence, the permissions an install would ask for, the domains rejected as ads or analytics, and every fetch discovery made. A site that cannot be read is `422 DISCOVERY_FAILED` with `category` `transport` (no answer), `not_allowed` (the egress policy refuses it), `not_an_address` or `unreadable` (endless redirects, too large); the answer never names the address or where it leads. |
 | `POST /api/generator/drafts/{id}/test` | Run the draft's packaged tests offline against the captured pages. |
 | `POST /api/generator/drafts/{id}/generate` · `/install` | Generate writes a validated `.osp` and reports `installed: false`; installing is a separate call with its own permission approval. |
 | `POST /api/generator/drafts/{id}/submission` | Write a submission bundle to disk. Nothing is published. |
-| `POST /api/generator/repair/{plugin_id}/diagnose` · `/repair/{plugin_id}` · `/repair/{plugin_id}/activate` | Diagnose the installed adapter, produce a validated new version with a selector diff, then activate it explicitly. |
+| `POST /api/generator/repair/{plugin_id}/diagnose` · `/repair/{plugin_id}` · `/repair/{plugin_id}/activate` | Diagnose the installed adapter, produce a validated new version with a selector diff, then activate it explicitly. A site that cannot be read answers as for a draft. |
 | `POST /api/generator/test-source/markup` | Development only: switch the bundled Test Source's markup to exercise repair. 404 unless the Test Source is enabled. |
 
 ## Events

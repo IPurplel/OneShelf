@@ -36,6 +36,14 @@ class ExportError(RuntimeError):
     pass
 
 
+class DestinationRefused(ExportError):
+    """The chosen folder cannot take the files. `category` says why, so that a screen can say what helps."""
+
+    def __init__(self, category: str, message: str) -> None:
+        super().__init__(message)
+        self.category = category
+
+
 class ExportBlocked(ExportError):
     """An explicit user decision is required (permanent downloads)."""
 
@@ -135,13 +143,13 @@ class ExportService:
             raise ExportError("unknown conflict policy")
         destination = Path(first.destination)
         if not destination.is_dir():
-            raise ExportError("destination folder does not exist")
+            raise DestinationRefused("destination_missing", "destination folder does not exist")
         probe = destination / f".oneshelf-write-test-{new_id()[:6]}"
         try:
             probe.write_bytes(b"")
             probe.unlink()
         except OSError as exc:
-            raise ExportError("destination is not writable") from exc
+            raise DestinationRefused("destination_closed", "destination is not writable") from exc
 
         files: list[PlannedFile] = []
         missing: list[str] = []
@@ -177,7 +185,7 @@ class ExportService:
         total = sum(f.size for f in files)
         usage = shutil.disk_usage(destination)
         if not preflight(total=usage.total, free=usage.free, expected_bytes=total).allowed:
-            raise ExportError("destination does not have enough free space")
+            raise DestinationRefused("destination_full", "destination does not have enough free space")
         return ExportPlan(contracts, files, missing, total)
 
     def _plan_one(self, contract: ExportContract, files: list[PlannedFile], missing: list[str]) -> None:

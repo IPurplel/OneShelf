@@ -30,6 +30,14 @@ class RootError(RuntimeError):
     pass
 
 
+class RootRefused(RootError):
+    """A folder that cannot hold the library. `category` says why, so that a screen can say what helps."""
+
+    def __init__(self, category: str, message: str) -> None:
+        super().__init__(message)
+        self.category = category
+
+
 @dataclass(frozen=True)
 class StorageRoot:
     id: str
@@ -98,16 +106,22 @@ def _overlaps(a: str, b: str) -> bool:
 def register_root(conn: sqlite3.Connection, name: str, path: str | Path) -> StorageRoot:
     path = Path(path)
     if not path.is_dir():
-        raise RootError(f"storage location does not exist or is not a directory: {path}")
+        raise RootRefused("folder_missing", f"storage location does not exist or is not a directory: {path}")
     real = os.path.realpath(path)
     for existing in list_roots(conn):
         if _overlaps(real, os.path.realpath(existing.path)):
-            raise RootError(f"storage location overlaps existing root {existing.name!r}")
+            raise RootRefused("folder_overlaps", f"storage location overlaps existing root {existing.name!r}")
     if _read_marker(path) is not None:
-        raise RootError("directory is already a OneShelf storage location; remap or restore it instead")
+        raise RootRefused("folder_used", "directory is already a OneShelf storage location; remap or restore it instead")
     root_id = new_id()
     now = utcnow_iso()
-    staging_dir(path).mkdir(parents=True, exist_ok=True)
+    marker_tmp = path / META_DIR / f".{MARKER}.tmp"
+    # Written before the location is recorded: a folder that takes no files is refused whole, not half added.
+    try:
+        staging_dir(path).mkdir(parents=True, exist_ok=True)
+        marker_tmp.write_text(json.dumps({"root_id": root_id, "created_at": now}), encoding="utf-8")
+    except OSError as exc:
+        raise RootRefused("folder_closed", f"storage location is not writable: {path}") from exc
     with transaction(conn):
         is_default = conn.execute("SELECT count(*) FROM storage_roots WHERE is_default = 1").fetchone()[0] == 0
         conn.execute(
@@ -115,8 +129,6 @@ def register_root(conn: sqlite3.Connection, name: str, path: str | Path) -> Stor
             " VALUES (?, ?, ?, ?, 'available', ?, ?)",
             (root_id, name, str(path), int(is_default), now, now),
         )
-    marker_tmp = path / META_DIR / f".{MARKER}.tmp"
-    marker_tmp.write_text(json.dumps({"root_id": root_id, "created_at": now}), encoding="utf-8")
     os.replace(marker_tmp, path / META_DIR / MARKER)
     return get_root(conn, root_id)
 

@@ -1,21 +1,34 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 
 import { api } from "@/api/client";
 import type { Notification, NotificationsResponse } from "@/api/types";
 import { useResource } from "@/api/useApi";
+import { useAccounts } from "@/app/accounts";
 import { useNotifications } from "@/app/notifications";
-import { Button } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
 import { Notice } from "@/components/Notice";
 import { Sheet } from "@/components/Sheet";
 import { Skeleton } from "@/components/Skeleton";
 import { TabPanel, Tabs } from "@/components/Tabs";
+import { toast } from "@/components/Toast";
 import { workLink } from "@/features/reader/links";
 import { useI18n } from "@/i18n/i18n";
+import type { StringKey } from "@/i18n/strings";
+import { useSince } from "@/lib/since";
+import { useNoticeWords } from "./useNoticeWords";
 import "./notifications.css";
 
 type Show = "all" | "attention";
+
+/** Where a problem of the library itself is answered. */
+const SOURCES = { to: "/sources", label: "downloads.toSources" } as const;
+const STORAGE = { to: "/settings/downloads#storage", label: "downloads.toStorage" } as const;
+const TEND: Record<string, { to: string; label: StringKey } | undefined> = {
+  "source-auth": SOURCES, "source-bootstrap": SOURCES, "plugin-update": SOURCES, "catalog-suspicious": SOURCES,
+  "storage-low": STORAGE, "storage-unavailable": STORAGE,
+  "backup-failed": { to: "/settings/backup", label: "notify.toBackup" },
+};
 
 /**
  * Notifications (Master §30, §32.13). Needs attention (§32.2, §44) is the same list with only what is unresolved and
@@ -34,8 +47,10 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
     setProblem(null);
     try {
       await call;
+      return true;
     } catch (error) {
       setProblem(errorText(error));
+      return false;
     } finally {
       reload();
       void counts.refresh();
@@ -55,12 +70,7 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
         {data !== null && items.length === 0 && <Empty title={t(attention ? "notify.emptyAttention" : "notify.empty")} />}
         {items.length > 0 && (
           <ul className="notes" role="list">
-            {items.map((item) => (
-              <li key={item.id} className="notes__row" data-seen={item.seen ? "true" : "false"}>
-                <Words item={item} />
-                <NoteActions item={item} onClose={onClose} onAct={act} />
-              </li>
-            ))}
+            {items.map((item) => <Note key={item.id} item={item} onClose={onClose} onAct={act} />)}
           </ul>
         )}
         {!attention && items.length > 0 && (
@@ -74,42 +84,38 @@ export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** The library writes its notices in English; the one about the account's password is said in the reader's language. */
-function Words({ item }: { item: Notification }) {
-  const { t, number } = useI18n();
-  const ours = item.dedupe_key === "account-password";
-  const by = ours ? (item.payload as { by?: unknown }).by : undefined;
-  return <>
-    <span className="notes__title" dir="auto">{ours ? t("notify.accountPassword.title") : item.title}</span>
-    {item.count > 1 && <span className="notes__count">{number(item.count)}</span>}
-    <span className="notes__summary" dir="auto">{typeof by === "string" ? t("notify.accountPassword.by", { name: by }) : item.summary}</span>
-  </>;
-}
-
 /**
- * Each problem offers the one step that answers it (§44): open the work, try the download again, reconnect
- * the source, or look at storage. The notification says which; nothing here guesses.
+ * One notice: what it is about, what happened, and the one step that answers it (§44): open the work, try the download
+ * again, or go to the source, the storage or the backups. Those three belong to an account manager.
  */
-function NoteActions({ item, onClose, onAct }: {
-  item: Notification; onClose: () => void; onAct: (call: Promise<unknown>) => Promise<void>;
-}) {
+function Note({ item, onClose, onAct }: { item: Notification; onClose: () => void; onAct: (call: Promise<unknown>) => Promise<boolean> }) {
   const { t } = useI18n();
+  const { account } = useAccounts();
+  const since = useSince();
+  const words = useNoticeWords()(item);
+  const [busy, setBusy] = useState(false);
   const payload = item.payload as { work_id?: string; track_id?: string; unit_id?: string };
-  const kind = item.dedupe_key.split(":")[0];
-  const links: { to: string; label: string }[] = [];
-  if (payload.work_id) links.push({ to: workLink(payload.work_id, payload.track_id), label: t("work.open") });
-  if (kind === "source-auth" || kind === "source-bootstrap" || kind === "plugin-update") {
-    links.push({ to: "/sources", label: t("nav.sources") });
-  }
-  if (kind === "storage-low" || kind === "storage-unavailable") {
-    links.push({ to: "/settings/storage", label: t("downloads.storageSettings") });
-  }
-  const retry = kind === "download-failed" && payload.unit_id && item.state === "active";
-  if (links.length === 0 && !retry) return null;
+  const kind = item.dedupe_key.split(":")[0]!;
+  const open = item.state === "active";
+  const tend = open && account.is_manager ? TEND[kind] : undefined;
+  const retry = open && kind === "download-failed" && payload.unit_id !== undefined;
+  const again = async () => {
+    setBusy(true);
+    if (await onAct(api.post("/api/downloads", { unit_ids: [payload.unit_id] }))) toast.success(t("notify.retried"));
+    setBusy(false);
+  };
   return (
-    <span className="notes__actions">
-      {retry && <button type="button" className="chip" onClick={() => void onAct(api.post("/api/downloads", { unit_ids: [payload.unit_id] }))}>{t("downloads.retry")}</button>}
-      {links.map((link) => <Link key={link.to} className="chip" to={link.to} onClick={onClose}>{link.label}</Link>)}
-    </span>
+    <li className="notes__row" data-seen={item.seen ? "true" : "false"}>
+      <p className="notes__title" dir="auto">{words.title}</p>
+      {words.line !== null && <p className="notes__line" dir="auto">{words.line}</p>}
+      <p className="notes__when">{since(item.updated_at)}{!open && <span className="notes__solved">{t("notify.solved")}</span>}</p>
+      {(payload.work_id || retry || tend) && (
+        <div className="notes__actions">
+          {retry && <Button busy={busy} onClick={() => void again()}>{t("downloads.retry")}</Button>}
+          {tend && <LinkButton to={tend.to} onClick={onClose}>{t(tend.label)}</LinkButton>}
+          {payload.work_id && <LinkButton variant={retry ? "ghost" : undefined} to={workLink(payload.work_id, payload.track_id)} onClick={onClose}>{t("work.open")}</LinkButton>}
+        </div>
+      )}
+    </li>
   );
 }

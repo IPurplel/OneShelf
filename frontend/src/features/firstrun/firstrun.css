@@ -1,3 +1,0 @@
-.firstrun { display: grid; justify-items: center; }
-.firstrun__panel { inline-size: min(560px, 100%); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-.firstrun__title { font-size: var(--text-xl); }

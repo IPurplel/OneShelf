@@ -62,27 +62,4 @@
 .links__link > svg:last-child { margin-inline-start: auto; }
 .links__link:focus-visible { outline-offset: -4px; }
 @media (hover: hover) { .links__link:hover { background: var(--hover); } }
-.links__note { color: var(--muted); font-size: var(--text-s); }
-.me__who { display: flex; align-items: center; gap: var(--space-4); min-inline-size: 0; }
-
-/* Who is reading? */
-.who { min-block-size: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: var(--space-5); padding: var(--space-5) var(--space-4); text-align: center; }
-.who__title { font-size: var(--text-xxl); }
-.who__shelf { display: flex; flex-wrap: wrap; justify-content: center; max-inline-size: 1040px; row-gap: var(--space-5); }
-/* Each person brings their own piece of board, so the shelf is whole however many lines it takes. */
-.who__person { display: grid; grid-template-rows: 206px var(--ledge-size) auto; align-items: end; justify-items: center; inline-size: 168px; min-inline-size: 0; border-radius: var(--radius-cover); text-align: center; }
-.who__person > .ledge { inline-size: 100%; }
-.who__person > .ledge > .ledge__read { inset-inline: 18px; inline-size: auto; }
-.who__name { align-self: start; max-inline-size: 148px; padding-block: 10px 4px; font-weight: 500; }
-.who__enter { display: grid; gap: var(--space-2); inline-size: min(440px, 100%); text-align: start; }
-.who__form { display: flex; align-items: start; gap: 10px; }
-.who__form > .formfield { flex: 1; }
-/* Level with the field, under its label. */
-.who__form > .button { margin-block-start: 30px; }
-.who__form .field, .who__form .button { min-block-size: 52px; }
-.who__hint { color: var(--muted); font-size: var(--text-s); }
-@media (max-width: 599px) {
-  .who__person { grid-template-rows: 150px var(--ledge-size) auto; inline-size: 112px; }
-  .who__person > .ledge > .ledge__read { inset-inline: 8px; }
-  .who__name { max-inline-size: 104px; }
-}
+.links__note { display: block; color: var(--muted); font-size: var(--text-s); }

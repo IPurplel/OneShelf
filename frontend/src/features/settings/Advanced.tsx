@@ -1,22 +1,18 @@
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
-import { useI18n } from "@/i18n/i18n";
+import { Icon } from "@/components/Icon";
+import "./settings.css";
 
-/**
- * Progressive disclosure (Master §45): what a reader needs to finish the task is on the page; the
- * technical knobs are here, one press away, never hidden and never in the way.
- */
+/** What few people need: one press away and named for what is in it, never hidden and never in the way. */
 export function Advanced({ label, children }: { label: string; children: ReactNode }) {
-  const { t } = useI18n();
   const [open, setOpen] = useState(false);
-
+  const inside = useId();
   return (
-    <div className="panel__advanced">
-      <button type="button" className="button" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-        {open ? t("settings.advanced.hide", { label }) : t("settings.advanced.show", { label })}
+    <div className="fold">
+      <button type="button" className="fold__button" aria-expanded={open} aria-controls={inside} onClick={() => setOpen(!open)}>
+        <span>{label}</span><Icon name="chevronEnd" size={18} />
       </button>
-      {open && <div className="panel__advancedBody">{children}</div>}
+      {open && <div id={inside} className="fold__body">{children}</div>}
     </div>
   );
 }

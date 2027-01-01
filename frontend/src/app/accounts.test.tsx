@@ -300,14 +300,14 @@ describe("an account that manages nothing", () => {
   it("is not shown what only a manager may change, also not by its address", async () => {
     const user = userEvent.setup();
     const first = openAs("p2", "/settings/remote");
-    expect((await screen.findAllByRole("tab")).map((tab) => tab.textContent)).toEqual(["General", "Reader", "Notifications"]);
-    expect(screen.getByRole("tab", { selected: true })).toHaveTextContent("General");
+    expect(await screen.findByRole("heading", { level: 1, name: "Look and language" })).toBeInTheDocument();
+    for (const name of ["Sources", "Backup", "Access from outside", "Advanced"]) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /your account/i }));
     expect(screen.queryByRole("menuitem", { name: "Sources" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /switch account/i })).toBeInTheDocument();
     first.unmount();
     openAs("first", "/settings/remote");
-    expect(await screen.findByRole("tab", { selected: true })).toHaveTextContent("Remote access");
+    expect(await screen.findByRole("heading", { level: 1, name: "Access from outside" })).toBeInTheDocument();
   });
 });
 

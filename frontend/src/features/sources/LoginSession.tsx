@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/api/client";
-import { ModalSurface } from "@/components/ModalSurface";
+import { Button } from "@/components/Button";
+import { Dialog } from "@/components/Dialog";
+import { Notice } from "@/components/Notice";
 import { useI18n } from "@/i18n/i18n";
 
 const KEYS = new Set(["Enter", "Tab", "Backspace", "Delete", "Escape",
@@ -149,71 +151,45 @@ export function LoginSession({ sourceId, sourceName, onClose }: {
 
   const connected = outcome?.outcome === "connected";
 
+  const actions = <>
+    <Button onClick={() => void cancel()}>{t(connected ? "login.done" : "common.cancel")}</Button>
+    {login === null ? <Button variant="primary" busy={busy} onClick={() => void open()}>{t("login.open")}</Button>
+      : !connected && <Button variant="primary" busy={busy} onClick={() => void complete()}>{t("login.signedIn")}</Button>}
+  </>;
+
   return (
-    <ModalSurface className="dialog dialog--wide" title={t("login.title")} onClose={() => void cancel()}>
-      <h2>{t("login.title", { name: sourceName })}</h2>
-
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-
-      <div ref={viewportHost} className="login__viewport">{login === null ? (
-        <>
-          <p>{t("login.youSignIn")}</p>
-          <p>{t("login.neverStored")}</p>
-          <p className="cards__meta">{t("login.scoped")}</p>
-        </>
-      ) : (
-        <>
-          {connected ? (
-            <p className="notice" role="status">{t("login.connected", { name: sourceName })}</p>
-          ) : (
-            <>
-              {outcome?.outcome === "not_logged_in" && (
-                <p className="notice notice--problem" role="status">{t("login.notSignedIn")}</p>
-              )}
-              <img ref={frame} className="login__frame" tabIndex={0} alt={t("login.frameAlt")}
-                   width={login.viewport.width} height={login.viewport.height}
-                   src={`/api/logins/${login.login_id}/frame?f=${tick}`}
-                   onClick={onClick} onKeyDown={onKeyDown}
-                   onWheel={event => { event.preventDefault(); send({ type: "scroll", dy: Math.round(event.deltaY) }); }}
-                   onTouchStart={event => { touchStartY.current = event.touches[0]?.clientY ?? null; }}
-                   onTouchCancel={() => { touchStartY.current = null; }}
-                   onTouchEnd={event => {
-                     const start = touchStartY.current;
-                     touchStartY.current = null;
-                     const end = event.changedTouches[0]?.clientY;
-                     if (start !== null && end !== undefined && Math.abs(start - end) >= 12) {
-                       suppressClickUntil.current = performance.now() + 350;
-                       send({ type: "scroll", dy: Math.round(start - end) });
-                     }
-                   }}
-                   onLoad={() => {
-                     if (closed.current) return;
-                     if (timer.current !== null) window.clearTimeout(timer.current);
-                     timer.current = window.setTimeout(() => {
-                       if (!closed.current) setTick((n) => n + 1);
-                     }, 150);
-                   }} />
-              <p className="cards__meta">{t("login.relayHelp")}</p>
-            </>
-          )}
-        </>
-      )}</div>
-
-      <div className="dialog__actions">
-        <button type="button" className="button" onClick={() => void cancel()}>
-          {connected ? t("login.done") : t("common.cancel")}
-        </button>
-        {login === null && (
-          <button type="button" className="button button--primary" disabled={busy} onClick={() => void open()}>
-            {t("login.open")}
-          </button>
-        )}
-        {login !== null && !connected && (
-          <button type="button" className="button button--primary" disabled={busy} onClick={() => void complete()}>
-            {t("login.signedIn")}
-          </button>
-        )}
+    <Dialog wide title={t("login.title", { name: sourceName })} onClose={() => void cancel()} actions={actions}>
+      {problem !== null && <Notice kind="problem">{problem}</Notice>}
+      <div ref={viewportHost} className="stack">
+        {login === null ? <><p>{t("login.youSignIn")}</p><p>{t("login.neverStored")}</p><p className="panel__help">{t("login.scoped")}</p></>
+          : connected ? <Notice kind="success">{t("login.connected", { name: sourceName })}</Notice> : <>
+          {outcome?.outcome === "not_logged_in" && <Notice kind="problem">{t("login.notSignedIn")}</Notice>}
+          <img ref={frame} className="login__frame" tabIndex={0} alt={t("login.frameAlt")}
+               width={login.viewport.width} height={login.viewport.height}
+               src={`/api/logins/${login.login_id}/frame?f=${tick}`}
+               onClick={onClick} onKeyDown={onKeyDown}
+               onWheel={event => { event.preventDefault(); send({ type: "scroll", dy: Math.round(event.deltaY) }); }}
+               onTouchStart={event => { touchStartY.current = event.touches[0]?.clientY ?? null; }}
+               onTouchCancel={() => { touchStartY.current = null; }}
+               onTouchEnd={event => {
+                 const start = touchStartY.current;
+                 touchStartY.current = null;
+                 const end = event.changedTouches[0]?.clientY;
+                 if (start !== null && end !== undefined && Math.abs(start - end) >= 12) {
+                   suppressClickUntil.current = performance.now() + 350;
+                   send({ type: "scroll", dy: Math.round(start - end) });
+                 }
+               }}
+               onLoad={() => {
+                 if (closed.current) return;
+                 if (timer.current !== null) window.clearTimeout(timer.current);
+                 timer.current = window.setTimeout(() => {
+                   if (!closed.current) setTick((n) => n + 1);
+                 }, 150);
+               }} />
+          <p className="panel__help">{t("login.relayHelp")}</p>
+        </>}
       </div>
-    </ModalSurface>
+    </Dialog>
   );
 }

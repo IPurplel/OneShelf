@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AdvancedSettingsPanel } from "@/features/settings/AdvancedSettingsPanel";
+import { NetworksPanel } from "@/features/settings/AdvancedSettingsPanel";
 import { RemotePanel } from "./RemotePanel";
 import { renderWithProviders } from "@/test/render";
 import { del, get, mockApi, post } from "@/test/http";
@@ -31,8 +31,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("Remote access", () => {
   it("says who may change it when the answer holds only what anyone may know", async () => {
-    mockApi([get("/api/auth/state", { access: "lan" }), get("/api/diagnostics", {})]);
-    renderWithProviders(<><RemotePanel /><AdvancedSettingsPanel /></>);
+    mockApi([get("/api/auth/state", { access: "lan" })]);
+    renderWithProviders(<><RemotePanel /><NetworksPanel /></>);
     await waitFor(() => expect(screen.getAllByText(/account manager/i)).toHaveLength(2));
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
@@ -41,8 +41,25 @@ describe("Remote access", () => {
     mockApi([get("/api/auth/state", UNSET)]);
     renderWithProviders(<RemotePanel />);
     expect(await screen.findByText(/not set up/i)).toBeInTheDocument();
-    expect(screen.getByText(/this device and your trusted network/i)).toBeInTheDocument();
+    expect(screen.getByText(/at home only/i)).toBeInTheDocument();
   });
+
+  it.each([["not set up", UNSET, "Save the name"], ["set up", READY, "Remove Phone"]] as const)("does not promise a way in from outside when it is %s, and hides nothing", async (_name, state, still) => {
+    mockApi([get("/api/auth/state", state)]);
+    renderWithProviders(<RemotePanel />);
+    expect(await screen.findByText(/signing in from outside is not ready in this version/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: still })).toBeInTheDocument();
+    expect(screen.queryByText(/lets you in from outside/i)).toBeNull();
+  });
+
+  it.each([["en", /came from one address, \u2068192\.168\.1\.1\u2069/], ["ar", /من عنوان واحد هو \u2068192\.168\.1\.1\u2069/]] as const)(
+    "warns in %s when everybody comes from one address", async (language, words) => {
+      const network = { ...UNSET.network, gateway_warning: { address: "192.168.1.1", message: "Every device reaching OneShelf" } };
+      mockApi([get("/api/auth/state", { ...UNSET, network })]);
+      renderWithProviders(<><RemotePanel /><NetworksPanel /></>, { language });
+      await waitFor(() => expect(screen.getAllByText(words)).toHaveLength(2));
+      expect(screen.queryByText(/Every device reaching OneShelf/)).toBeNull();
+    });
 
   it("takes the canonical hostname before offering a passkey", async () => {
     const calls = mockApi([get("/api/auth/state", UNSET),
@@ -51,9 +68,9 @@ describe("Remote access", () => {
     renderWithProviders(<RemotePanel />);
     await screen.findByText(/not set up/i);
 
-    expect(screen.queryByRole("button", { name: /add a passkey/i })).not.toBeInTheDocument();
-    await user.type(screen.getByRole("textbox", { name: /hostname/i }), "oneshelf.example.net");
-    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(screen.queryByRole("button", { name: "Add a passkey" })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /name on the internet/i }), "oneshelf.example.net");
+    await user.click(screen.getByRole("button", { name: "Save the name" }));
     expect(calls.some((c) => c.url === "/api/auth/hostname")).toBe(true);
   });
 
@@ -63,7 +80,7 @@ describe("Remote access", () => {
 
     expect(await screen.findByText("Phone")).toBeInTheDocument();
     expect(screen.getByText("Firefox on Linux")).toBeInTheDocument();
-    expect(screen.getByText(/recovery code is set/i)).toBeInTheDocument();
+    expect(screen.getByText(/cannot show it again/i)).toBeInTheDocument();
     expect(screen.queryByText(/[A-Z2-9]{5}-[A-Z2-9]{5}/)).not.toBeInTheDocument();   // never shown again
   });
 
@@ -74,8 +91,10 @@ describe("Remote access", () => {
     renderWithProviders(<RemotePanel />);
     await screen.findByText("Phone");
 
-    await user.click(screen.getByRole("button", { name: /sign out this device/i }));
-    await user.click(screen.getByRole("button", { name: /remove this passkey/i }));
+    await user.click(screen.getByRole("button", { name: /Sign out Firefox/ }));
+    await user.click(screen.getByRole("button", { name: "Remove Phone" }));
+    expect(calls.some((c) => c.url === "/api/auth/passkeys/c1")).toBe(false);      // asked first: it cannot be undone
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
     expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/auth/sessions/s1")).toBe(true);
     expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/auth/passkeys/c1")).toBe(true);
   });
@@ -87,10 +106,12 @@ describe("Remote access", () => {
     renderWithProviders(<RemotePanel />);
     await screen.findByText("Phone");
 
-    await user.click(screen.getByRole("button", { name: /new recovery code/i }));
+    await user.click(screen.getByRole("button", { name: "Make a new code" }));
+    const question = screen.getByRole("dialog");
+    expect(question).toHaveTextContent(/code you have now stops working/i);
+    await user.click(within(question).getByRole("button", { name: "Make a new code" }));
     expect(await screen.findByText("ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2")).toBeInTheDocument();
-    expect(screen.getByText(/only time you will see it/i)).toBeInTheDocument();
-    expect(screen.getByText(/previous code no longer works/i)).toBeInTheDocument();
+    expect(screen.getByText(/you see it only now/i)).toBeInTheDocument();
   });
 
   it("explains exactly what LAN recovery resets before doing it", async () => {
@@ -101,12 +122,12 @@ describe("Remote access", () => {
     renderWithProviders(<RemotePanel />);
     await screen.findByText("Phone");
 
-    await user.click(screen.getByRole("button", { name: /reset remote access/i }));
-    const dialog = await screen.findByRole("dialog", { name: /reset remote access/i });
-    expect(dialog).toHaveTextContent(/every passkey is removed/i);
-    expect(dialog).toHaveTextContent(/library, shelf, reading progress.*not affected/i);
+    await user.click(screen.getByRole("button", { name: "Start over" }));
+    const dialog = await screen.findByRole("dialog", { name: /start over with access/i });
+    expect(dialog).toHaveTextContent(/every passkey goes/i);
+    expect(dialog).toHaveTextContent(/library and everybody's reading stay/i);
 
-    await user.click(within(dialog).getByRole("button", { name: /^reset remote access$/i }));
+    await user.click(within(dialog).getByRole("button", { name: "Start over" }));
     expect(calls.some((c) => c.url === "/api/auth/lan-recovery")).toBe(true);
   });
 });

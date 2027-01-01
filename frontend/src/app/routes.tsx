@@ -2,7 +2,6 @@ import { lazy, type ReactElement } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
 import { HomeScreen } from "@/features/home/HomeScreen";
-import { MeScreen } from "@/features/me/MeScreen";
 import { ShelfScreen } from "@/features/shelf/ShelfScreen";
 import { WorkScreen } from "@/features/work/WorkScreen";
 import { readerRoute } from "@/features/reader/preload";
@@ -16,7 +15,9 @@ const DownloadsScreen = lazy(() => import("@/features/downloads/DownloadsScreen"
 const FirstRunScreen = lazy(() => import("@/features/firstrun/FirstRunScreen").then(m => ({ default: m.FirstRunScreen })));
 const SettingsScreen = lazy(() => import("@/features/settings/SettingsScreen").then(m => ({ default: m.SettingsScreen })));
 const SourcesScreen = lazy(() => import("@/features/sources/SourcesScreen").then(m => ({ default: m.SourcesScreen })));
+const AddSourcesScreen = lazy(() => import("@/features/sources/AddSourcesScreen").then(m => ({ default: m.AddSourcesScreen })));
 const ReadRoute = lazy(readerRoute);
+const MeScreen = lazy(() => import("@/features/me/MeScreen").then(m => ({ default: m.MeScreen })));
 const StatsScreen = lazy(() => import("@/features/stats/StatsScreen").then(m => ({ default: m.StatsScreen })));
 const CollectionScreen = lazy(() => import("@/features/shelf/CollectionScreen").then(m => ({ default: m.CollectionScreen })));
 const QuotesScreen = lazy(() => import("@/features/quotes/QuotesScreen").then(m => ({ default: m.QuotesScreen })));
@@ -44,6 +45,7 @@ export const routes: AppRoute[] = [
   { path: "/me", element: <MeScreen /> },
   { path: "/downloads", element: <DownloadsScreen /> },
   { path: "/sources", element: <SourcesScreen /> },
+  { path: "/sources/add/:way?", element: <AddSourcesScreen /> },
   { path: "/settings", element: <SettingsScreen /> },
   { path: "/settings/:section", element: <SettingsScreen /> },
   { path: "/first-run", element: <FirstRunScreen /> },
