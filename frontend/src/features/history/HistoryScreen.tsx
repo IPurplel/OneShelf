@@ -79,8 +79,8 @@ function Read({ entries }: { entries: Entry[] }) {
       <Link className="day__link" to={`/works/${last.work_id}`}>
         <span className="day__cover"><Cover url={last.cover_url} title={last.work_title} width={48} /></span>
         <span className="day__words">
-          <span className="day__title"><bdi>{last.work_title}</bdi></span>
-          {last.unit_title && last.unit_title !== last.work_title && <span className="day__unit"><bdi>{last.unit_title}</bdi></span>}
+          <span className="day__title" dir="auto">{last.work_title}</span>
+          {last.unit_title && last.unit_title !== last.work_title && <span className="day__unit" dir="auto">{last.unit_title}</span>}
           {unfinished && <span className="day__far"><Ledge read={last.fraction} />{t("history.readTo", { percent: percent(last.fraction!) })}</span>}
         </span>
         <span className="day__time">{time(last)}</span>

@@ -6,7 +6,7 @@
 @media (hover: hover) { .day__link:hover { background: var(--hover); } }
 .day__cover { display: block; }
 .day__words { display: grid; gap: 2px; min-inline-size: 0; }
-.day__title { font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.day__title { font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-y: clip; overflow-wrap: anywhere; }
 .day__unit, .day__time, .day__far { color: var(--muted); font-size: var(--text-s); }
 .day__unit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .day__time { font-variant-numeric: tabular-nums; white-space: nowrap; }

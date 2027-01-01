@@ -120,7 +120,7 @@ describe("Export", () => {
     await user.type(folder(), "/usb");
     await user.click(button("Continue"));
     await user.click(await screen.findByRole("button", { name: "Copy 2 files" }));
-    const line = (await screen.findByText("Chapter 1.cbz")).closest("li")!;
+    const line = (await screen.findByText("Chapter 1", { selector: "bdi" })).closest("li")!;
     expect(within(line).getByText(/a different file with this name/i)).toBeInTheDocument();
     expect(screen.getByText(/1 was there already/i)).toBeInTheDocument();
     await user.click(button("Change and try again"));
