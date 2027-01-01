@@ -857,8 +857,8 @@ describe("Work Details", () => {
     await user.click(screen.getByRole("button", { name: "أزِل من الرف" }));
     const dialog = await screen.findByRole("dialog", { name: "أزِل من الرف" });
 
-    expect(dialog).toHaveTextContent("ما يُزال");                  // what is removed
-    expect(dialog).toHaveTextContent("ما يبقى");                   // what stays
+    expect(dialog).toHaveTextContent(/سيُزال .*من رفّك/);          // what is removed
+    expect(dialog).toHaveTextContent(/12 ملفًا منزَّلًا .*على هذا الجهاز/);   // what stays
     expect(dialog).toHaveTextContent("يبقى تقدّم قراءتك.");         // your progress stays
     expect(within(dialog).getByRole("button", { name: "أبقِ الملفات" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "احذف الملفات" })).toBeInTheDocument();

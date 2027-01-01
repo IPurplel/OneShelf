@@ -2,9 +2,14 @@ import { type FormEvent, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { api } from "@/api/client";
+import { Button } from "@/components/Button";
+import { TextField } from "@/components/Field";
+import { Notice } from "@/components/Notice";
 import { Sheet } from "@/components/Sheet";
 import { useI18n } from "@/i18n/i18n";
+import { isolate } from "@/lib/format";
 import type { Collection } from "./shelves";
+import "./shelf.css";
 
 /** Which of your shelves a work stands on: tick to put it there, untick to take it off, or make a new one. */
 export function ShelvesPicker({ workId, title, onClose }: { workId: string; title: string; onClose: () => void }) {
@@ -59,26 +64,24 @@ export function ShelvesPicker({ workId, title, onClose }: { workId: string; titl
   };
 
   return createPortal(
-    <Sheet title={t("shelves.pickTitle", { title })} onClose={onClose}>
+    <Sheet title={t("shelves.pickTitle", { title: isolate(title) })} onClose={onClose}>
       <p className="cards__meta">{t("shelves.pickHelp")}</p>
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {shelves !== null && (
-        <ul className="choice shelvespicker">
+      {problem !== null && <Notice kind="problem">{problem}</Notice>}
+      {shelves !== null && shelves.length > 0 && (
+        <ul className="shelf__picker" role="list">
           {shelves.map((shelf) => (
             <li key={shelf.id}>
-              <label className="shelvespicker__row">
-                <input type="checkbox" checked={holding.has(shelf.id)}
-                       onChange={(event) => void toggle(shelf.id, event.target.checked)} />
-                <span dir="auto">{shelf.name}</span>
+              <label className="panel__choice">
+                <input type="checkbox" checked={holding.has(shelf.id)} onChange={(event) => void toggle(shelf.id, event.target.checked)} />
+                <bdi>{shelf.name}</bdi>
               </label>
             </li>
           ))}
         </ul>
       )}
-      <form className="myshelves__new" onSubmit={(event) => void create(event)}>
-        <input className="field" aria-label={t("shelves.name")} placeholder={t("shelves.namePlaceholder")}
-               value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
-        <button type="submit" className="button">{t("shelves.createAndAdd")}</button>
+      <form className="shelf__new" onSubmit={(event) => void create(event)}>
+        <TextField label={t("shelves.new")} hint={t("shelves.nameHint")} value={name} maxLength={120} onChange={setName} />
+        <Button type="submit">{t("shelves.createAndAdd")}</Button>
       </form>
     </Sheet>, document.body);
 }
