@@ -7,23 +7,61 @@ is written to disk for the developer to send; OneShelf never publishes anything 
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import zipfile
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from oneshelf.db.connection import transaction
+from oneshelf.diagnostics.redact import redact_text
 from oneshelf.domain.clock import utcnow_iso
 from oneshelf.domain.ids import new_id
 from oneshelf.generator.discovery import DiscoveryError, discover
 from oneshelf.generator.draft import Draft, build_draft, write_package
 from oneshelf.generator.repair import Diagnosis, RepairError, RepairOutcome, diagnose, repair
+from oneshelf.net.http import FetchFailed
+from oneshelf.net.policy import BlockedDestination, DisallowedTarget
 from oneshelf.plugins.package import load_package
 from oneshelf.plugins.runtime import run_packaged_tests
 
 
+logger = logging.getLogger(__name__)
+
+
 class GeneratorError(RuntimeError):
     pass
+
+
+class SiteNotRead(GeneratorError):
+    """The site gave no answer, or its address is one OneShelf may not open. `category` says which."""
+
+    def __init__(self, category: str, message: str) -> None:
+        super().__init__(message)
+        self.category = category
+
+
+@contextmanager
+def _reading_the_site():
+    """Turns what the network layer refuses or cannot reach into `SiteNotRead`, and nothing else.
+
+    The answer names neither the address nor what it resolved to: that would let the generator be used to ask
+    about the owner's own network. The log keeps the reason.
+    """
+    try:
+        yield
+    except FetchFailed as exc:
+        _log_unread(exc)
+        raise SiteNotRead("transport", "The site did not answer. Check the address, or try again later.") from exc
+    except (BlockedDestination, DisallowedTarget) as exc:
+        _log_unread(exc)
+        raise SiteNotRead("not_allowed", "OneShelf may not open this address. Give the address of a page that is "
+                                         "open to everybody.") from exc
+
+
+def _log_unread(exc: Exception) -> None:
+    logger.warning("the site could not be read: %s: %s", type(exc).__name__, redact_text(str(exc)))
 
 
 @dataclass(frozen=True)
@@ -64,7 +102,8 @@ class GeneratorService:
 
     async def start(self, url: str, *, name: str) -> tuple[str, Draft]:
         try:
-            site = await discover(url, dev_hosts=self._dev(), allow_http=bool(self._dev()))
+            with _reading_the_site():
+                site = await discover(url, dev_hosts=self._dev(), allow_http=bool(self._dev()))
         except DiscoveryError as exc:
             raise GeneratorError(str(exc)) from exc
         draft = build_draft(site, name=name)
@@ -143,12 +182,14 @@ class GeneratorService:
     # -- repair -------------------------------------------------------------------------------------
 
     async def diagnose(self, package) -> Diagnosis:
-        return await diagnose(package, dev_hosts=self._dev(), allow_http=bool(self._dev()))
+        with _reading_the_site():
+            return await diagnose(package, dev_hosts=self._dev(), allow_http=bool(self._dev()))
 
     async def repair(self, package) -> RepairOutcome:
         destination = self.work_dir / f"{package.id}-{utcnow_iso().replace(':', '')}.osp"
         try:
-            return await repair(package, destination=destination, dev_hosts=self._dev(),
-                                allow_http=bool(self._dev()))
+            with _reading_the_site():
+                return await repair(package, destination=destination, dev_hosts=self._dev(),
+                                    allow_http=bool(self._dev()))
         except (RepairError, DiscoveryError) as exc:
             raise GeneratorError(str(exc)) from exc

@@ -82,7 +82,7 @@ waits 30 seconds, doubling up to 15 minutes, also across a restart; each device 
 | `POST /api/sources/uploads` · `POST /api/sources/install` | Upload an `.osp`, review it, then install with approved permissions. |
 | `POST /api/sources/{id}/approve` · `/disable` · `/enable` · `/rollback` · `DELETE /api/sources/{id}` | Lifecycle, including rollback to the previous version. |
 | `GET|DELETE /api/sources/{id}/session` · `POST /api/sources/{id}/session/validate` | Source session state, disconnect, re-check. |
-| `POST /api/sources/{id}/login` · `GET /api/logins/{id}/frame` · `POST /api/logins/{id}/{input,complete}` · `DELETE /api/logins/{id}` | Use My Session: a screencast login in a Core-owned browser. Raw passwords are never stored. |
+| `POST /api/sources/{id}/login` · `GET /api/logins/{id}/frame` · `POST /api/logins/{id}/{input,complete}` · `DELETE /api/logins/{id}` | Use My Session: a screencast login in a Core-owned browser. Raw passwords are never stored. `409 LOGIN_UNAVAILABLE` also when no browser can be started on the machine. |
 | `GET /api/sources/{id}/health` · `GET /api/sources/{id}/health/state` | Capability health signals and the current state with hysteresis. |
 | `GET /api/registry[?refresh=true&category=Manga&language=AR]` | The Registry set against the library: per plugin `version`, `category` (nullable), `languages` (ordered codes or `Multi`), `trust_label` (claimed), `signed` (a trusted signature verified), `trust_basis` (`signature` | `first_party` | `none`), `effective_trust`, `api`, `state` (`installed`, `available`, `update_available`, `pending_review`, `installed_newer`, `incompatible`), `installed_version`, `plugin_state`, `channel`, `installed_trust`. Repeat `category` or `language` to select several values; `Multi` matches any language. `{"configured": false}` when none is set; **502 `REGISTRY_UNAVAILABLE`** when it cannot be read. Reading changes nothing. |
 | `POST /api/registry/review-package` `{plugin_id, version?}` | Downloads, hash-checks, validates and packaged-tests the package without installing it: `permissions`, `added_permissions`, `tests_passed`, `test_failures`, `effective_trust`, `sha256`, `state`. 422 `REVIEW_REJECTED` (bad hash or signature, requires a newer OneShelf, invalid package). |
@@ -161,11 +161,11 @@ exist. Deleting files is for managers, also as `delete_files` of a shelf route; 
 
 | Route | Purpose |
 |---|---|
-| `POST /api/generator/drafts` · `GET /api/generator/drafts[/{id}]` | Discover a site from a URL; the preview carries recipes, per-capability confidence, the permissions an install would ask for, the domains rejected as ads or analytics, and every fetch discovery made. |
+| `POST /api/generator/drafts` · `GET /api/generator/drafts[/{id}]` | Discover a site from a URL; the preview carries recipes, per-capability confidence, the permissions an install would ask for, the domains rejected as ads or analytics, and every fetch discovery made. A site that does not answer, or whose address the egress policy refuses, is `422 DISCOVERY_FAILED` with `category` `transport` or `not_allowed`; the answer never names the address or where it leads. |
 | `POST /api/generator/drafts/{id}/test` | Run the draft's packaged tests offline against the captured pages. |
 | `POST /api/generator/drafts/{id}/generate` · `/install` | Generate writes a validated `.osp` and reports `installed: false`; installing is a separate call with its own permission approval. |
 | `POST /api/generator/drafts/{id}/submission` | Write a submission bundle to disk. Nothing is published. |
-| `POST /api/generator/repair/{plugin_id}/diagnose` · `/repair/{plugin_id}` · `/repair/{plugin_id}/activate` | Diagnose the installed adapter, produce a validated new version with a selector diff, then activate it explicitly. |
+| `POST /api/generator/repair/{plugin_id}/diagnose` · `/repair/{plugin_id}` · `/repair/{plugin_id}/activate` | Diagnose the installed adapter, produce a validated new version with a selector diff, then activate it explicitly. A site that cannot be read answers as for a draft. |
 | `POST /api/generator/test-source/markup` | Development only: switch the bundled Test Source's markup to exercise repair. 404 unless the Test Source is enabled. |
 
 ## Events

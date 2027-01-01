@@ -5,6 +5,8 @@ import pytest
 from starlette.testclient import TestClient
 
 from oneshelf.api.app import AppConfig, create_app
+from oneshelf.net.http import FetchFailed
+from oneshelf.net.policy import BlockedDestination, DisallowedTarget
 from testsource.server import HOST, BackgroundTestSource
 
 
@@ -95,3 +97,57 @@ def test_repair_diffs_and_validates_before_the_developer_installs(live):
     activated = live.post(f"/api/generator/repair/{plugin_id}/activate",
                           json={"path": repaired["path"], "approved_permissions": permissions})
     assert activated.status_code == 200 and activated.json()["version"] == "0.1.1"
+
+
+# -- a site that cannot be read is an answer, not a fault of OneShelf ------------------------------------------
+
+@pytest.mark.parametrize("address, sentence", [
+    # The Test Source speaks plain HTTP: over https the connection fails before any answer.
+    (f"https://{HOST}/gen/search?q=a&token=s3cret", "did not answer"),
+    (f"ftp://{HOST}/list?token=s3cret", "may not open this address"),
+])
+def test_a_site_that_cannot_be_read_is_said_plainly(live, caplog, address, sentence):
+    answer = start_draft(live, address)
+    assert answer.status_code == 422, answer.text
+    problem = answer.json()["error"]
+    assert problem["code"] == "DISCOVERY_FAILED" and sentence in problem["message"]
+    assert HOST not in answer.text and "s3cret" not in answer.text
+    assert any(record.name == "oneshelf.generator.service" for record in caplog.records)     # why, for the owner
+    assert "s3cret" not in caplog.text
+
+
+def test_a_refused_address_is_not_told_where_it_leads(live, monkeypatch, caplog):
+    async def refuse(url, **_):
+        raise BlockedDestination("inside.example resolves to a non-public address (10.1.2.3)")
+    monkeypatch.setattr("oneshelf.generator.service.discover", refuse)
+    answer = start_draft(live, "https://inside.example/")
+    assert answer.status_code == 422 and answer.json()["error"]["category"] == "not_allowed"
+    assert "inside.example" not in answer.text and "10.1.2.3" not in answer.text and "public" not in answer.text
+    assert "BlockedDestination" in caplog.text
+
+
+@pytest.mark.parametrize("step", ["diagnose", "repair"])
+@pytest.mark.parametrize("trouble, category", [
+    (FetchFailed("TimeoutError: "), "transport"), (BlockedDestination("no addresses for x"), "not_allowed"),
+    (DisallowedTarget("domain not allowlisted: x"), "not_allowed")])
+def test_checking_and_repairing_a_source_say_it_the_same_way(live, monkeypatch, step, trouble, category):
+    draft_id = start_draft(live).json()["id"]
+    live.post(f"/api/generator/drafts/{draft_id}/generate")
+    permissions = live.get(f"/api/generator/drafts/{draft_id}").json()["permissions"]
+    plugin_id = live.post(f"/api/generator/drafts/{draft_id}/install",
+                          json={"approved_permissions": permissions}).json()["plugin_id"]
+
+    async def fail(*_, **__):
+        raise trouble
+    monkeypatch.setattr(f"oneshelf.generator.service.{step}", fail)
+    answer = live.post(f"/api/generator/repair/{plugin_id}" + ("/diagnose" if step == "diagnose" else ""))
+    assert answer.status_code == 422, answer.text
+    assert (answer.json()["error"]["code"], answer.json()["error"]["category"]) == ("DISCOVERY_FAILED", category)
+
+
+def test_a_fault_of_oneshelf_itself_is_not_dressed_up_as_the_site(live, monkeypatch):
+    async def fault(*_, **__):
+        raise KeyError("a mistake in the code")
+    monkeypatch.setattr("oneshelf.generator.service.discover", fault)
+    with pytest.raises(KeyError):
+        start_draft(live)

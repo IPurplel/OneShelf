@@ -1,5 +1,7 @@
 """Sources management API (Master §10, §13, §21 surfaces) on top of C3 services."""
 import pytest
+from playwright.async_api import BrowserType
+from playwright.async_api import Error as PlaywrightError
 from starlette.testclient import TestClient
 
 from oneshelf.api.app import AppConfig, create_app
@@ -151,3 +153,22 @@ def test_login_api_flow_with_test_source(tmp_path):
     finally:
         stop.set()
         thread.join(10)
+
+
+@pytest.mark.parametrize("fault, answered", [(PlaywrightError("Executable doesn't exist at /somewhere/chrome"), 409),
+                                             (KeyError("a mistake in the code"), None)])
+def test_signing_in_says_so_when_no_browser_can_be_started(api, monkeypatch, caplog, fault, answered):
+    client, tmp_path = api
+    review = upload(client, tmp_path)
+    client.post("/api/sources/install", json={"upload_id": review["upload_id"], "approved_permissions": review["permissions"]})
+
+    async def refuse(self, **_):
+        raise fault
+    monkeypatch.setattr(BrowserType, "launch", refuse)
+    if answered is None:                                       # any other fault stays one, in the log as in the answer
+        with pytest.raises(KeyError):
+            client.post(f"/api/sources/{TS}/login")
+        return
+    answer = client.post(f"/api/sources/{TS}/login")
+    assert answer.status_code == answered and answer.json()["error"]["code"] == "LOGIN_UNAVAILABLE"
+    assert "/somewhere" not in answer.text and "/somewhere/chrome" in caplog.text
