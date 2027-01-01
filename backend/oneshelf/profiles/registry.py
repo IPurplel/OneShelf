@@ -134,12 +134,12 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/tracks/{track_id}/catalog/refresh"): _S,
     ("POST", "/api/tracks/{track_id}/catalog/trust"): _S,
     ("GET", "/api/tracks/{track_id}/languages"): _S,
-    ("POST", "/api/mappings/merge"): _M,
-    ("POST", "/api/mappings/split"): _M,
-    ("POST", "/api/mappings/unlink"): _M,
+    ("POST", "/api/mappings/merge"): _S,                   # corrects the library for everybody, like those below
+    ("POST", "/api/mappings/split"): _S,
+    ("POST", "/api/mappings/unlink"): _S,
     ("POST", "/api/mappings/never-match"): _S,
-    ("GET", "/api/maintenance/reclassification"): _M,
-    ("POST", "/api/maintenance/reclassification"): _M,
+    ("GET", "/api/maintenance/reclassification"): _S,
+    ("POST", "/api/maintenance/reclassification"): _S,
     # The shelf and what a person keeps with it
     ("GET", "/api/shelf"): _P,
     ("POST", "/api/shelf/batch"): _P,
