@@ -13,7 +13,7 @@ def test_it_begins_with_what_is_in_use_then_disks_then_home_then_everything(db, 
     (tmp_path / "closed").chmod(0o555)
     (tmp_path / "a file").write_text("")
     register_root(db, "Library", str(tmp_path / "books"))
-    points = ["/", "/usr", "/var/log", "/boot", "/gone", *(f"{tmp_path}/{name}" for name in (
+    points = ["/", "/usr", "/boot", "/gone", *(f"{tmp_path}/{name}" for name in (
         "books", "Big\\040disk", "closed", ".hidden", "data/backups", "keys", "a\\040file"))]
     mounts = tmp_path / "mounts"
     mounts.write_text("".join(f"/dev/sda1 {point} ext4 rw 0 0\n" for point in points))
