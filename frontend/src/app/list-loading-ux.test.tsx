@@ -19,10 +19,10 @@ const cases = [
   { name: "Sources", path: "/api/sources", component: SourcesScreen, empty: { sources: [] },
     emptyText: { en: "No sources", ar: "لا مصادر" } },
   { name: "Storage", path: "/api/storage", component: StoragePanel, empty: { roots: [] },
-    emptyText: { en: "No storage locations yet.", ar: "لا توجد مواقع تخزين بعد." } },
+    emptyText: { en: "no folder for its files yet", ar: "لا مجلد لملفات ون شيلف بعد" } },
   { name: "Backup", path: "/api/backups", component: BackupPanel,
     empty: { backups: [], due: false, location_warning: null },
-    emptyText: { en: "No backups yet.", ar: "لا نسخ بعد." } },
+    emptyText: { en: "No copies yet.", ar: "لا نسخ بعد." } },
 ] as const;
 
 afterEach(() => vi.unstubAllGlobals());
@@ -41,8 +41,9 @@ describe("I-62 pending list states", () => {
       expect(document.querySelector(".is-loading")).toHaveTextContent(
         case_.language === "en" ? "Loading" : "جارٍ التحميل");
       if (case_.name === "Following") expect(screen.queryByRole("button", { name: /Check all|تحقّق من الكل/i })).toBeNull();
+      // Nothing can be started about a list that is not there yet.
       if (case_.name === "Backup" || case_.name === "Storage")
-        expect(screen.getAllByRole("button").filter(button => button.classList.contains("button"))[0]).toBeDisabled();
+        for (const button of screen.queryAllByRole("button")) expect(button).toBeDisabled();
       answer(Response.json(case_.empty));
       await waitFor(() => expect(document.querySelector(".is-loading")).toBeNull());
       expect(screen.getByText(new RegExp(case_.emptyText[case_.language]))).toBeInTheDocument();
@@ -56,7 +57,7 @@ describe("I-62 pending list states", () => {
       }));
       renderWithProviders(<Component />, { language: case_.language });
       expect(await screen.findByRole("alert")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Try again|أعد المحاولة/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Try again|أعد المحاولة|حاول مرة أخرى/i })).toBeInTheDocument();
       expect(document.querySelector(".is-loading")).toBeNull();
     });
 });

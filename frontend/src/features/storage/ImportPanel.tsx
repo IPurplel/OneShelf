@@ -1,175 +1,112 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 
 import { ApiError, api, apiFetch } from "@/api/client";
-import { useI18n } from "@/i18n/i18n";
+import { Button, LinkButton } from "@/components/Button";
+import { TextField } from "@/components/Field";
 import { FilePicker } from "@/components/FilePicker";
-import { apiErrorText } from "@/i18n/apiErrors";
-
-type Suggestion = { work_id: string; title: string; tier: string; content_type: string | null; confident: boolean };
+import { Notice } from "@/components/Notice";
+import { Skeleton } from "@/components/Skeleton";
+import { languageLabel } from "@/features/search/scopes";
+import { Choice } from "@/features/settings/Choice";
+import { Panel } from "@/features/settings/Panel";
+import { useI18n } from "@/i18n/i18n";
 
 type Review = {
-  upload_id: string;
-  format: string;
-  suggested_title: string;
-  language: string | null;
-  page_count: number | null;
-  warnings: string[];
-  suggestions: Suggestion[];
+  upload_id: string; format: string; suggested_title: string; language: string | null; page_count: number | null; warnings: string[];
+  suggestions: { work_id: string; title: string; confident: boolean }[];
 };
 
 /**
- * Import (Master §37, §32.14).
- *
- * The file is reviewed before anything is written: format, pages, and any work it might belong to. An
- * association is always offered as a choice — never decided for you — and Copy is the default, so the
- * file you picked stays where it is.
+ * A file of one's own. It is looked at before anything is written, and where it belongs is asked, never decided. It is
+ * copied: the file that was picked stays where it is.
  */
 export function ImportPanel() {
-  const { t, language, tn } = useI18n();
+  const { t, tn, language, errorText } = useI18n();
   const [review, setReview] = useState<Review | null>(null);
   const [title, setTitle] = useState("");
-  const [target, setTarget] = useState<string>("new");
+  const [target, setTarget] = useState("new");
+  const [untitled, setUntitled] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [doneWorkId, setDoneWorkId] = useState<string | null>(null);
-  const [titleTouched, setTitleTouched] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const [pickerKey, setPickerKey] = useState(0);
-
   const [reviewing, setReviewing] = useState(false);
   const [importing, setImporting] = useState(false);
   const generation = useRef(0);
   const submitting = useRef(false);
-  const titleInput = useRef<HTMLInputElement>(null);
-  const titleError = target === "new" && titleTouched && title.trim().length === 0;
+  const form = useRef<HTMLFormElement>(null);
   useEffect(() => () => { generation.current++; }, []);
 
   const choose = async (file: File) => {
     if (submitting.current) return;
-    const current = ++generation.current;
+    const mine = ++generation.current;
     setReview(null);
     setReviewing(true);
     setProblem(null);
-    setDoneWorkId(null);
-    setTitleTouched(false);
+    setDone(null);
+    setUntitled(false);
     try {
       const response = await apiFetch(`/api/import/uploads?filename=${encodeURIComponent(file.name)}`, {
-        method: "POST", credentials: "same-origin", body: file,
-        headers: { "Content-Type": "application/octet-stream" },
+        method: "POST", credentials: "same-origin", body: file, headers: { "Content-Type": "application/octet-stream" },
       });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new ApiError(response.status, payload?.error?.code ?? "IMPORT_REJECTED",
-                           payload?.error?.message ?? t("state.offline"));
-      }
-      if (current !== generation.current) return;
-      const reviewed = payload as Review;
+      const answer = await response.json();
+      if (!response.ok) throw new ApiError(response.status, answer?.error?.code ?? "IMPORT_REJECTED", answer?.error?.message ?? t("state.offline"));
+      if (mine !== generation.current) return;
+      const reviewed = answer as Review;
       setReview(reviewed);
       setTitle(reviewed.suggested_title);
-      const confident = reviewed.suggestions.find((candidate) => candidate.confident);
-      setTarget(confident ? confident.work_id : "new");
-    } catch (error) {
-      if (current === generation.current) setProblem(apiErrorText(error, language, t));
-    } finally {
-      if (current === generation.current) setReviewing(false);
+      setTarget(reviewed.suggestions.find((each) => each.confident)?.work_id ?? "new");
+    } catch (failure) {
+      if (mine === generation.current) setProblem(errorText(failure));
     }
+    if (mine === generation.current) setReviewing(false);
   };
 
-  const importFile = async () => {
+  const add = async () => {
     if (review === null || submitting.current) return;
-    if (target === "new" && !title.trim()) {
-      setTitleTouched(true);
-      titleInput.current?.focus();
-      requestAnimationFrame(() => titleInput.current?.scrollIntoView?.({ block: "center" }));
+    if (target === "new" && title.trim() === "") {
+      setUntitled(true);
+      form.current?.querySelector<HTMLInputElement>('input[type="text"]')?.focus();
       return;
     }
     submitting.current = true;
     setImporting(true);
     setProblem(null);
     try {
-      const outcome = await api.post<{ work_id: string }>("/api/import", {
-        upload_id: review.upload_id,
-        mode: "copy",                                   // §37: Copy is the default; Move is explicit
-        work_id: target === "new" ? undefined : target,
-        title: target === "new" ? title.trim() : undefined,
-        language: review.language ?? undefined,
+      const { work_id } = await api.post<{ work_id: string }>("/api/import", {
+        upload_id: review.upload_id, mode: "copy", language: review.language ?? undefined,
+        ...(target === "new" ? { title: title.trim() } : { work_id: target }),
       });
       setReview(null);
-      setDoneWorkId(outcome.work_id);
-      setPickerKey((current) => current + 1);
-    } catch (error) {
-      setProblem(apiErrorText(error, language, t));
-    } finally {
-      submitting.current = false;
-      setImporting(false);
+      setDone(work_id);
+      setPickerKey((key) => key + 1);
+    } catch (failure) {
+      setProblem(errorText(failure));
     }
+    submitting.current = false;
+    setImporting(false);
   };
 
   return (
-    <section className="paper">
-      <h2>{t("import.title")}</h2>
-      <p className="firstrun__lede">{t("import.help")}</p>
-
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {reviewing && <p role="status">{t("state.loading")}</p>}
-      {doneWorkId !== null && (
-        <div className="notice import__success" role="status">
-          <span>{t("import.done")}</span>
-          <Link className="button" to={`/works/${encodeURIComponent(doneWorkId)}`}>{t("import.openWork")}</Link>
-        </div>
-      )}
-
-      <FilePicker key={pickerKey} label={t("import.choose")} accept=".cbz,.pdf,.epub" disabled={importing}
-                  onChoose={(file) => void choose(file)} />
-
-      {review !== null && (
-        <div className="import__review">
-          <p className="cards__meta">
+    <Panel id="import" title={t("import.title")} help={t("import.help")}>
+      <FilePicker key={pickerKey} label={t("import.choose")} accept=".cbz,.pdf,.epub" disabled={importing} onChoose={(file) => void choose(file)} />
+      {problem && <Notice kind="problem">{problem}</Notice>}
+      {reviewing && <Skeleton count={2} />}
+      {done && <Notice kind="success" action={<LinkButton to={`/works/${encodeURIComponent(done)}`}>{t("import.openWork")}</LinkButton>}>{t("import.done")}</Notice>}
+      {review && (
+        <form ref={form} className="stack" noValidate onSubmit={(event) => { event.preventDefault(); void add(); }}>
+          <p className="import__facts">
             <span>{review.format.toUpperCase()}</span>
             {review.page_count !== null && <span>{tn("import.pages", review.page_count)}</span>}
-            {review.language && <span>{review.language}</span>}
+            {review.language && <span>{languageLabel(review.language, language)}</span>}
           </p>
-
-          {review.warnings.map((warning) => (
-            <p key={warning} className="notice notice--problem">{warning}</p>
-          ))}
-
-          {review.suggestions.length > 0 && (
-            <fieldset className="panel__group" role="radiogroup" aria-label={t("import.where")}>
-              <legend>{t("import.where")}</legend>
-              {review.suggestions.map((suggestion) => (
-                <label key={suggestion.work_id} className="panel__choice">
-                  <input type="radio" name="target" value={suggestion.work_id} checked={target === suggestion.work_id}
-                         onChange={() => setTarget(suggestion.work_id)} />
-                  <span>{suggestion.title}</span>
-                </label>
-              ))}
-              <label className="panel__choice">
-                <input type="radio" name="target" value="new" checked={target === "new"}
-                       onChange={() => setTarget("new")} />
-                <span>{t("import.newWork")}</span>
-              </label>
-            </fieldset>
-          )}
-
-          {target === "new" && (
-            <div className="field__label">
-              <label htmlFor="import-title">{t("import.titleField")}</label>
-              <input id="import-title" ref={titleInput} type="text" className="field" value={title}
-                     aria-invalid={titleError} aria-describedby={titleError ? "import-title-error" : undefined}
-                     onChange={(event) => setTitle(event.target.value)} />
-              {titleError && <span id="import-title-error" className="field__error" role="alert">
-                {t("import.titleRequired")}
-              </span>}
-            </div>
-          )}
-
-          <div className="firstrun__actions">
-            <button type="button" className="button button--primary" disabled={importing} aria-busy={importing} onClick={() => void importFile()}>
-              {t("import.action")}
-            </button>
-          </div>
-        </div>
+          {review.warnings.map((warning) => <Notice key={warning}>{warning}</Notice>)}
+          {review.suggestions.length > 0 && <Choice label={t("import.where")} value={target} onChange={setTarget} options={[
+            ...review.suggestions.map((each) => ({ value: each.work_id, label: each.title, hint: t("import.addTo") })),
+            { value: "new", label: t("import.newWork"), hint: t("import.newWork.hint") }]} />}
+          {target === "new" && <TextField label={t("import.titleField")} problem={untitled && title.trim() === "" ? t("import.titleRequired") : null} value={title} onChange={setTitle} />}
+          <div className="panel__actions"><Button type="submit" variant="primary" busy={importing}>{t("import.action")}</Button></div>
+        </form>
       )}
-    </section>
+    </Panel>
   );
 }

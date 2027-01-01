@@ -33,6 +33,7 @@
 
 .details { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: var(--space-2) var(--space-5); }
 .details dt { color: var(--muted); }
+.details__pair { display: contents; }
 
 .filepicker { cursor: pointer; }
 .filepicker__control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-weight: 400; }

@@ -5,7 +5,7 @@ import {
   Leaf, Library, List, ListOrdered, Lock, LogOut, Maximize2, Minimize2, Moon, MoreHorizontal, Pin, Play, Plus, Quote, Rocket, Search,
   Settings, SlidersHorizontal, Square, Star, Tag, Trash2, User, Users, X,
 } from "lucide-react";
-import { Copy, MonitorSmartphone, Pencil, RefreshCw, Share2 } from "lucide-react";
+import { Archive, Copy, MonitorSmartphone, Pencil, RefreshCw, Share2 } from "lucide-react";
 
 const ICONS = {
   home: Home, search: Search, shelf: Library, read: BookOpen, following: Bookmark, downloads: Download, sources: Globe,
@@ -16,7 +16,7 @@ const ICONS = {
   discover: Compass, check: Check, flame: Flame, quote: Quote, plus: Plus, play: Play, clock: Clock, eye: Eye, eyeOff: EyeOff, lock: Lock,
   language: Languages, person: User, people: Users, leave: LogOut,
   book: BookOpen, leaf: Leaf, cat: Cat, rocket: Rocket, moon: Moon, coffee: Coffee, crown: Crown,
-  edit: Pencil, devices: MonitorSmartphone, refresh: RefreshCw, copy: Copy, share: Share2,
+  edit: Pencil, devices: MonitorSmartphone, refresh: RefreshCw, backup: Archive, copy: Copy, share: Share2,
 } satisfies Record<string, ComponentType<{ size?: number; strokeWidth?: number }>>;
 
 export type IconName = keyof typeof ICONS;

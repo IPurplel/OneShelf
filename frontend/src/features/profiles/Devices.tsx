@@ -8,6 +8,7 @@ import { Sheet } from "@/components/Sheet";
 import { Skeleton } from "@/components/Skeleton";
 import { toast } from "@/components/Toast";
 import { useI18n } from "@/i18n/i18n";
+import { deviceName } from "./deviceName";
 
 type Session = { id: string; label: string; created_at: string; last_active_at: string; current: boolean };
 
@@ -16,10 +17,6 @@ export function Devices({ onClose }: { onClose: () => void }) {
   const { t, date, errorText } = useI18n();
   const { data, error, reload } = useResource<{ sessions: Session[] }>("/api/profiles/sessions");
   const [ending, setEnding] = useState<string | null>(null);
-  const name = (label: string) => {
-    const [browser, system] = label.split(" · ");
-    return system ? t("account.devices.on", { browser: browser!, system }) : label;
-  };
   const end = async (id: string) => {
     setEnding(id);
     try {
@@ -39,12 +36,12 @@ export function Devices({ onClose }: { onClose: () => void }) {
         {sessions.map((each) => (
           <li key={each.id} className="people__row">
             <span className="people__who">
-              <span className="people__name">{name(each.label)}</span>
+              <span className="people__name">{deviceName(each.label, t)}</span>
               <span className="people__note">{each.current ? t("account.devices.here")
                 : t("account.devices.active", { date: date(each.last_active_at, { dateStyle: "medium", timeStyle: "short" }) })}</span>
             </span>
             {!each.current && (
-              <Button busy={ending === each.id} aria-label={t("account.devices.endOf", { device: name(each.label) })} onClick={() => void end(each.id)}>
+              <Button busy={ending === each.id} aria-label={t("account.devices.endOf", { device: deviceName(each.label, t) })} onClick={() => void end(each.id)}>
                 {t("account.devices.end")}
               </Button>
             )}

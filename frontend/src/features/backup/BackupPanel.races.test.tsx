@@ -38,10 +38,10 @@ it("keeps B's preflight after a closed A request resolves late", async () => {
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
   await user.click(within(rows[1]!).getByRole("button", { name: "Restore" }));
   const dialog = screen.getByRole("dialog");
-  expect(await within(dialog).findByText("222 works")).toBeInTheDocument();
+  expect(await within(dialog).findByText("222")).toBeInTheDocument();
   await act(async () => a.resolve(json(preflight(111))));
-  expect(within(dialog).getByText("222 works")).toBeInTheDocument();
-  expect(within(dialog).queryByText("111 works")).toBeNull();
+  expect(within(dialog).getByText("222")).toBeInTheDocument();
+  expect(within(dialog).queryByText("111")).toBeNull();
   expect(calls).toEqual(["/backups/A.zip", "/backups/B.zip"]);
 });
 
@@ -60,10 +60,10 @@ it("ignores a late A error while B is open", async () => {
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
   await user.click(within(rows[1]!).getByRole("button", { name: "Restore" }));
   const dialog = screen.getByRole("dialog");
-  await within(dialog).findByText("222 works");
+  await within(dialog).findByText("222");
   await act(async () => a.resolve(json({ error: { message: "Old A failed" } }, 503)));
   expect(within(dialog).queryByText("Old A failed")).toBeNull();
-  expect(within(dialog).getByText("222 works")).toBeInTheDocument();
+  expect(within(dialog).getByText("222")).toBeInTheDocument();
 });
 
 it("ignores the first generation when the same archive is reopened", async () => {
@@ -81,10 +81,10 @@ it("ignores the first generation when the same archive is reopened", async () =>
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
   await user.click(within(row).getByRole("button", { name: "Restore" }));
   const dialog = screen.getByRole("dialog");
-  await within(dialog).findByText("222 works");
+  await within(dialog).findByText("222");
   await act(async () => old.resolve(json(preflight(111))));
-  expect(within(dialog).getByText("222 works")).toBeInTheDocument();
-  expect(within(dialog).queryByText("111 works")).toBeNull();
+  expect(within(dialog).getByText("222")).toBeInTheDocument();
+  expect(within(dialog).queryByText("111")).toBeNull();
 });
 
 it("locks Replace restore during a pending request and unlocks after failure", async () => {
@@ -101,17 +101,17 @@ it("locks Replace restore during a pending request and unlocks after failure", a
   const rows = await screen.findAllByRole("listitem");
   await user.click(within(rows[0]!).getByRole("button", { name: "Restore" }));
   const dialog = screen.getByRole("dialog");
-  await within(dialog).findByText("2 works");
-  await user.click(within(dialog).getByRole("radio", { name: /replace my library/i }));
+  await within(dialog).findByText("2");
+  await user.click(within(dialog).getByRole("radio", { name: /takes its place/i }));
   const button = within(dialog).getByRole("button", { name: "Restore" });
   await user.dblClick(button);
   expect(attempts).toBe(1);
-  expect(button).toBeDisabled();
+  expect(button).toHaveAttribute("aria-disabled", "true");
   button.focus();
   await user.keyboard("{Enter}{Enter}");
   expect(attempts).toBe(1);
   await act(async () => pending.resolve(json({ error: { message: "Retry restore" } }, 503)));
-  await waitFor(() => expect(button).toBeEnabled());
+  await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
   await user.click(button);
   expect(attempts).toBe(2);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -16,7 +16,7 @@ import { fieldOf } from "./accountProblem";
  * A new password, for oneself or, as an account manager, for somebody else. Whoever asks proves who they are with their
  * own password first, also when it is about another account.
  */
-export function PasswordDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+export function PasswordDialog({ account, onClose, onSaved }: { account: Account; onClose: () => void; onSaved?: () => void }) {
   const { t, errorText } = useI18n();
   const { account: me, accounts, refresh } = useAccounts();
   const own = account.id === me.id;
@@ -37,6 +37,7 @@ export function PasswordDialog({ account, onClose }: { account: Account; onClose
       await change();
       await refresh();
       toast.success(done);
+      onSaved?.();
       onClose();
     } catch (error) {
       const field = fieldOf(error);

@@ -1,11 +1,61 @@
-.settings__layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
-.settings__panel { min-inline-size: 0; max-inline-size: 76ch; }
-.settings__panel, .settings__general { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-.settings__navRail { min-inline-size: 0; }
-@media (max-width: 899px) {
-  .settings__layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-  .settings__navRail { display: flex; align-items: center; gap: var(--space-1); }
-  .settings__navRail > .tabs { flex: 1; min-inline-size: 0; }
+.settings { inline-size: min(100%, 1120px); margin-inline: auto; }
+.settings__page { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-5); min-inline-size: 0; }
+@media (min-width: 900px) {
+  .settings { grid-template-columns: 280px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+  .settings__nav { position: sticky; inset-block-start: calc(var(--topbar) + var(--space-5)); display: grid; gap: var(--space-3); }
+  .settings__page { padding-block-start: calc(var(--target) + var(--space-3)); }
+  .settings__groups .links__link { min-block-size: 50px; }
 }
-.settings__navStep { flex: none; inline-size: var(--target); block-size: var(--target); border-radius: var(--radius-control); font-size: 24px; text-align: center; }
-.settings__navStep:hover { background: var(--hover); }
+.settings__groups .links__link[aria-current] { background: var(--pine-soft); font-weight: 600; }
+.settings__groups .links__link[aria-current] > svg { color: var(--pine); }
+
+/* One subject: its words above, then one thing under the other. */
+.panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); scroll-margin-block-start: calc(var(--topbar) + var(--space-4)); }
+.panel > *, .panel > * + p, .panel > p + * { margin-block: 0; }
+.panel__words { display: grid; gap: 2px; }
+.panel__help { color: var(--muted); max-inline-size: 65ch; }
+.panel__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+
+/* One of a few. A line breaks only where not even the single words fit side by side. */
+.choice { min-inline-size: 0; }
+.choice > legend { margin-block-end: var(--space-2); padding: 0; font-weight: 500; }
+.choice__row { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius-control); background: var(--sunken); }
+.choice__row > label { position: relative; display: grid; flex: 1 1 0; place-items: center; min-inline-size: min-content; min-block-size: var(--target); padding: var(--space-1) var(--space-3); border-radius: calc(var(--radius-control) - 3px); color: var(--muted); font-weight: 500; text-align: center; cursor: pointer; }
+.choice__row > label:has(:checked) { background: var(--surface); color: var(--ink); }
+[data-resolved-theme="dark"] .choice__row > label:has(:checked) { background: var(--pine-soft); }
+.choice__row > label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: -3px; }
+.choice__row input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.choice__list { display: grid; }
+.choice__list > label { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-3); align-items: start; padding-block: var(--space-3); font-weight: 500; cursor: pointer; }
+.choice__list input { inline-size: 20px; block-size: 20px; margin-block-start: 2px; accent-color: var(--pine); }
+.choice__hint { display: block; color: var(--muted); font-size: var(--text-s); font-weight: 400; }
+
+.number { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-4); }
+.number__label { font-weight: 500; }
+.number__box { display: flex; align-items: center; gap: var(--space-2); }
+.number__box > .field { inline-size: 88px; text-align: center; font-variant-numeric: tabular-nums; }
+.number__unit { min-inline-size: 1.6em; color: var(--muted); }
+.number__problem { grid-column: 1 / -1; justify-self: start; }
+
+.fold { border-block-start: 1px solid var(--line); margin-block-end: calc(-1 * var(--space-3)); }
+.fold__button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); inline-size: 100%; min-block-size: 52px; font-weight: 500; text-align: start; cursor: pointer; }
+.fold__button > svg { flex: none; color: var(--muted); rotate: 90deg; }
+.fold__button[aria-expanded="true"] > svg { rotate: -90deg; }
+.fold__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding-block: var(--space-2) var(--space-4); }
+
+/* Things with a name, a line about them and what can be done with them. */
+.rows__row { display: flex; align-items: center; gap: var(--space-4); padding-block: var(--space-3); }
+.rows__row + .rows__row { border-block-start: 1px solid var(--line); }
+.rows__row:first-child { padding-block-start: 0; }
+.rows__row:last-child { padding-block-end: 0; }
+.rows__words { display: grid; flex: 1; gap: 4px; min-inline-size: 0; }
+.rows__name { font-weight: 500; }
+.rows__note { color: var(--muted); font-size: var(--text-s); }
+.rows__bad { color: var(--danger); font-size: var(--text-s); }
+.rows__words > .bar { margin-block: 2px; max-inline-size: 360px; }
+.rows__words > .bar > span { background: var(--muted); }
+.import__facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); color: var(--muted); }
+.remote__host { font-size: var(--text-l); font-weight: 600; overflow-wrap: anywhere; }
+.remote__code { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: var(--text-l); overflow-wrap: anywhere; }
+.restore__source { display: block; }
+.restore__asks { padding-inline-start: var(--space-5); list-style: disc; color: var(--muted); }
