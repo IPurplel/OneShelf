@@ -222,8 +222,7 @@ def house(source_server, tmp_path_factory):
                          moving_in(house, sara, "Sara", "paged", library))
         house.people["Omar"] = living(house, first, library)
         ready = second.without_ids()
-        for _ in range(2):                              # the second time as the first: a search is then remembered
-            house.quiet["before"] = answers(house.people["Omar"], ready, kinds=("personal", "mixed"))
+        house.quiet["before"] = answers(house.people["Omar"], ready, kinds=("personal", "mixed"))
         house.people["Sara"] = living(house, second, library)
         house.quiet["after"] = answers(house.people["Omar"], ready, kinds=("personal", "mixed"))
         yield house

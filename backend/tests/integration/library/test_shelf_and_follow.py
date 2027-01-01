@@ -413,7 +413,8 @@ def test_a_check_that_fails_leaves_a_diagnostic_saying_why(library, follow, db, 
     assert entries, "a failed Follow check left no diagnostic at all"
     entry = entries[-1]
     assert entry["category"] == "health"
-    assert work_id in entry["message"] and "no_listing" in entry["message"]
+    assert "mangadex" in entry["message"] and "no_listing" in entry["message"]
+    assert work_id not in entry["message"]                  # whoever reads the log need not be whoever follows it
 
 
 # -- I-100 (BE-010): a Follow made before any trusted catalog does not flood ------------------------------

@@ -1,8 +1,9 @@
 """Local-first search with progressive live enrichment (Master §6.1, §7; INV-27).
 
 Local results are shown immediately and are never cleared while live sources are still working. Each
-source reports its own state (pending, cached, done, failed with a category) and can be retried on its
-own. Nothing about the query is written to the library database.
+source reports its own state (pending, done, failed with a category) and can be retried on its own. An
+answer that was kept reads like a fresh one: otherwise it would tell that somebody at home searched for
+this before. Nothing about the query is written to the library database.
 """
 from __future__ import annotations
 
@@ -25,9 +26,9 @@ from oneshelf.search.index import FTS_CANDIDATE_LIMIT, LIKE_CANDIDATE_LIMIT, sea
 from oneshelf.search.normalize import search_keys
 from oneshelf.search.presentation import work_cover
 
-# What a source's search is cached as: its first page (below). Distinct from the old whole-list entries, which
-# were written under "search" and are left to expire.
-SEARCH_KIND = "search-first-page"
+# What a source's search is cached as: its first page (below) and whether that was all. Entries of earlier versions,
+# written under "search" and "search-first-page", are left to expire.
+SEARCH_KIND = "search-page"
 # A search reads one page of each source. The person sees the fifty best across every source, so later pages
 # were never shown, yet each one waited its turn under the source's rate (arXiv: five pages, 13 s).
 SEARCH_PAGES = (0, 1)
@@ -67,7 +68,7 @@ class SearchUpdate:
 
     @property
     def sources_done(self) -> int:
-        return sum(1 for s in self.source_status.values() if s["state"] in ("done", "cached"))
+        return sum(1 for s in self.source_status.values() if s["state"] == "done")
 
     @property
     def sources_failed(self) -> int:
@@ -257,18 +258,20 @@ class SearchService:
 
     # -- source execution --------------------------------------------------------------------------
 
-    def _cached(self, source_id: str, version: str, key: str) -> list[LiveListing] | None:
+    def _cached(self, source_id: str, version: str, key: str) -> tuple[list[LiveListing], bool] | None:
+        """What the source answered lately, and whether that was all it had."""
         payload = self.cache.get(source_id, version, SEARCH_KIND, key)
-        return None if payload is None else [LiveListing(**item) for item in payload["listings"]]
+        return None if payload is None else ([LiveListing(**item) for item in payload["listings"]], payload["complete"])
 
     async def _run_source(self, state: _QueryState, source_id: str, version: str, query: str, key: str,
                           refresh: bool) -> None:
         if not refresh:
             cached = self._cached(source_id, version, key)
             if cached is not None:
-                for entry in cached:
+                entries, complete = cached
+                for entry in entries:
                     state.listings[(entry.source_id, entry.listing_key)] = entry
-                state.status[source_id] = {"state": "cached"}
+                state.status[source_id] = {"state": "done", "complete": complete}
                 return
         try:
             result: ListResult = await self.sources.run(source_id, "search", {"query": query},
@@ -296,7 +299,8 @@ class SearchService:
         if result.complete or not result.evidence.issues:
             # A first page read cleanly is the whole answer search asks for. One with problems is not reused:
             # it would hide what went wrong for the cache's lifetime.
-            self.cache.put(source_id, version, SEARCH_KIND, key, {"listings": [asdict(e) for e in entries]})
+            self.cache.put(source_id, version, SEARCH_KIND, key, {"listings": [asdict(e) for e in entries],
+                                                                     "complete": result.complete})
         state.status[source_id] = {"state": "done", "complete": result.complete}
 
     # -- public API --------------------------------------------------------------------------------
