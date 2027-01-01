@@ -38,9 +38,13 @@
 .number__problem { grid-column: 1 / -1; justify-self: start; }
 
 .fold { border-block-start: 1px solid var(--line); margin-block-end: calc(-1 * var(--space-3)); }
+.fold:has(+ .fold) { margin-block-end: 0; }
 .fold__button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); inline-size: 100%; min-block-size: 52px; font-weight: 500; text-align: start; cursor: pointer; }
 .fold__button > svg { flex: none; color: var(--muted); rotate: 90deg; }
 .fold__button[aria-expanded="true"] > svg { rotate: -90deg; }
+/* The icon is mirrored there, so it turns the other way. */
+[dir="rtl"] .fold__button > svg { rotate: -90deg; }
+[dir="rtl"] .fold__button[aria-expanded="true"] > svg { rotate: 90deg; }
 .fold__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding-block: var(--space-2) var(--space-4); }
 
 /* Things with a name, a line about them and what can be done with them. */

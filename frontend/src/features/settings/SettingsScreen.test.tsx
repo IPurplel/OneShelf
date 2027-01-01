@@ -50,7 +50,7 @@ describe("The groups of the settings", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
   });
 
-  it.each([["storage", "Downloads and storage"], ["developer", "Advanced"], ["nonsense", "Look and language"], ["sources", "Sources"]])(
+  it.each([["storage", "Downloads and storage"], ["developer", "Add sources"], ["nonsense", "Look and language"], ["sources", "Sources"]])(
     "still open at the old address /settings/%s", async (section, title) => {
       renderApp({ route: `/settings/${section}` });
       expect(await screen.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();

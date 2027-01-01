@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react";
 
 /** Whether OneShelf answers. Learned from the requests the interface makes anyway; it asks by itself only while it does not. */
 const ASK_AGAIN_MS = 4000;
+/** Something in front of OneShelf (a proxy, a tunnel) that answers for it because it could not reach it. */
+export const inItsPlace = (status: number) => status >= 502 && status <= 504;
 let reachable = true;
 let asking = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -17,8 +19,7 @@ function set(next: boolean) {
 async function ask() {
   if (asking) return;
   asking = true;
-  // Something in front of OneShelf that answers for it (502 to 504) is not OneShelf.
-  const answers = await fetch("/api/health", { cache: "no-store" }).then((response) => response.status < 502 || response.status > 504, () => false);
+  const answers = await fetch("/api/health", { cache: "no-store" }).then((response) => !inItsPlace(response.status), () => false);
   asking = false;
   set(answers);
   if (!answers) { if (timer !== null) clearTimeout(timer); timer = setTimeout(() => { void ask(); }, ASK_AGAIN_MS); }

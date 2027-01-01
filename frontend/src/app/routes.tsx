@@ -16,6 +16,7 @@ const FirstRunScreen = lazy(() => import("@/features/firstrun/FirstRunScreen").t
 const FollowingScreen = lazy(() => import("@/features/following/FollowingScreen").then(m => ({ default: m.FollowingScreen })));
 const SettingsScreen = lazy(() => import("@/features/settings/SettingsScreen").then(m => ({ default: m.SettingsScreen })));
 const SourcesScreen = lazy(() => import("@/features/sources/SourcesScreen").then(m => ({ default: m.SourcesScreen })));
+const AddSourcesScreen = lazy(() => import("@/features/sources/AddSourcesScreen").then(m => ({ default: m.AddSourcesScreen })));
 const ReadRoute = lazy(readerRoute);
 const MeScreen = lazy(() => import("@/features/me/MeScreen").then(m => ({ default: m.MeScreen })));
 const StatsScreen = lazy(() => import("@/features/stats/StatsScreen").then(m => ({ default: m.StatsScreen })));
@@ -50,6 +51,7 @@ export const routes: AppRoute[] = [
   { path: "/me", element: <MeScreen /> },
   { path: "/downloads", element: <DownloadsScreen /> },
   { path: "/sources", element: <SourcesScreen /> },
+  { path: "/sources/add/:way?", element: <AddSourcesScreen /> },
   { path: "/settings", element: <SettingsScreen /> },
   { path: "/settings/:section", element: <SettingsScreen /> },
   { path: "/first-run", element: <FirstRunScreen /> },

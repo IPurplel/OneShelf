@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { ApiError, api, apiFetch } from "@/api/client";
+import { answerOf, api, apiFetch } from "@/api/client";
 import { Button, LinkButton } from "@/components/Button";
 import { TextField } from "@/components/Field";
 import { FilePicker } from "@/components/FilePicker";
@@ -48,10 +48,9 @@ export function ImportPanel() {
       const response = await apiFetch(`/api/import/uploads?filename=${encodeURIComponent(file.name)}`, {
         method: "POST", credentials: "same-origin", body: file, headers: { "Content-Type": "application/octet-stream" },
       });
-      const answer = await response.json();
-      if (!response.ok) throw new ApiError(response.status, answer?.error?.code ?? "IMPORT_REJECTED", answer?.error?.message ?? t("state.offline"));
+      const answer = await answerOf<Review>(response);
       if (mine !== generation.current) return;
-      const reviewed = answer as Review;
+      const reviewed = answer;
       setReview(reviewed);
       setTitle(reviewed.suggested_title);
       setTarget(reviewed.suggestions.find((each) => each.confident)?.work_id ?? "new");

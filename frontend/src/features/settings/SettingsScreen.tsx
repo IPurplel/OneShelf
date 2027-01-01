@@ -6,7 +6,6 @@ import { usePageTitle } from "@/app/pageTitle";
 import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
 import { Icon, type IconName } from "@/components/Icon";
 import { BackupPanel } from "@/features/backup/BackupPanel";
-import { GeneratorPanel } from "@/features/generator/GeneratorPanel";
 import { BackToMe } from "@/features/me/BackToMe";
 import { RemotePanel } from "@/features/remote/RemotePanel";
 import { ImportPanel } from "@/features/storage/ImportPanel";
@@ -37,11 +36,11 @@ const GROUPS: readonly Group[] = [
   { id: "sources", icon: "sources", household: true, to: "/sources" },
   { id: "backup", icon: "backup", household: true, panels: () => <BackupPanel /> },
   { id: "remote", icon: "devices", household: true, panels: () => <RemotePanel /> },
-  { id: "advanced", icon: "sliders", household: true, panels: () => <><NetworksPanel /><DiagnosticsPanel /><GeneratorPanel /></> },
+  { id: "advanced", icon: "sliders", household: true, panels: () => <><NetworksPanel /><DiagnosticsPanel /></> },
 ];
 
 /** Where the sections of before are now: their addresses stand in bookmarks and in older notices. */
-const MOVED: Record<string, string> = { storage: "/settings/downloads#storage", sources: "/sources", developer: "/settings/advanced#generator" };
+const MOVED: Record<string, string> = { storage: "/settings/downloads#storage", sources: "/sources", developer: "/sources/add/make" };
 
 /**
  * Settings, grouped by what a person wants. On a desk the groups stand beside what they hold; in the hand they are a list,

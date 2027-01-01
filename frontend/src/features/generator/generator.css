@@ -1,11 +1,12 @@
-.gen__draft, .gen__inspector { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin-block-start: var(--space-4); }
-.gen__states { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.gen__states li { display: flex; align-items: center; gap: var(--space-2); }
-.gen__inspector { padding: var(--space-4); border-radius: var(--radius-control); background: var(--ground); }
-.gen__fields { inline-size: 100%; font-size: var(--text-s); }
-.gen__fields th { text-align: start; color: var(--muted); font-weight: 600; padding-block: var(--space-1); }
-.gen__fields td { padding-block: var(--space-1); vertical-align: top; }
-.gen__changes { display: grid; gap: var(--space-2); }
-.gen__changes li { display: grid; gap: 2px; }
-.gen__before { color: var(--muted); text-decoration: line-through; }
-.gen__after { color: var(--pine); }
+.make__parts { display: grid; }
+.make__parts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-4); padding-block: var(--space-2); }
+.make__parts li + li { border-block-start: 1px solid var(--line); }
+.make__parts [data-sure] { color: var(--muted); }
+.make__parts [data-sure="confirmed"] { color: var(--pine); }
+.make__reasons { display: grid; gap: var(--space-2); color: var(--muted); font-size: var(--text-s); }
+.make__recipe { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.make__recipe + .make__recipe { padding-block-start: var(--space-4); border-block-start: 1px solid var(--line); }
+.make__steps, .make__side { color: var(--muted); }
+.make__changes { display: grid; gap: var(--space-4); }
+.make__changes li { display: grid; gap: 2px; }
+.fold__body code, .panel code { font-size: var(--text-s); overflow-wrap: anywhere; }

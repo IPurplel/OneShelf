@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { InstallPanel } from "./InstallPanel";
+import { Toasts } from "@/components/Toast";
 import { renderWithProviders } from "@/test/render";
 import { mockApi, post } from "@/test/http";
 
@@ -23,15 +24,15 @@ describe("Installing a source", () => {
   it("reviews the package, and installs nothing until asked", async () => {
     const calls = mockApi([post("/api/sources/uploads", REVIEW)]);
     const user = userEvent.setup();
-    renderWithProviders(<InstallPanel onInstalled={() => {}} />);
+    renderWithProviders(<><InstallPanel /><Toasts /></>);
 
-    await user.upload(screen.getByLabelText(/choose an \.osp package/i), osp());
+    await user.upload(screen.getByLabelText(/the \.osp file/i), osp());
 
-    expect(await screen.findByText("Example Library")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Example Library" })).toBeInTheDocument();
     expect(screen.getByText(/1\.2\.0/)).toBeInTheDocument();
     expect(screen.getByText(/reach example\.org/i)).toBeInTheDocument();          // permissions in plain words
     expect(screen.getByText(/open a browser window so you can sign in/i)).toBeInTheDocument();
-    expect(screen.getByText(/4 packaged tests passed/i)).toBeInTheDocument();
+    expect(screen.getByText(/4 tests passed/i)).toBeInTheDocument();
     expect(calls.some((c) => c.url === "/api/sources/install")).toBe(false);
   });
 
@@ -39,12 +40,12 @@ describe("Installing a source", () => {
     mockApi([post("/api/sources/uploads",
                   { ...REVIEW, tests: { passed: false, cases: 4, failures: ["listing: 0 items"] } })]);
     const user = userEvent.setup();
-    renderWithProviders(<InstallPanel onInstalled={() => {}} />);
+    renderWithProviders(<><InstallPanel /><Toasts /></>);
 
-    await user.upload(screen.getByLabelText(/choose an \.osp package/i), osp());
+    await user.upload(screen.getByLabelText(/the \.osp file/i), osp());
 
     expect(await screen.findByText(/listing: 0 items/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /install this source/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
   });
 
   it("installs with exactly the permissions that were shown", async () => {
@@ -53,23 +54,23 @@ describe("Installing a source", () => {
                                                           state: "active", added_permissions: REVIEW.permissions,
                                                           auth_available: true, steps: [] })]);
     const user = userEvent.setup();
-    renderWithProviders(<InstallPanel onInstalled={() => {}} />);
+    renderWithProviders(<><InstallPanel /><Toasts /></>);
 
-    await user.upload(screen.getByLabelText(/choose an \.osp package/i), osp());
-    await user.click(await screen.findByRole("button", { name: /install this source/i }));
+    await user.upload(screen.getByLabelText(/the \.osp file/i), osp());
+    await user.click(await screen.findByRole("button", { name: "Add" }));
 
     const install = calls.find((c) => c.url === "/api/sources/install");
     expect(install?.body).toEqual({ upload_id: "abcdef123456", approved_permissions: REVIEW.permissions });
-    expect(await screen.findByText(/example library is installed/i)).toBeInTheDocument();
+    expect(await screen.findByText("Example Library was added.")).toBeInTheDocument();
   });
 
   it("says why a package it cannot read was rejected", async () => {
     mockApi([post("/api/sources/uploads",
                   { error: { code: "INVALID_PACKAGE", message: "manifest.yaml is missing." } }, 422)]);
     const user = userEvent.setup();
-    renderWithProviders(<InstallPanel onInstalled={() => {}} />);
+    renderWithProviders(<><InstallPanel /><Toasts /></>);
 
-    await user.upload(screen.getByLabelText(/choose an \.osp package/i), osp());
+    await user.upload(screen.getByLabelText(/the \.osp file/i), osp());
 
     expect(await screen.findByRole("alert")).toHaveTextContent("manifest.yaml is missing.");
   });

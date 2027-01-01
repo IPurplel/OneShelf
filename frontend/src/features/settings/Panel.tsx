@@ -4,6 +4,7 @@ import { Button } from "@/components/Button";
 import { Notice } from "@/components/Notice";
 import { Skeleton } from "@/components/Skeleton";
 import { useI18n } from "@/i18n/i18n";
+import "./settings.css";
 
 /** One subject of a settings page: its name, one line where the name is not enough, and what can be set. */
 export function Panel({ title, help, children, id }: { title: string; help?: string; children?: ReactNode; id?: string }) {
