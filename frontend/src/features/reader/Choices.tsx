@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from "react";
 
+import "./choices.css";
+
 export type Choice<Value extends string> = { value: Value; label: string; picture: ReactNode };
 
 /** One of several ways to read, each shown as a small picture of what it does to the page. */

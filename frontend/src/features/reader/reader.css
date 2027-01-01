@@ -160,30 +160,6 @@ img.reader__page { background: #fff; }
 .reader__zones { position: absolute; inset: var(--bar) 0; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1fr; pointer-events: none; }
 .reader__zone--middle { display: grid; place-items: center; padding: var(--space-1); border-inline: 2px dashed var(--mark); text-align: center; }
 
-/* Ways to read, each with a picture of what it does. */
-.choices { display: grid; gap: var(--space-2); }
-.choices__label { font-size: var(--text-m); font-weight: 600; }
-.choices__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: var(--space-2); }
-.choices__note { color: var(--muted); font-size: var(--text-s); }
-.choices__range { display: flex; align-items: center; gap: var(--space-3); }
-.choices__range input { flex: 1; min-inline-size: 0; block-size: 44px; accent-color: var(--pine); }
-.choice { position: relative; display: grid; justify-items: center; align-content: start; gap: var(--space-1); padding: var(--space-2) var(--space-1); border: 1px solid var(--edge); border-radius: var(--radius-control); cursor: pointer; }
-.choice:hover { background: var(--hover); }
-.choice:has(:checked) { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); background: var(--pine-soft); }
-.choice:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.choice__picture { display: grid; place-items: center; block-size: 48px; overflow: hidden; }
-.choice__label { font-size: var(--text-s); text-align: center; line-height: 1.3; }
-.draw__page { fill: #fff; stroke: var(--edge); }
-.draw__ink { fill: #b9b6ad; }
-.draw__screen { fill: none; stroke: var(--ink); stroke-width: 2; }
-.draw__number { fill: #1c1b18; font: 600 14px var(--font); }
-.draw__arrow { fill: none; stroke: var(--pine); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-.draw__around { stroke: var(--edge); }
-.draw__line { fill: var(--muted); }
-.draw__letters { line-height: 1; }
-.draw__letters--page { display: grid; place-items: center; inline-size: 64px; block-size: 48px; border: 1px solid var(--edge); border-radius: 4px; font-size: 20px; }
-
 /* Lists in the reader's sheets: chapters, bookmarks, highlights, finds. */
 .rlist { display: grid; grid-template-columns: minmax(0, 1fr); }
 .rlist > li { border-block-end: 1px solid var(--line); content-visibility: auto; contain-intrinsic-block-size: auto 52px; }

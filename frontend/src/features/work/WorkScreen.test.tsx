@@ -408,6 +408,14 @@ describe("Downloading", () => {
 });
 
 describe("What only managers may do", () => {
+  it("exports from the page, for a manager", async () => {
+    mockApi([get("/api/works/w1", DETAILS)]);
+    const user = userEvent.setup();
+    show();
+    await pick(user, MORE, /^export/i);
+    expect(await screen.findByRole("dialog", { name: /export/i })).toBeInTheDocument();
+  });
+
   it("is not shown to anyone else", async () => {
     who.manages = false;
     mockApi([get("/api/works/w1", DETAILS), get("/api/shelf/w1/removal-summary", SUMMARY)]);
@@ -417,7 +425,7 @@ describe("What only managers may do", () => {
     expect(screen.queryByRole("button", { name: /different work/i })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Close" }));
     await user.click(screen.getByRole("button", { name: MORE }));
-    expect(screen.queryByRole("menuitem", { name: /delete downloads|join with/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /delete downloads|join with|export/i })).toBeNull();
     await user.click(screen.getByRole("menuitem", { name: /remove from shelf/i }));
     const question = await screen.findByRole("dialog");
     expect(within(question).queryByRole("button", { name: /delete files/i })).toBeNull();
