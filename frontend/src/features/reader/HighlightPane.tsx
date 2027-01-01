@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/Button";
+import { Notice } from "@/components/Notice";
 import { Sheet } from "@/components/Sheet";
 import { useI18n } from "@/i18n/i18n";
 
@@ -15,8 +17,9 @@ export type Selected = { text: string; start: number; end: number };
  *
  * The selection is remembered as it is made, because pressing a button can clear it.
  */
-export function HighlightPane({ text, onKeep, onClose }: {
+export function HighlightPane({ text, direction, onKeep, onClose }: {
   text: string;
+  direction?: "ltr" | "rtl";
   onKeep: (selection: Selected) => void;
   onClose: () => void;
 }) {
@@ -26,18 +29,9 @@ export function HighlightPane({ text, onKeep, onClose }: {
   const [problem, setProblem] = useState<string | null>(null);
 
   const read = useCallback(() => {
-    const selection = window.getSelection();
-    const container = passage.current;
-    if (selection === null || container === null || selection.rangeCount === 0 || selection.isCollapsed) return;
-    const range = selection.getRangeAt(0);
-    if (!container.contains(range.commonAncestorContainer)) return;
-    const chosenText = range.toString();
-    if (chosenText.trim() === "") return;
-    const before = range.cloneRange();
-    before.selectNodeContents(container);
-    before.setEnd(range.startContainer, range.startOffset);
-    const start = before.toString().length;
-    setChosen({ text: chosenText, start, end: start + chosenText.length });
+    const selected = selectedIn(passage.current);
+    if (selected === null) return;
+    setChosen(selected);
     setProblem(null);
   }, []);
 
@@ -47,8 +41,7 @@ export function HighlightPane({ text, onKeep, onClose }: {
   }, [read]);
 
   const keep = () => {
-    read();
-    const selection = chosen ?? latest(passage.current);
+    const selection = selectedIn(passage.current) ?? chosen;
     if (selection === null) {
       setProblem(t("book.selectFirst"));
       return;
@@ -57,20 +50,18 @@ export function HighlightPane({ text, onKeep, onClose }: {
   };
 
   return (
-    <Sheet title={t("book.highlight")} onClose={onClose}>
-      <p className="cards__meta">{t("book.highlightHelp")}</p>
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      <p className="book__passage" ref={passage} onMouseUp={read} onKeyUp={read}>{text}</p>
-      {chosen !== null && <p className="cards__meta">{t("book.keeping", { text: chosen.text })}</p>}
-      <div className="drawer__actions">
-        <button type="button" className="button button--primary" onClick={keep}>{t("book.keepHighlight")}</button>
-      </div>
+    <Sheet title={t("book.highlight")} onClose={onClose}
+           foot={<Button variant="primary" wide onClick={keep}>{t("book.keepHighlight")}</Button>}>
+      <p className="choices__note">{t("book.highlightHelp")}</p>
+      {problem !== null && <Notice kind="problem" title={problem} />}
+      {chosen !== null && <p className="book__keeping">{t("book.keeping", { text: chosen.text })}</p>}
+      <p className="book__passage" dir={direction ?? "auto"} ref={passage} onMouseUp={read} onKeyUp={read}>{text}</p>
     </Sheet>
   );
 }
 
-/** The selection as it stands right now, when no `selectionchange` was seen (a test, or a stale ref). */
-function latest(container: HTMLElement | null): Selected | null {
+/** The passage selected inside, and where in the text it is. */
+function selectedIn(container: HTMLElement | null): Selected | null {
   const selection = window.getSelection();
   if (selection === null || container === null || selection.rangeCount === 0 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);

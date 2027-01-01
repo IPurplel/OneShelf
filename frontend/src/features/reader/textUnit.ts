@@ -35,11 +35,11 @@ export async function fetchTextUnit(unitId: string): Promise<TextUnitPayload> {
   return payload as TextUnitPayload;
 }
 
-/** A section without a heading of its own is named after its unit and place: "Chapter 7 · 2". */
+/** A section without a heading of its own is named after its unit and place: "Chapter 7 (2)". */
 function sectionTitle(payload: TextUnitPayload, index: number): string {
   const title = payload.sections[index]?.title;
   if (title) return title;
-  return payload.title ? `${payload.title} · ${index + 1}` : String(index + 1);
+  return payload.title ? `${payload.title} (${index + 1})` : String(index + 1);
 }
 
 export function textBook(payload: TextUnitPayload): TextBook {

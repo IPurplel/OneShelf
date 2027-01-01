@@ -51,9 +51,15 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   pdfFit: "width", pdfZoom: 1,
 };
 
+/** What a kind of work is made for: a manga's pages lie right to left, a webtoon is one long strip (the default). */
+const BY_KIND: Partial<Record<string, Partial<ReaderSettings>>> = {
+  manga: { mode: "single", direction: "rtl" },
+  comic: { mode: "single" },
+};
+
 /**
- * Settings precedence (Master §26.17): session → work → content type → global. Remembering per work is
- * ON by default, and a remembered preference is a convenience: a blocked storage read is not an error.
+ * Settings precedence (Master §26.17): session → work → content type → global → what the kind is made
+ * for. Remembering per work is ON by default, and a remembered preference is a convenience: a blocked storage read is not an error.
  */
 export function loadSettings(workId: string | null, contentType: string | null): ReaderSettings {
   const keys = [workId ? `reader.work.${workId}` : null,
@@ -68,7 +74,7 @@ export function loadSettings(workId: string | null, contentType: string | null):
       // Ignore: reading falls through to the next level and finally to the defaults.
     }
   }
-  return DEFAULT_SETTINGS;
+  return { ...DEFAULT_SETTINGS, ...(contentType === null ? undefined : BY_KIND[contentType]) };
 }
 
 export function saveSettings(workId: string | null, settings: ReaderSettings): void {

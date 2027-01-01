@@ -1,23 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CSSProperties } from "react";
-import { Link } from "react-router-dom";
 
 import { ApiError, apiFetch } from "@/api/client";
 import { useI18n } from "@/i18n/i18n";
-import { Sheet } from "@/components/Sheet";
 import { directionFromText } from "@/lib/textDirection";
 import { openEpub } from "./epub";
 import type { Epub } from "./epub";
+import { BookChrome, type BookInfo } from "./BookChrome";
 import { BookFrame } from "./BookFrame";
 import { BookSettings } from "./BookSettings";
-import { HighlightPane } from "./HighlightPane";
+import { CannotRead, PageWaiting } from "./ReaderWaiting";
 import { PdfView } from "./PdfView";
 import { readAhead } from "./readAhead";
 import { openTextUnit } from "./textUnit";
 import { BOOK_TYPE, loadSettings, saveSettings } from "./settings";
 import type { ReaderSettings } from "./settings";
-import { useBookMarks } from "./useBookMarks";
-import { MarkSaveNotice, useMarkSave } from "./useMarkSave";
 import { workLink } from "./links";
 import { useProgress } from "./useProgress";
 
@@ -31,11 +27,12 @@ import { useProgress } from "./useProgress";
  */
 export type BookFormat = "epub" | "pdf" | "text";
 
-export function BookReader(props: { unitId: string; format: BookFormat; workId: string; trackId?: string }) {
+export function BookReader(props: BookInfo & { format: BookFormat }) {
   return <BookDocument key={`${props.unitId}:${props.format}`} {...props} />;
 }
 
-function BookDocument({ unitId, format, workId, trackId }: { unitId: string; format: BookFormat; workId: string; trackId?: string }) {
+function BookDocument({ format, ...info }: BookInfo & { format: BookFormat }) {
+  const { unitId, workId, trackId } = info;
   const { t, errorText } = useI18n();
   // The content owns the frame direction; the interface language only controls the surrounding UI.
   const [contentDirection, setContentDirection] = useState<"ltr" | "rtl" | null>(null);
@@ -46,10 +43,7 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
   /** The chapter gone to by hand; until then it is the one this book was left on (§26.15). */
   const [chosen, setChosen] = useState<number | null>(null);
   const [chapter, setChapter] = useState<{ index: number; html: string; direction: "ltr" | "rtl"; text: string } | null>(null);
-  const [panel, setPanel] = useState<null | "contents" | "search" | "highlight" | "comfort">(null);
   const [settings, setSettings] = useState<ReaderSettings>(() => loadSettings(workId || null, null));
-  const marks = useBookMarks(unitId);
-  const markSave = useMarkSave();
   const { record, flush, stored, settled } = useProgress(unitId);
 
   const changeSettings = useCallback((update: Partial<ReaderSettings>) => {
@@ -147,226 +141,35 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
     record(book.characters === 0 ? 0 : read / book.characters, { chapter: chapter.index });
   }, [book, chapter, placeKnown, record]);
 
-  const move = useCallback((delta: number) => {
-    if (book === null || chapterIndex === null) return;
-    const target = chapterIndex + delta;
-    if (target >= 0 && target < book.spine.length) setChosen(target);
-  }, [book, chapterIndex]);
+  const names = useMemo(() => book?.spine.map((item) => item.title) ?? [], [book]);
+  const parts = useMemo(() => ({
+    kind: "chapter" as const, count: names.length, nameOf: (at: number) => names[at - 1]!,
+    textOf: async (at: number) => (await book!.chapter(at - 1)).text,
+  }), [names, book]);
 
   if (failure !== null) {
-    return (
-      <div className="reader reader--white" data-resolved-theme="light">
-        <div className="reader__failure">
-          <p className="notice notice--problem" role="alert">{failure}</p>
-          <div className="reader__failureActions">
-            <button type="button" className="button" onClick={() => {
-              setFailure(null);
-              setBytes(null);
-              setBook(null);
-              setAttempt(current => current + 1);
-            }}>{t("reader.retry")}</button>
-            <Link className="button" to={workLink(workId, trackId)} onClick={flush}>{t("reader.backToWork")}</Link>
-          </div>
-        </div>
-      </div>
-    );
+    return <CannotRead title={info.title} unit={info.chapter} back={workLink(workId, trackId)} onLeave={flush} message={failure} retry={() => {
+      setFailure(null);
+      setBytes(null);
+      setBook(null);
+      setAttempt(current => current + 1);
+    }} />;
   }
-
   if (format === "pdf") {
-    return <PdfView unitId={unitId} data={bytes} workId={workId} trackId={trackId} onProgress={record} onLeave={flush}
+    return <PdfView book={info} data={bytes} onProgress={record} onLeave={flush}
                     storedPage={(stored?.locator as { page?: number } | null)?.page ?? null} />;
   }
 
+  const look = BOOK_TYPE.theme[settings.bookTheme];
+  // A chapter of a novel is named by the library; inside a book it is the book's own chapters that have names.
+  const section = format === "text" || chapterIndex === null ? info.chapter : names[chapterIndex]!;
   return (
-    <div className="reader reader--white book" data-resolved-theme="light"
-         style={{ "--book-page": BOOK_TYPE.theme[settings.bookTheme].background } as CSSProperties}>
-      <div role="toolbar" aria-label={t("reader.controls")} className="reader__bar reader__bar--top">
-        <Link className="reader__button" to={workLink(workId, trackId)} onClick={flush}>
-          {t("reader.back")}
-        </Link>
-        <span className="reader__title" dir="auto">{book?.title ?? ""}</span>
-        <button type="button" className="reader__button" onClick={() => setPanel("contents")}>
-          {t("reader.contents")}
-        </button>
-        <button type="button" className="reader__button" onClick={() => setPanel("search")}>
-          {t("book.search")}
-        </button>
-        <button type="button" className="reader__button" disabled={chapterIndex === null}
-                onClick={() => chapterIndex !== null && void markSave.save((operationId) =>
-                  marks.addBookmark({ chapter: chapterIndex }, chapterLabel(book, chapterIndex), operationId))}>
-          {t("book.bookmark")}
-        </button>
-        <button type="button" className="reader__button" onClick={() => setPanel("highlight")}>
-          {t("book.highlight")}
-        </button>
-        <button type="button" className="reader__button" onClick={() => setPanel("comfort")}>
-          {t("book.comfort")}
-        </button>
-      </div>
-
-      <MarkSaveNotice {...markSave} />
-
-      {chapter === null ? <div className="book__frame" />
+    <BookChrome book={info} parts={parts} at={chapterIndex === null ? null : chapterIndex + 1} section={section === info.title ? null : section}
+                onGo={(at) => setChosen(at - 1)} onLeave={flush} text={chapter?.text ?? ""} noText={t("book.noText")}
+                theme={look.scheme} colour={look.background} direction={chapter?.direction}
+                settings={(close) => <BookSettings settings={settings} onChange={changeSettings} onClose={close} />}>
+      {chapter === null ? <div className="book__frame"><PageWaiting /></div>
         : <BookFrame key={chapter.index} html={chapter.html} direction={chapter.direction} look={settings} title={t("book.content")} />}
-
-      <div role="toolbar" aria-label={t("reader.progressBar")} className="reader__bar reader__bar--bottom">
-        <button type="button" className="reader__button" onClick={() => move(-1)}>{t("book.previous")}</button>
-        <span role="status">
-          {book === null || chapterIndex === null ? t("state.loading")
-            : t("book.position", { index: chapterIndex + 1, total: book.spine.length })}
-        </span>
-        <button type="button" className="reader__button" onClick={() => move(1)}>{t("book.next")}</button>
-      </div>
-
-      {panel === "contents" && (
-        <BookContents book={book} current={chapterIndex ?? 0} marks={marks}
-                      onGo={(index) => { setChosen(index); setPanel(null); }}
-                      onClose={() => setPanel(null)} />
-      )}
-      {panel === "search" && (
-        <BookSearch book={book} onGo={(index) => { setChosen(index); setPanel(null); }}
-                    onClose={() => setPanel(null)} />
-      )}
-      {panel === "comfort" && (
-        <BookSettings settings={settings} onChange={changeSettings} onClose={() => setPanel(null)} />
-      )}
-      {panel === "highlight" && (
-        <HighlightPane text={chapter?.text ?? ""} onClose={() => setPanel(null)}
-                       onKeep={(selection) => {
-                         void markSave.save((operationId) => marks.addHighlight({ chapter: chapter?.index ?? 0,
-                           start: selection.start, end: selection.end }, selection.text, operationId));
-                         setPanel(null);
-                       }} />
-      )}
-    </div>
-  );
-}
-
-function chapterLabel(book: Epub | null, index: number): string {
-  return book?.spine[index]?.title ?? `Chapter ${index + 1}`;
-}
-
-function BookContents({ book, current, marks, onGo, onClose }: {
-  book: Epub | null;
-  current: number;
-  marks: ReturnType<typeof useBookMarks>;
-  onGo: (index: number) => void;
-  onClose: () => void;
-}) {
-  const { t } = useI18n();
-  const [tab, setTab] = useState<"toc" | "bookmarks" | "highlights">("toc");
-
-  return (
-    <Sheet title={t("reader.contents")} onClose={onClose}>
-      <div className="drawer__filters" role="tablist" aria-label={t("reader.contents")}>
-        {(["toc", "bookmarks", "highlights"] as const).map((candidate) => (
-          <button key={candidate} type="button" role="tab" className="chip" aria-selected={tab === candidate}
-                  id={`book-contents-tab-${candidate}`} aria-controls="book-contents-panel"
-                  onClick={() => setTab(candidate)}>
-            {t(`book.tab.${candidate}` as const)}
-          </button>
-        ))}
-      </div>
-
-      <div role="tabpanel" id="book-contents-panel" aria-labelledby={`book-contents-tab-${tab}`} tabIndex={0}>
-      {tab === "toc" && (
-        <ul className="drawer__units">
-          {(book?.spine ?? []).map((item, index) => (
-            <li key={item.href}>
-              <button type="button" className={index === current ? "drawer__unit is-current" : "drawer__unit"}
-                      onClick={() => onGo(index)}>
-                <span className="drawer__unitTitle" dir="auto">{item.title}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {tab === "bookmarks" && (
-        <ul className="drawer__units">
-          {marks.bookmarks.map((bookmark) => (
-            <li key={bookmark.id}>
-              <button type="button" className="drawer__unit" onClick={() => onGo(bookmark.locator.chapter ?? 0)}>
-                <span className="drawer__unitTitle">{bookmark.label}</span>
-              </button>
-              <button type="button" className="chip" onClick={() => void marks.removeBookmark(bookmark.id)}>
-                {t("book.removeMark")}
-              </button>
-            </li>
-          ))}
-          {marks.bookmarks.length === 0 && <li className="shelf__empty">{t("book.noBookmarks")}</li>}
-        </ul>
-      )}
-
-      {tab === "highlights" && (
-        <ul className="drawer__units">
-          {marks.highlights.map((highlight) => (
-            <li key={highlight.id}>
-              <button type="button" className="drawer__unit" onClick={() => onGo(highlight.locator.chapter ?? 0)}>
-                <span className="drawer__unitTitle">{highlight.text}</span>
-              </button>
-              <button type="button" className="chip" onClick={() => void marks.removeHighlight(highlight.id)}>
-                {t("book.removeMark")}
-              </button>
-            </li>
-          ))}
-          {marks.highlights.length === 0 && <li className="shelf__empty">{t("book.noHighlights")}</li>}
-        </ul>
-      )}
-      </div>
-    </Sheet>
-  );
-}
-
-function BookSearch({ book, onGo, onClose }: {
-  book: Epub | null;
-  onGo: (index: number) => void;
-  onClose: () => void;
-}) {
-  const { t } = useI18n();
-  const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<{ index: number; label: string; excerpt: string }[]>([]);
-
-  const spine = useMemo(() => book?.spine ?? [], [book]);
-
-  useEffect(() => {
-    if (book === null || query.trim().length < 2) {
-      setHits([]);
-      return;
-    }
-    let live = true;
-    void (async () => {
-      const found: { index: number; label: string; excerpt: string }[] = [];
-      for (let index = 0; index < spine.length; index += 1) {
-        const chapter = await book.chapter(index);
-        const position = chapter.text.toLowerCase().indexOf(query.trim().toLowerCase());
-        if (position >= 0) {
-          found.push({
-            index,
-            label: spine[index]!.title,
-            excerpt: chapter.text.slice(Math.max(0, position - 40), position + 60),
-          });
-        }
-      }
-      if (live) setHits(found);
-    })();
-    return () => { live = false; };
-  }, [book, query, spine]);
-
-  return (
-    <Sheet title={t("book.search")} onClose={onClose}>
-      <input type="search" className="field" aria-label={t("book.search")} value={query}
-             onChange={(event) => setQuery(event.target.value)} placeholder={t("book.search")} />
-      <ul className="drawer__units">
-        {hits.map((hit) => (
-          <li key={hit.index}>
-            <button type="button" className="drawer__unit" onClick={() => onGo(hit.index)}>
-              <span className="drawer__unitTitle">{hit.label}</span>
-              <span className="drawer__unitState">{hit.excerpt}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Sheet>
+    </BookChrome>
   );
 }

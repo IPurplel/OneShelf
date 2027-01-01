@@ -3,7 +3,7 @@ import {
   AlertCircle, ArrowLeft, BarChart3, Bell, Bookmark, BookOpen, Cat, Check, ChevronLeft, ChevronRight, Clock, Compass, Coffee,
   Crown, Download, Eye, EyeOff, FileCheck, Flame, Folder, FolderUp, Globe, HardDrive, History, Home, Info, Languages, LayoutGrid,
   Leaf, Library, List, ListOrdered, Lock, LogOut, Maximize2, Minimize2, Moon, MoreHorizontal, Pin, Play, Plus, Quote, Rocket, Search,
-  Settings, SlidersHorizontal, Square, Star, Tag, Trash2, User, Users, X,
+  Settings, SlidersHorizontal, Square, Star, Tag, Trash2, User, Users, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 
 const ICONS = {
@@ -13,7 +13,7 @@ const ICONS = {
   trash: Trash2, storage: HardDrive, back: ArrowLeft, chevronStart: ChevronLeft, chevronEnd: ChevronRight,
   fullscreen: Maximize2, fullscreenExit: Minimize2, sliders: SlidersHorizontal, contents: ListOrdered, pin: Pin,
   discover: Compass, check: Check, flame: Flame, quote: Quote, plus: Plus, play: Play, clock: Clock, eye: Eye, eyeOff: EyeOff, lock: Lock,
-  language: Languages, person: User, people: Users, leave: LogOut, saved: FileCheck,
+  language: Languages, person: User, people: Users, leave: LogOut, saved: FileCheck, zoomIn: ZoomIn, zoomOut: ZoomOut,
   book: BookOpen, leaf: Leaf, cat: Cat, rocket: Rocket, moon: Moon, coffee: Coffee, crown: Crown,
 } satisfies Record<string, ComponentType<{ size?: number; strokeWidth?: number }>>;
 

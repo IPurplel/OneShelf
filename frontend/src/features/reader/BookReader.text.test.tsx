@@ -8,6 +8,9 @@ import { textBook } from "./textUnit";
 import type { TextUnitPayload } from "./textUnit";
 import { renderWithProviders } from "@/test/render";
 
+/** The only book of its work. */
+const ONLY = { title: "A Quiet Book", chapter: null, previous: null, next: null };
+
 const english: TextUnitPayload = {
   reading_unit_id: "u1", origin: "online", title: "Chapter 7", language: "en", direction: "ltr",
   sections: [
@@ -55,7 +58,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Book Reader (text units)", () => {
   it("reads the unit's sections in the empty-sandbox frame and never asks for a file", async () => {
     const calls = stubText(english);
-    renderWithProviders(<BookReader unitId="u1" format="text" workId="w1" />);
+    renderWithProviders(<BookReader {...ONLY} unitId="u1" format="text" workId="w1" />);
     await waitFor(() => expect(frame().getAttribute("srcdoc")).toContain("The lamp was still burning"));
     expect(frame().getAttribute("sandbox")).toBe("");
     expect(frame().getAttribute("srcdoc")).toContain("default-src 'none'");
@@ -67,14 +70,14 @@ describe("Book Reader (text units)", () => {
 
   it("runs Arabic text right to left even when the interface is English", async () => {
     stubText(arabic);
-    renderWithProviders(<BookReader unitId="u2" format="text" workId="w1" />, { language: "en" });
+    renderWithProviders(<BookReader {...ONLY} unitId="u2" format="text" workId="w1" />, { language: "en" });
     await waitFor(() => expect(frame().getAttribute("srcdoc")).toContain("كان المصباح"));
     expect(frame().getAttribute("srcdoc")).toContain('dir="rtl"');
   });
 
   it("moves between sections and records progress as a share of the unit's characters", async () => {
     const calls = stubText(english);
-    renderWithProviders(<BookReader unitId="u1" format="text" workId="w1" />);
+    renderWithProviders(<BookReader {...ONLY} unitId="u1" format="text" workId="w1" />);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("1 of 2"));
     await userEvent.click(screen.getByRole("button", { name: /next/i }));
     await waitFor(() => expect(frame().getAttribute("srcdoc")).toContain("She came back"));
@@ -84,22 +87,22 @@ describe("Book Reader (text units)", () => {
 
   it("resumes the section it was left on", async () => {
     stubText(english, { read_state: "partial", fraction: 0.5, locator: { chapter: 1 }, revision: 3 });
-    renderWithProviders(<BookReader unitId="u1" format="text" workId="w1" />);
+    renderWithProviders(<BookReader {...ONLY} unitId="u1" format="text" workId="w1" />);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("2 of 2"));
   });
 
   it("names sections without a heading after their unit in the contents", async () => {
     stubText(english);
-    renderWithProviders(<BookReader unitId="u1" format="text" workId="w1" />);
+    renderWithProviders(<BookReader {...ONLY} unitId="u1" format="text" workId="w1" />);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("1 of 2"));
     await userEvent.click(screen.getByRole("button", { name: /contents/i }));
     const drawer = await screen.findByRole("dialog");
-    expect(within(drawer).getByText("Chapter 7 · 2")).toBeInTheDocument();
+    expect(within(drawer).getByText("Chapter 7 (2)")).toBeInTheDocument();
   });
 
   it("shows a recoverable error when the source has no text, and trying again asks again", async () => {
     const calls = stubText(null);
-    renderWithProviders(<BookReader unitId="u1" format="text" workId="w1" />);
+    renderWithProviders(<BookReader {...ONLY} unitId="u1" format="text" workId="w1" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("The source returned no text.");
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
     await waitFor(() => expect(calls.filter(call => call.url.endsWith("/text"))).toHaveLength(2));

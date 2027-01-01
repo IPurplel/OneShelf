@@ -27,7 +27,7 @@ it('shows an unavailable work error and a recovery link after a terminal 404', a
   open('/read/u?work=missing');
   expect(await screen.findByRole('alert')).toHaveTextContent('Work missing');
   expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
-  expect(screen.getByRole('link')).toHaveAttribute('href', '/works/missing?track=second');
+  for (const link of screen.getAllByRole('link')) expect(link).toHaveAttribute('href', '/works/missing?track=second');
 });
 it('shows a missing-unit error instead of falling back to the page reader', async () => {
   mockApi([get('/api/reader/units/u/context', context), get('/api/works/w', { ...details, units: [] })]);

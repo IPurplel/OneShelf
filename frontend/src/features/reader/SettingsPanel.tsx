@@ -1,157 +1,64 @@
-import { useI18n } from "@/i18n/i18n";
 import { Sheet } from "@/components/Sheet";
-import type { ReaderControls, ReaderDirection, ReaderFit, ReaderMode, ReaderSettings, ReaderTransition } from "./settings";
+import { Switch } from "@/components/Switch";
+import { Toggle, Toggles } from "@/components/Toggle";
+import { useI18n } from "@/i18n/i18n";
+import { Around, Choices, DIRECTION_PICTURES, FIT_PICTURES, LAYOUT_PICTURES } from "./Choices";
+import type { ReaderBackground, ReaderDirection, ReaderFit, ReaderMode, ReaderSettings, ReaderTransition } from "./settings";
 
-const MODES: ReaderMode[] = ["long_strip", "single", "double"];
-const DIRECTIONS: ReaderDirection[] = ["ltr", "rtl", "vertical"];
+const LAYOUTS: ReaderMode[] = ["single", "double", "long_strip"];
+const DIRECTIONS: ReaderDirection[] = ["rtl", "ltr", "vertical"];
 const FITS: ReaderFit[] = ["smart", "width", "height", "original"];
-const CONTROLS: ReaderControls[] = ["smart", "minimal"];
-const TRANSITIONS: ReaderTransition[] = ["instant", "slide", "fade"];
+const AROUND: Record<ReaderBackground, string> = { black: "#000", dark: "#1d1d1d", white: "#fff" };
+const TURNS: ReaderTransition[] = ["slide", "fade", "instant"];
 
-/** Reader settings (Master §26.17): the normal ones here, advanced ones behind progressive disclosure. */
+/** How pages are shown (§26.17). Each change is seen at once on the page beside it, and kept for this work. */
 export function SettingsPanel({ settings, onChange, onClose }: {
   settings: ReaderSettings;
   onChange: (update: Partial<ReaderSettings>) => void;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, number } = useI18n();
+  const strip = settings.mode === "long_strip";
   return (
-    <Sheet title={t("reader.settings")} onClose={onClose}>
-      <fieldset className="panel__group panel__group--segmented" role="radiogroup" aria-label={t("reader.mode")}>
-        <legend>{t("reader.mode")}</legend>
-        {MODES.map((mode) => (
-          <label key={mode} className="panel__choice">
-            <input type="radio" name="mode" value={mode} checked={settings.mode === mode}
-                   onChange={() => onChange({ mode })} />
-            <span>{t(`reader.mode.${mode}` as const)}</span>
-          </label>
-        ))}
-      </fieldset>
-
-      <fieldset className="panel__group panel__group--segmented" role="radiogroup" aria-label={t("reader.direction")}>
-        <legend>{t("reader.direction")}</legend>
-        {DIRECTIONS.map((direction) => (
-          <label key={direction} className="panel__choice">
-            <input type="radio" name="direction" value={direction} checked={settings.direction === direction}
-                   onChange={() => onChange({ direction })} />
-            <span>{t(`reader.direction.${direction}` as const)}</span>
-          </label>
-        ))}
-      </fieldset>
-
-      <fieldset className="panel__group panel__group--segmented" role="radiogroup" aria-label={t("reader.fit")}>
-        <legend>{t("reader.fit")}</legend>
-        {FITS.map((fit) => (
-          <label key={fit} className="panel__choice">
-            <input type="radio" name="fit" value={fit} checked={settings.fit === fit}
-                   onChange={() => onChange({ fit })} />
-            <span>{t(`reader.fit.${fit}` as const)}</span>
-          </label>
-        ))}
-      </fieldset>
-
-      <fieldset className="panel__group" aria-label={t("reader.comfort")}>
-        <legend>{t("reader.comfort")}</legend>
-        <label className="panel__choice">
-          <input type="checkbox" checked={settings.nightLight}
-                 onChange={() => onChange({ nightLight: !settings.nightLight })} />
-          <span>
-            <span className="panel__choiceTitle">{t("reader.nightLight")}</span>
-            <span className="panel__choiceHelp">{t("reader.nightLightHelp")}</span>
+    <Sheet title={t("read.settings")} onClose={onClose}>
+      <Choices label={t("read.layout")} value={settings.mode} onChange={(mode) => onChange({ mode })}
+               choices={LAYOUTS.map((value) => ({ value, label: t(`read.layout.${value}` as const), picture: LAYOUT_PICTURES[value] }))} />
+      {settings.mode === "double" && <div>
+        <Switch label={t("read.coverAlone")} hint={t("read.coverAlone.hint")} on={settings.coverAlone} onChange={(coverAlone) => onChange({ coverAlone })} />
+        <Switch label={t("read.shiftPairing")} hint={t("read.shiftPairing.hint")} on={settings.shiftPairing} onChange={(shiftPairing) => onChange({ shiftPairing })} />
+      </div>}
+      {/* A strip has one direction only: down. */}
+      {!strip && <Choices label={t("read.direction")} value={settings.direction} onChange={(direction) => onChange({ direction })}
+               choices={DIRECTIONS.map((value) => ({ value, label: t(`read.direction.${value}` as const), picture: DIRECTION_PICTURES[value] }))} />}
+      <Choices label={t("read.fit")} value={settings.fit} onChange={(fit) => onChange({ fit })}
+               choices={FITS.map((value) => ({ value, label: t(`read.fit.${value}` as const), picture: FIT_PICTURES[value] }))} />
+      <Choices label={t("read.around")} value={settings.background} onChange={(background) => onChange({ background })}
+               choices={(["black", "dark", "white"] as const).map((value) => ({ value, label: t(`read.around.${value}` as const), picture: <Around colour={AROUND[value]} /> }))} />
+      <div>
+        <Switch label={t("read.night")} hint={t("read.night.hint")} on={settings.nightLight} onChange={(nightLight) => onChange({ nightLight })} />
+        <Switch label={t("read.inverted")} hint={t("read.inverted.hint")} on={settings.pageColors === "inverted"}
+                onChange={(on) => onChange({ pageColors: on ? "inverted" : "original" })} />
+        <Switch label={t("read.autoNext")} hint={t("read.autoNext.hint")} on={settings.autoNext} onChange={(autoNext) => onChange({ autoNext })} />
+        <Switch label={t("read.hideBars")} hint={t("read.hideBars.hint")} on={settings.controls === "minimal"}
+                onChange={(on) => onChange({ controls: on ? "minimal" : "smart" })} />
+      </div>
+      {strip ? (
+        <label className="choices">
+          <span className="choices__label">{t("read.gap")}</span>
+          <span className="choices__range">
+            <input type="range" min={0} max={20} step={1} value={settings.gap} onChange={(event) => onChange({ gap: Number(event.target.value) })} />
+            <span aria-hidden="true">{number(settings.gap)}</span>
           </span>
         </label>
-        <label className="panel__choice">
-          <input type="checkbox" checked={settings.autoNext}
-                 onChange={() => onChange({ autoNext: !settings.autoNext })} />
-          <span>
-            <span className="panel__choiceTitle">{t("reader.autoNext")}</span>
-            <span className="panel__choiceHelp">{t("reader.autoNextHelp")}</span>
-          </span>
-        </label>
-      </fieldset>
-
-      {settings.mode === "double" && (
-        <fieldset className="panel__group" aria-label={t("reader.pairing")}>
-          <legend>{t("reader.pairing")}</legend>
-          <label className="panel__choice">
-            <input type="checkbox" checked={settings.coverAlone}
-                   onChange={() => onChange({ coverAlone: !settings.coverAlone })} />
-            <span>
-              <span className="panel__choiceTitle">{t("reader.coverAlone")}</span>
-              <span className="panel__choiceHelp">{t("reader.coverAloneHelp")}</span>
-            </span>
-          </label>
-          <label className="panel__choice">
-            <input type="checkbox" checked={settings.shiftPairing}
-                   onChange={() => onChange({ shiftPairing: !settings.shiftPairing })} />
-            <span>
-              <span className="panel__choiceTitle">{t("reader.shiftPairing")}</span>
-              <span className="panel__choiceHelp">{t("reader.shiftPairingHelp")}</span>
-            </span>
-          </label>
-        </fieldset>
+      ) : (
+        <div className="choices">
+          <h3 className="choices__label">{t("read.turn")}</h3>
+          <Toggles label={t("read.turn")}>
+            {TURNS.map((transition) => <Toggle key={transition} on={settings.transition === transition} onClick={() => onChange({ transition })}>{t(`read.turn.${transition}` as const)}</Toggle>)}
+          </Toggles>
+        </div>
       )}
-
-      <fieldset className="panel__group" role="radiogroup" aria-label={t("reader.controlsMode")}>
-        <legend>{t("reader.controlsMode")}</legend>
-        {CONTROLS.map((controls) => (
-          <label key={controls} className="panel__choice">
-            <input type="radio" name="controls" value={controls} checked={settings.controls === controls}
-                   onChange={() => onChange({ controls })} />
-            <span>
-              <span className="panel__choiceTitle">{t(`reader.controlsMode.${controls}` as const)}</span>
-              <span className="panel__choiceHelp">{t(`reader.controlsMode.${controls}.help` as const)}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-
-      <fieldset className="panel__group panel__group--segmented" role="radiogroup" aria-label={t("reader.background")}>
-        <legend>{t("reader.background")}</legend>
-        {(["black", "dark", "white"] as const).map((background) => (
-          <label key={background} className="panel__choice">
-            <input type="radio" name="background" value={background} checked={settings.background === background}
-                   onChange={() => onChange({ background })} />
-            <span>{t(`reader.background.${background}` as const)}</span>
-          </label>
-        ))}
-      </fieldset>
-
-      <fieldset className="panel__group panel__group--segmented" role="radiogroup" aria-label={t("reader.pageColors")}>
-        <legend>{t("reader.pageColors")}</legend>
-        {(["original", "inverted"] as const).map((pageColors) => (
-          <label key={pageColors} className="panel__choice">
-            <input type="radio" name="pageColors" value={pageColors} checked={settings.pageColors === pageColors}
-                   onChange={() => onChange({ pageColors })} />
-            <span>{t(`reader.pageColors.${pageColors}` as const)}</span>
-          </label>
-        ))}
-      </fieldset>
-
-      {settings.mode !== "long_strip" && (
-        <fieldset className="panel__group panel__group--segmented" role="radiogroup" aria-label={t("reader.transition")}>
-          <legend>{t("reader.transition")}</legend>
-          {TRANSITIONS.map((transition) => (
-            <label key={transition} className="panel__choice">
-              <input type="radio" name="transition" value={transition} checked={settings.transition === transition}
-                     onChange={() => onChange({ transition })} />
-              <span>{t(`reader.transition.${transition}` as const)}</span>
-            </label>
-          ))}
-        </fieldset>
-      )}
-
-      {settings.mode === "long_strip" && (
-        <fieldset className="panel__group" aria-label={t("reader.gap")}>
-          <legend>{t("reader.gap")}</legend>
-          <label className="panel__choice panel__choice--range">
-            <input type="range" min={0} max={20} step={1} value={settings.gap}
-                   aria-label={t("reader.gap")} aria-valuemin={0} aria-valuemax={20} aria-valuenow={settings.gap}
-                   onChange={(event) => onChange({ gap: Number(event.target.value) })} />
-            <span className="panel__rangeValue">{settings.gap}px</span>
-          </label>
-        </fieldset>
-      )}
+      <p className="choices__note">{t("read.kept")}</p>
     </Sheet>
   );
 }
