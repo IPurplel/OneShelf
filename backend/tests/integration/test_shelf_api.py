@@ -137,11 +137,16 @@ def test_a_notice_names_what_it_is_about_as_it_is_called_now(api):
                           " WHERE track_id = ? LIMIT 1", (bound["track_id"],)).fetchone()
     root = s.conn.execute("SELECT id, name FROM storage_roots").fetchone()
     me = client.get("/api/profiles").json()["current"]
-    s.notifications.download_failed(unit["id"], "old words", profile_id=me, category="transport",
-                                    work_id=bound["work_id"], source_id=TS)
-    s.notifications.low_storage(root["id"], free_bytes=5)
-    s.notifications.reconnect_required("gone-source")
-    s.conn.execute("UPDATE works SET display_title = 'Renamed' WHERE id = ?", (bound["work_id"],))
+
+    def things_happen():
+        s.notifications.download_failed(unit["id"], "old words", profile_id=me, category="transport",
+                                        work_id=bound["work_id"], source_id=TS)
+        s.notifications.low_storage(root["id"], free_bytes=5)
+        s.notifications.reconnect_required("gone-source")
+        s.conn.execute("UPDATE works SET display_title = 'Renamed' WHERE id = ?", (bound["work_id"],))
+
+    # On the server's own thread: its connection is in no transaction of somebody else's there.
+    client.portal.call(things_happen)
 
     answer = client.get("/api/notifications").json()
     about = {n["dedupe_key"].split(":")[0]: n["about"] for n in answer["notifications"]}
@@ -152,7 +157,7 @@ def test_a_notice_names_what_it_is_about_as_it_is_called_now(api):
                             "unit": {"title": unit["title"], "number": unit["source_number"]}},
         "storage-low": {**nothing, "storage_root_name": root["name"]}, "source-auth": nothing}
     assert [n["needs_attention"] for n in answer["notifications"]] == [True] * 3 and answer["needs_attention"] == 3
-    s.notifications.resolve("source-auth:gone-source")
+    client.portal.call(s.notifications.resolve, "source-auth:gone-source")
     assert {n["dedupe_key"]: n["needs_attention"] for n in client.get("/api/notifications").json()["notifications"]}[
         "source-auth:gone-source"] is False
 
