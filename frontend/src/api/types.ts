@@ -16,12 +16,35 @@ export type ResultWork = {
   cover_url?: string | null;
 };
 
+/** The chapter somebody is at: the one they have open, else the next one. Pages only for what is read in pages. */
+export type Place = {
+  unit_id: string;
+  track_id: string;
+  unit_type: string;
+  number: string | null;
+  title: string | null;
+  volume: string | null;
+  page: number | null;
+  pages: number | null;
+};
+
 export type LibraryItem = {
   work_id: string;
   title: string;
   cover_url: string | null;
   fraction: number | null;
   content_type?: string | null;
+  place?: Place | null;
+};
+
+/** A work with chapters that came out since this person followed it and that they have neither seen nor opened. */
+export type FreshItem = {
+  work_id: string;
+  title: string;
+  cover_url: string | null;
+  content_type: string | null;
+  count: number;
+  newest_at: string;
 };
 
 export type HeroChoice = {
@@ -36,6 +59,7 @@ export type HeroChoice = {
 export type HomeResponse = {
   hero: HeroChoice | null;
   continue_reading: LibraryItem[];
+  new_chapters: FreshItem[];
   trending: ResultWork[];
   latest: ResultWork[];
   recently_added: LibraryItem[];
@@ -55,6 +79,10 @@ export type ShelfEntry = {
   total_bytes: number;
   content_type?: string | null;
   downloaded_units?: number;
+  place?: Place | null;
+  new_chapters?: number;
+  newest_chapter_at?: string | null;
+  tag_ids?: string[];
 };
 
 export type ShelfResponse = { view: string; entries: ShelfEntry[] };

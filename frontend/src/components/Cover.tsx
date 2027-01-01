@@ -18,6 +18,9 @@ const abandonable = (image: HTMLImageElement | null) => () => {
   });
 };
 
+/** Covers that have been shown: the browser keeps them, so a card that comes back has its cover at once. */
+const shown = new Set<string>();
+
 /**
  * The picture of a work at 2:3, which keeps its room from the first moment: plain while it is on its way, the title on
  * a book when there is none or it fails (the card itself never becomes unusable, INV-28).
@@ -26,7 +29,7 @@ const abandonable = (image: HTMLImageElement | null) => () => {
 export function Cover({ url, title, width = 190 }: { url?: string | null; title: string; width?: number }) {
   const box = useRef<HTMLSpanElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(() => (url && shown.has(url) ? url : null));
   const [nearViewport, setNearViewport] = useState(false);
   const showCover = url && failed !== url;
   const settled = !showCover || loaded === url;
@@ -59,7 +62,7 @@ export function Cover({ url, title, width = 190 }: { url?: string | null; title:
              onLoad={(event) => {
                slot.release();
                if (event.currentTarget.naturalWidth <= 1) setFailed(url);
-               else setLoaded(url);
+               else { shown.add(url); setLoaded(url); }
              }} />}
     </span>
   );

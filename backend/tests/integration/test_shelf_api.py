@@ -115,7 +115,15 @@ def test_follow_reports_new_releases_and_notifies_without_downloading(api):
     release = next(n for n in notifications["notifications"] if n["dedupe_key"] == f"new-release:{work}")
     assert release["summary"].startswith("293 new releases")
     assert notifications["needs_attention"] == 0                      # releases are inbox items, not problems
-    assert client.get("/api/follows").json()["follows"][0]["state"] == "new_releases"
+    follow = client.get("/api/follows").json()["follows"][0]
+    assert follow["state"] == "new_releases" and follow["unseen_releases"] == 293
+    # Enough for a card of its own: a followed Work need not be on the shelf.
+    assert follow["content_type"] == client.get(f"/api/works/{work}").json()["work"]["content_type"]
+    assert "cover_url" in follow
+    fresh = client.get("/api/home", params={"feeds": False}).json()["new_chapters"]
+    assert [(i["work_id"], i["count"], i["newest_at"]) for i in fresh] == [(work, 293, follow["newest_release_at"])]
+    client.post(f"/api/follows/{work}/seen")
+    assert client.get("/api/home", params={"feeds": False}).json()["new_chapters"] == []
 
 
 def test_marking_notifications_seen_never_changes_reading_state(api):
@@ -320,8 +328,10 @@ def test_downloaded_view_lists_only_works_with_sound_local_files(api):
 
 def _downloaded(client, tmp_path, work, units: int) -> list[str]:
     """Give a work real files on disk, as finished downloads would, and return their unit ids."""
+    from oneshelf.db.connection import open_database
     from oneshelf.storage.roots import list_roots, register_root
-    conn = client.app.state.services.conn
+    # A connection of its own: the app's belongs to the app's thread, which may be in the middle of a transaction.
+    conn = open_database(client.app.state.services.conn.execute("PRAGMA database_list").fetchone()["file"])
     library = tmp_path / "lib"
     if not list_roots(conn):
         library.mkdir()
@@ -337,6 +347,7 @@ def _downloaded(client, tmp_path, work, units: int) -> list[str]:
             " integrity, created_at, updated_at) VALUES (?, ?, 'cbz', ?, ?, 100, ?, 'ok', 'now', 'now')",
             (f"{work['work_id']}-{index}", unit, root.id, relative, "0" * 64))
     conn.commit()
+    conn.close()
     return unit_ids
 
 

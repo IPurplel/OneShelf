@@ -97,9 +97,9 @@ export function WorkCard({ work, line, fresh = 0, menu, onOpen, busy = false, pr
   const hasMenu = !choosing && menu !== undefined && menu.length > 0;
   const hold = useHold(() => setMenuOpen(true), hasMenu);
 
-  // In its own direction inside, and on the card's side as a whole: beside its neighbours, whatever it is written in.
-  const title = { title: work.title };
-  const name = <bdi>{work.title}</bdi>;
+  // In its own direction, so that what does not fit is cut off at its end; styles/works.css keeps it on the card's side.
+  const title = { title: work.title, dir: "auto" } as const;
+  const name = work.title;
   const words = { ...title, className: "workcard__title workcard__open" };
   const inside = <>
     <span className="workcard__stand">

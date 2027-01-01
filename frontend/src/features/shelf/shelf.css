@@ -1,15 +1,28 @@
-.files__summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--surface); }
-.files__summary > span { display: inline-flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
-.files__summary > span > svg { flex: none; }
-.files__summary .button { margin-inline-start: auto; }
-.files__hint { flex: 1 1 100%; color: var(--muted); font-size: var(--text-s); }
-.toolbar--batch { padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--sunken); }
-.tags__dot { display: inline-block; inline-size: 10px; block-size: 10px; border-radius: 50%; margin-inline-end: var(--space-2); }
-.tags__create { display: flex; align-items: center; gap: var(--space-2); }
-.tags__create .field { flex: 1; }
-.myshelves { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-.myshelves__head, .myshelves__new { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.myshelves__head { justify-content: space-between; }
-.myshelves__new .field { inline-size: 260px; }
-.shelvespicker__row { display: flex; align-items: center; gap: var(--space-3); min-block-size: var(--target); cursor: pointer; }
-.shelvespicker__row input { flex: none; inline-size: 20px; block-size: 20px; }
+/* The name, one line that says which works, then the works. */
+.shelf { gap: var(--space-4); }
+.shelf__head { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; min-block-size: var(--target); }
+.shelf__head > .screen__title { flex: 1; overflow-wrap: anywhere; }
+.shelf__head > .viewpicker { flex: none; }
+.shelf__tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); }
+.shelf__tools > .tabs { flex: 0 1 auto; }
+.shelf__find { display: flex; flex: 0 1 410px; gap: var(--space-2); min-inline-size: 0; }
+.shelf__find > .formfield__box { flex: 1; min-inline-size: 0; }
+.shelf__chosen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-block-size: var(--target); }
+.shelf__room { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-block-size: var(--target); color: var(--muted); }
+.shelf__count { margin-block-start: calc(-1 * var(--space-3)); color: var(--muted); }
+/* A short answer does not pull the end of the page up under the finger that is typing. */
+.shelf__panel { min-block-size: 50vh; }
+@media (max-width: 899px) {
+  .shelf { gap: var(--space-3); }
+  /* One line that scrolls under the finger, from edge to edge. */
+  .shelf__tools > .tabs { flex: none; max-inline-size: none; inline-size: auto; margin-inline: calc(-1 * var(--page-pad)); padding-inline: var(--page-pad); background: none; }
+  .shelf__tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .shelf__tools .tabs__tab { padding-inline: 14px; }
+}
+
+.shelf__stays { display: grid; gap: var(--space-2); padding-inline-start: 20px; list-style: disc; }
+@media (max-width: 359px) {
+  .shelf__head > .screen__title { font-size: 21px; }
+  /* Its icon says enough; the room belongs to the field. */
+  .shelf__find > .button > span { position: absolute; clip-path: inset(50%); inline-size: 1px; overflow: hidden; white-space: nowrap; }
+}

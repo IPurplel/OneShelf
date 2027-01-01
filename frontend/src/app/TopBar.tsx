@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { Brand } from "@/components/Brand";
 import { IconButton } from "@/components/Button";
-import { SearchField } from "@/components/Field";
 import { Menu, type MenuEntry } from "@/components/Menu";
 import { Icon } from "@/components/Icon";
+import { SearchBox } from "@/features/search/SearchBox";
 import { useI18n } from "@/i18n/i18n";
 import { AccountMark } from "./AccountMark";
 import { useAccounts } from "./accounts";
@@ -18,8 +18,6 @@ export function TopBar({ phone, onOpenNotices }: { phone: boolean; onOpenNotices
   const { t, tn } = useI18n();
   const { unseen, attention } = useNotifications();
   const here = placeOf(useLocation().pathname);
-  // Explore has its own search field: two of them on one page would only ask which one to use.
-  const exploring = here?.path === "/discover";
   return (
     <header className="topbar">
       <div className="topbar__row">
@@ -30,10 +28,11 @@ export function TopBar({ phone, onOpenNotices }: { phone: boolean; onOpenNotices
               <Link key={place.path} className="topbar__place" to={place.path} aria-current={here === place ? "page" : undefined}>{t(place.label)}</Link>
             ))}
           </nav>
-          {exploring ? <span className="topbar__gap" /> : <Search />}
+          <SearchBox />
         </>}
         <div className="topbar__end">
-          {phone && !exploring && <Link className="iconbutton" to="/discover" aria-label={t("nav.search")} title={t("nav.search")}><Icon name="search" /></Link>}
+          {/* On a phone Explore has the field itself, at its top. */}
+          {phone && here?.path !== "/discover" && <Link className="iconbutton" to="/discover" state={{ search: true }} aria-label={t("nav.search")} title={t("nav.search")}><Icon name="search" /></Link>}
           {!phone && <Downloads />}
           <IconButton icon="bell" count={unseen} onClick={onOpenNotices} aria-haspopup="dialog"
                       label={attention > 0 ? tn("notify.openAttention", attention) : unseen > 0 ? tn("notify.openUnseen", unseen) : t("notify.title")} />
@@ -41,21 +40,6 @@ export function TopBar({ phone, onOpenNotices }: { phone: boolean; onOpenNotices
         </div>
       </div>
     </header>
-  );
-}
-
-function Search() {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  const [query, setQuery] = useState("");
-  return (
-    <form className="topbar__search" role="search" onSubmit={(event) => {
-      event.preventDefault();
-      if (query.trim() === "") return;
-      navigate(`/discover?${new URLSearchParams({ q: query.trim() })}`);
-    }}>
-      <SearchField label={t("nav.searchField")} value={query} onChange={setQuery} answersSlash />
-    </form>
   );
 }
 

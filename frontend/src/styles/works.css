@@ -27,6 +27,8 @@
 .cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 9%); pointer-events: none; }
 [data-resolved-theme="dark"] .cover::after { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%); }
 .workcard__text { display: block; padding-block-start: 10px; }
+/* A title runs its own way but stands on the card's side (Chromium knows the value only by its prefixed name). */
+.workcard__title, .worklead__title { text-align: match-parent; text-align: -webkit-match-parent; }
 /* Cut off below, not at the sides, where a letter may reach a little further than its box. */
 .workcard__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-y: clip; overflow-wrap: anywhere;
   font-size: var(--text-m); font-weight: 500; line-height: 21px; }
@@ -55,8 +57,8 @@
 .workcard--chosen .cover { outline: 4px solid var(--pine); outline-offset: -4px; }
 .workcard--chosen .cover::after { background: color-mix(in srgb, var(--pine) 25%, transparent); }
 
-/* The grid. Its cells hold half the gap inside them, so a cell that is skipped while off screen (content-visibility
-   clips it) never loses the ledge that runs to its neighbour, the focus ring or the "new" flag. */
+/* The grid. Its cells hold half the gap inside them, so the ledge runs from one to the next. Nothing is skipped with
+   content-visibility: of hundreds only those near the view are there, and a skipped cell is empty for a frame. */
 .workgrid { container-type: inline-size; }
 .workgrid__list {
   --cols: 3; --gap: 12px; --rows: 10px; --words: 84px;
@@ -66,8 +68,6 @@
 }
 .workgrid__cell {
   position: relative; min-inline-size: 0; padding: 6px calc(var(--gap) / 2) 0;
-  content-visibility: auto; overflow-clip-margin: 8px;
-  contain-intrinsic-block-size: auto calc(6px + 1.5 * (var(--cell) - var(--gap)) + var(--ledge-size) + var(--words));
 }
 .workgrid__cell .workcard__text { block-size: var(--words); overflow-y: clip; }
 .workgrid__cell .workcard__text:has(.workcard__line--wrap) { block-size: auto; min-block-size: var(--words); }
@@ -77,7 +77,6 @@
 .workgrid__cell .workcard__stand > .ledge > .ledge__read { inset-inline-start: calc(var(--gap) / 2); inline-size: calc(var(--read) * (100% - var(--gap))); }
 /* It runs on to the end of the row when the last works do not fill it. */
 .workgrid__list { overflow-x: clip; }
-.workgrid__cell:last-child { content-visibility: visible; }
 .workgrid__cell:last-child .workcard__stand > .ledge::after { content: ""; position: absolute; inset-block: -2px 0; inset-inline-start: 100%; inline-size: 200vw;
   border-block-start: 2px solid var(--ledge-top); background: var(--ledge); }
 @container (max-width: 250px) { .workgrid__list { --cols: 2; } }
@@ -93,7 +92,7 @@
 
 /* The list: a small cover on its own piece of ledge, the words beside it, the menu always in sight. */
 .workgrid[data-view="list"] .workgrid__list { display: block; margin-inline: 0; overflow: visible; }
-.workgrid[data-view="list"] .workgrid__cell { padding: 0; contain-intrinsic-block-size: auto 97px; border-block-end: 1px solid var(--line); }
+.workgrid[data-view="list"] .workgrid__cell { padding: 0; border-block-end: 1px solid var(--line); }
 .workgrid[data-view="list"] .cover { block-size: 72px; grid-area: 1 / 1 / 3; align-self: end; }
 .workgrid[data-view="list"] .workcard { display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: minmax(auto, 1fr) auto auto; column-gap: var(--space-4); align-items: center; min-block-size: 96px; padding-block: 8px; padding-inline: 0 52px; }
 /* The flag moves under the words, out of the small cover. */
@@ -113,7 +112,7 @@
 .workrow__head { display: flex; align-items: center; gap: var(--space-3); min-block-size: var(--target); min-inline-size: 0; }
 .workrow__head > h2 { min-inline-size: 0; }
 .workrow__titlebar { inline-size: 160px; }
-.workrow__all { flex: none; display: inline-flex; align-items: center; min-block-size: var(--target); padding-inline: var(--space-1); color: var(--pine); font-weight: 500; text-decoration: none; }
+.workrow__all { flex: none; display: inline-flex; align-items: center; justify-content: center; min-block-size: var(--target); min-inline-size: var(--target); padding-inline: var(--space-1); color: var(--pine); font-weight: 500; text-decoration: none; }
 .workrow__all:hover { text-decoration: underline; text-underline-offset: 4px; }
 .workrow__steps { display: flex; flex: none; margin-inline-start: auto; }
 .workrow__steps > [aria-disabled="true"] { opacity: 0.35; }

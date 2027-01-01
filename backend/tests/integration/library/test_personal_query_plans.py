@@ -6,7 +6,7 @@ there, once per Work of the shelf: on a library of 300 Works the "reading" shelf
 """
 import pytest
 
-from oneshelf.discovery.home import HomeService
+from oneshelf.library.places import readings_of
 from oneshelf.library.shelf import ShelfService
 
 from ...fixtures.people import FIRST
@@ -28,8 +28,8 @@ def plans(db, question) -> list[str]:
     lambda db, work: ShelfService(db).view("saved", profile_id=FIRST),
     lambda db, work: ShelfService(db).view("all", profile_id=FIRST),
     lambda db, work: ShelfService(db).removal_summary(work, profile_id=FIRST),
-    lambda db, work: HomeService(db, None, None)._reading_place(work, FIRST),
-], ids=["reading", "saved", "all", "removal", "place on home"])
+    lambda db, work: readings_of(db, [work], profile_id=FIRST),
+], ids=["reading", "saved", "all", "removal", "place"])
 def test_reading_states_are_found_by_chapter(db, library, question):  # noqa: F811
     work, _ = library()
     ShelfService(db).add(work, profile_id=FIRST)

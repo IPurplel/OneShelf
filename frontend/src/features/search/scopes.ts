@@ -62,3 +62,12 @@ export function parseScopes(input: string): { query: string; categories: string[
   }
   return { query: words.join(" "), categories, languages };
 }
+
+/** What was asked for. A kind on its own ("كتب") is a search for that word; beside other words it is a filter. */
+export function readWords(input: string): ReturnType<typeof parseScopes> {
+  const written = input.trim();
+  const plain = { query: written, categories: [], languages: [] };
+  if (/^https?:\/\//i.test(written)) return plain;
+  const parsed = parseScopes(written);
+  return parsed.query === "" && !written.includes(":") ? plain : parsed;
+}
