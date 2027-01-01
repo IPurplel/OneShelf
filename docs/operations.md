@@ -74,6 +74,8 @@ ONESHELF_DATA_DIR=./var .venv/bin/python -m oneshelf.api.app
   `docker compose --env-file .env -f deploy/compose.yaml --profile lan up -d`.
 - **Remote**: put OneShelf behind HTTPS on a stable hostname, set that hostname in First Run, and register a
   passkey from a LAN device. Remote clients then need a passkey session. Record the Recovery Code it shows once.
+  The interface has no page to sign in with that passkey from outside yet: only a client that calls
+  `/api/auth/sign-in` itself gets in, and everybody else is refused.
 - Behind a reverse proxy, add the proxy's address to `ONESHELF_TRUSTED_PROXIES`. An unlisted proxy
   contributes its own peer address, which is trusted if it is loopback or an allowed LAN address.
   Configure a same-host or LAN proxy **before** exposing it publicly; a listed proxy requires the

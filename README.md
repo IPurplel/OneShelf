@@ -4,8 +4,8 @@ A private reading library that runs on your own computer.
 
 OneShelf puts manga, webtoons, books and papers on one shelf. It searches the sources you choose, downloads
 what you ask for, remembers where you stopped, and tells you when something you follow has a new chapter.
-There is no account and no cloud service, and nothing is sent anywhere. Your library is a folder on your
-own disk that you can back up or move whenever you like.
+There is no cloud service and nothing to sign up for, and nothing is sent anywhere. Your library is a folder on
+your own disk that you can back up or move whenever you like.
 
 ![The home screen: the book you are reading, your yearly goal and your reading streak](docs/screenshots/home.png)
 
@@ -14,6 +14,8 @@ The reading goal and streak are sample data.</sub>
 
 ## What you can do with it
 
+* **A shelf for everyone at home.** Each person has an account with a name and, if they like, a password. Shelf,
+  progress, notes, history and streaks are their own; the downloaded files are shared, so nothing is fetched twice.
 * **Search every source at once.** Type a title or an author; results from all your sources arrive in one list,
   and the same book found in two places is shown once.
 * **Read in the app.** Pick up exactly where you left off. Bookmark a page, highlight a sentence, search inside a
@@ -82,8 +84,8 @@ Docker Desktop has not been tested.
   book files is available when you want one. Copy the `keys` folder yourself too; it is deliberately kept out of
   backups. [Backups in docs/operations.md](docs/operations.md)
 * Your phone or tablet can use it on your home network. Open `http://<this computer's address>/` after trusting
-  your network in `.env`. The steps are in [docs/operations.md](docs/operations.md#4-access). Visitors from
-  outside your network need a passkey you set up in **Settings**.
+  your network in `.env`. The steps are in [docs/operations.md](docs/operations.md#4-access). From outside your
+  network nobody gets in: signing in from there is not ready yet.
 * On a phone you can add it to the home screen, and it opens full-screen like an app. iPhones do this over plain
   http; Android needs https for a full install. Your books stay on your computer, so the phone needs to reach
   it. [Details](docs/operations.md#oneshelf-as-an-app-on-a-phone)
@@ -125,7 +127,8 @@ is written down in [docs/source-capability-ledger.md](docs/source-capability-led
 
 It does not get around paywalls, DRM, CAPTCHAs or anti-bot systems, and it does not pretend to be a browser it
 is not. Where a site's `robots.txt` says no, OneShelf does not do it. It is also gentle with the sites it uses:
-it limits how fast it asks and backs off when a site pushes back. There is no telemetry and no account.
+it limits how fast it asks and backs off when a site pushes back. There is no telemetry, and the accounts exist only
+on your own computer.
 
 Please use it for things you have the right to read.
 

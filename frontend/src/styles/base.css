@@ -49,6 +49,7 @@ input, select, textarea { accent-color: var(--pine); }
 }
 
 /* A path, an address or a code keeps its own order inside an Arabic page. */
+input:placeholder-shown { text-overflow: ellipsis; }
 .literal-path { direction: ltr; unicode-bidi: isolate; text-align: start; overflow-wrap: anywhere; min-inline-size: 0; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -56,8 +56,8 @@ export function HomeScreen() {
     return (
       <section className="screen">
         {head}
-        <Suspense fallback={null}><FirstWorks mayImport={account.is_manager} /></Suspense>
-        <SetupNotice />
+        {/* Together, or the notice would be drawn first and pushed down. */}
+        <Suspense fallback={null}><FirstWorks mayImport={account.is_manager} /><SetupNotice /></Suspense>
       </section>
     );
   }
