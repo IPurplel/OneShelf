@@ -23,7 +23,7 @@ const ALL = [get("/api/auth/state", AUTH), get("/api/storage", STORAGE), get("/a
              get("/api/backups", { backups: [], due: false, location_warning: null })];
 const at = (group: string) => renderApp({ route: `/settings/${group}` });
 const groups = () => within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("link").filter((link) => link.closest("li")).map((link) => link.textContent);
-const EVERYTHING = ["Look and language", "Reading", "Notifications", "Downloads and storage", "Sources", "Backup", "Access from outside", "Advanced"];
+const EVERYTHING = ["Look and language", "Reading", "Notifications", "Downloads and storage", "Sources", "Backup", "Advanced"];
 
 beforeEach(() => void mockApi(ALL));
 afterEach(() => vi.unstubAllGlobals());
@@ -63,13 +63,13 @@ describe("The groups of the settings", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
   });
 
-  it.each([["storage", "Downloads and storage"], ["developer", "Add sources"], ["nonsense", "Look and language"], ["sources", "Sources"]])(
+  it.each([["storage", "Downloads and storage"], ["developer", "Add sources"], ["nonsense", "Look and language"], ["sources", "Sources"], ["remote", "Advanced"]])(
     "still open at the old address /settings/%s", async (section, title) => {
       renderApp({ route: `/settings/${section}` });
       expect(await screen.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
     });
 
-  it.each(["general", "reader", "notifications", "downloads", "backup", "remote", "advanced"])("all hold something: %s", async (group) => {
+  it.each(["general", "reader", "notifications", "downloads", "backup", "advanced"])("all hold something: %s", async (group) => {
     at(group);
     await waitFor(() => expect(screen.getAllByRole("region").length).toBeGreaterThan(0));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -85,7 +85,7 @@ describe("The groups of the settings", () => {
     expect(groups()).toEqual(["Look and language", "Reading", "Notifications", "Downloads and storage"]);
     expect(screen.getByRole("region", { name: "Add your own file" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Where files are kept" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "How files are fetched" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "For everyone at home" })).not.toBeInTheDocument();
   });
 });
 
@@ -138,13 +138,48 @@ describe("What can be set", () => {
     mockApi([...ALL, post("/api/auth/networks", { error: { message: "That is not a network." } }, 422)]);
     const user = userEvent.setup();
     at("advanced");
-    const field = await screen.findByRole("textbox", { name: "One network per line" });
-    expect(screen.getByRole("button", { name: "Save networks" })).toBeDisabled();
+    await user.click(await screen.findByRole("button", { name: "Numbers of the home network" }));
+    const field = screen.getByRole("textbox", { name: "Numbers of the home network" });
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await user.type(field, "x");
-    await user.click(screen.getByRole("button", { name: "Save networks" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("That is not a network.")).toBeInTheDocument();
     expect(field).toHaveValue("192.168.1.0/24x");
     expect(field).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
+describe("Devices at home", () => {
+  it("are let in by one press, without anybody reading a number", async () => {
+    const calls = mockApi([get("/api/auth/state", { ...AUTH, network: { ...AUTH.network, trusted_networks: [], home_networks: ["192.168.8.0/24"] } }), ...ALL, post("/api/auth/networks", {})]);
+    at("advanced");
+    expect(await screen.findByText(/only the computer OneShelf runs on can open it now/i)).toBeInTheDocument();
+    expect(screen.queryByText(/192\.168/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Let devices at home in" }));
+    expect(calls.find((call) => call.url === "/api/auth/networks")?.body).toEqual({ trusted_networks: ["192.168.8.0/24"] });
+  });
+
+  it("are not offered again once their network is in the list", async () => {
+    mockApi([get("/api/auth/state", { ...AUTH, network: { ...AUTH.network, home_networks: ["192.168.1.0/24"] } }), ...ALL]);
+    at("advanced");
+    expect(await screen.findByRole("button", { name: "Numbers of the home network" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Let devices at home in" })).toBeNull();
+  });
+});
+
+describe("Access from outside", () => {
+  it("stands at the end of the advanced settings, says it is not ready, and is folded away", async () => {
+    at("advanced");
+    const outside = await screen.findByRole("region", { name: "Access from outside" });
+    expect(outside).toHaveTextContent(/not ready in this version/i);
+    expect(screen.getAllByRole("region").at(-1)).toBe(outside);
+    expect(screen.queryByRole("textbox", { name: /name on the internet/i })).toBeNull();
+    await userEvent.click(within(outside).getByRole("button", { name: "Address and passkeys" }));
+    expect(await screen.findByRole("textbox", { name: /name on the internet/i })).toBeInTheDocument();
+  });
+  it("is open for somebody who was sent there", async () => {
+    renderApp({ route: "/settings/advanced#remote" });
+    expect(await screen.findByRole("textbox", { name: /name on the internet/i })).toBeInTheDocument();
   });
 });
 

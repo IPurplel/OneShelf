@@ -2,6 +2,7 @@ import { Select } from "@/components/Field";
 import { Notice } from "@/components/Notice";
 import { Switch } from "@/components/Switch";
 import { useI18n } from "@/i18n/i18n";
+import { Advanced } from "./Advanced";
 import { Choice } from "./Choice";
 import { NumberSetting } from "./NumberSetting";
 import { Panel, Waiting } from "./Panel";
@@ -37,21 +38,24 @@ export function WhileReadingPanel() {
   );
 }
 
-/** How files are fetched for the whole household. */
+/** What holds for everybody's downloads. How a file is taken from a site is for the day it fails, so it is folded away. */
 export function FetchingPanel() {
   const { t } = useI18n();
   const { data, error, reload, saving, problem, choose } = useSettings<Settings>(PATH);
   const change = (part: Partial<Settings["extraction"]>) => choose({ extraction: part }, { ...data!, extraction: { ...data!.extraction, ...part } });
   return (
-    <Panel title={t("settings.downloads.fetching")} help={t("settings.downloads.fetching.help")}>
+    <Panel title={t("settings.downloads.fetching")}>
       {problem && <Notice kind="problem">{problem}</Notice>}
       {data === null ? <Waiting error={error} retry={reload} /> : <>
         <Switch label={t("settings.downloads.keepPartial")} hint={t("settings.downloads.keepPartialHelp")} on={data.keep_partial_on_cancel}
                 disabled={saving} onChange={(keep_partial_on_cancel) => choose({ keep_partial_on_cancel }, { ...data, keep_partial_on_cancel })} />
-        <Select label={t("settings.downloads.method")} value={data.extraction.method ?? "auto"} disabled={saving} onChange={(method) => change({ method: method === "auto" ? null : method })}
-                options={(["auto", ...METHODS] as const).map((value) => ({ value, label: t(`settings.downloads.method.${value}`) }))} />
-        <Choice label={t("settings.downloads.fallback")} value={data.extraction.mode} disabled={saving} onChange={(mode) => change({ mode })}
-                options={FALLBACKS.map((value) => ({ value, label: t(`settings.downloads.fallback.${value}`), hint: t(`settings.downloads.fallback.${value}Help`) }))} />
+        <Advanced label={t("settings.downloads.fetching.ways")}>
+          <p className="panel__help">{t("settings.downloads.fetching.help")}</p>
+          <Select label={t("settings.downloads.method")} value={data.extraction.method ?? "auto"} disabled={saving} onChange={(method) => change({ method: method === "auto" ? null : method })}
+                  options={(["auto", ...METHODS] as const).map((value) => ({ value, label: t(`settings.downloads.method.${value}`) }))} />
+          <Choice label={t("settings.downloads.fallback")} value={data.extraction.mode} disabled={saving} onChange={(mode) => change({ mode })}
+                  options={FALLBACKS.map((value) => ({ value, label: t(`settings.downloads.fallback.${value}`), hint: t(`settings.downloads.fallback.${value}Help`) }))} />
+        </Advanced>
       </>}
     </Panel>
   );

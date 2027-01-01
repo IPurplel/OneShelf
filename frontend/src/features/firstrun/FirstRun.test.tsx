@@ -128,7 +128,7 @@ describe("Setting up", () => {
     expect(await screen.findByRole("radio", { name: /anywhere.*not ready in this version/i })).toBeChecked();
     expect(screen.getByRole("textbox", { name: /name on the internet/i })).toHaveValue("shelf.example.net");
     await user.click(finish());
-    expect(await screen.findByRole("link", { name: "Add a passkey" })).toHaveAttribute("href", "/settings/remote");
+    expect(await screen.findByRole("link", { name: "Add a passkey" })).toHaveAttribute("href", "/settings/advanced#remote");
     expect(sent(calls)).toEqual([["access-mode", { mode: "remote", canonical_hostname: "shelf.example.net" }]]);
   });
 

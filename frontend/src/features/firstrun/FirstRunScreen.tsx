@@ -137,7 +137,7 @@ function Setup({ known }: { known: FirstRunState }) {
       </Panel>
 
       <p className="panel__help">{known.sources_installed > 0 ? tn("first.sources.included", known.sources_installed) : t("first.sources.none")}</p>
-      {needsPasskey && <Notice title={t("first.passkey.title")} action={<LinkButton variant="primary" to="/settings/remote">{t("first.passkey.go")}</LinkButton>}>{t("first.passkey.body")}</Notice>}
+      {needsPasskey && <Notice title={t("first.passkey.title")} action={<LinkButton variant="primary" to="/settings/advanced#remote">{t("first.passkey.go")}</LinkButton>}>{t("first.passkey.body")}</Notice>}
       {problem("finish") && <Notice kind="problem">{problem("finish")}</Notice>}
       <div className="panel__actions panel__actions--last">
         {missing.length > 0 && <p id="first-missing">{t("first.missing", { what: new Intl.ListFormat(language).format(missing) })}</p>}
