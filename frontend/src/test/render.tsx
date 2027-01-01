@@ -1,5 +1,6 @@
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { useNavigate, type NavigateFunction } from "react-router-dom";
 
 import { vi } from "vitest";
 
@@ -13,8 +14,15 @@ export type TestOptions = {
   language?: "en" | "ar";
 };
 
+/** The browser's Back button and address bar, for a test of the whole app. */
+export let navigate: NavigateFunction;
+function Hands() {
+  navigate = useNavigate();
+  return null;
+}
+
 export function renderApp(options: TestOptions = {}) {
-  return render(<TestProviders {...options}><App /></TestProviders>);
+  return render(<TestProviders {...options}><Hands /><App /></TestProviders>);
 }
 
 export function renderWithProviders(ui: ReactElement, options: TestOptions = {}) {

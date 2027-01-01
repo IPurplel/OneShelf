@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
+import { Notice } from "@/components/Notice";
 import { useI18n } from "@/i18n/i18n";
 import { bytes } from "@/lib/format";
 import { Advanced } from "./Advanced";
@@ -15,6 +16,8 @@ type Diagnostics = {
   directory: string;
 };
 
+/** What somebody who is not an account manager is told. */
+type ReducedAuthState = Pick<AuthState, "access">;
 type AuthState = {
   access: string;
   network: { trusted_networks: string[]; trusted_proxies: string[]; gateway_warning: { message: string } | null };
@@ -29,7 +32,7 @@ type AuthState = {
  */
 export function AdvancedSettingsPanel() {
   const { t, errorText } = useI18n();
-  const { data, error, reload } = useResource<AuthState>("/api/auth/state");
+  const { data, error, reload } = useResource<AuthState | ReducedAuthState>("/api/auth/state");
   const { data: diagnostics, error: diagnosticsError, reload: reloadDiagnostics } = useResource<Diagnostics>("/api/diagnostics");
   const [networks, setNetworks] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -39,6 +42,7 @@ export function AdvancedSettingsPanel() {
     <p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
     <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button>
   </> : <p>{t("state.loading")}</p>}</section>;
+  if (!("network" in data)) return <Notice>{t("error.code.managerRequired")}</Notice>;
   const current = networks ?? data.network.trusted_networks.join("\n");
 
   const save = async () => {
@@ -58,7 +62,7 @@ export function AdvancedSettingsPanel() {
 
   return (
     <section className="paper">
-      <h2 className="display">{t("settings.advanced")}</h2>
+      <h2>{t("settings.advanced")}</h2>
       <p className="firstrun__lede">{t("settings.advanced.help")}</p>
 
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}

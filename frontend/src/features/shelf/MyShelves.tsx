@@ -1,9 +1,10 @@
 import { type FormEvent, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
-import { Shelf } from "@/components/Shelf";
 import { WorkCard } from "@/components/WorkCard";
+import { WorkRow } from "@/components/WorkRow";
 import { useI18n } from "@/i18n/i18n";
 import type { Collection } from "./shelves";
 
@@ -38,7 +39,7 @@ export function MyShelves() {
   return (
     <section className="myshelves" aria-labelledby="myshelves-title">
       <header className="myshelves__head">
-        <h2 className="display" id="myshelves-title">{t("shelves.title")}</h2>
+        <h2 id="myshelves-title">{t("shelves.title")}</h2>
         {creating ? (
           <form className="myshelves__new" onSubmit={(event) => void create(event)}>
             <input className="field" aria-label={t("shelves.name")} placeholder={t("shelves.namePlaceholder")}
@@ -49,25 +50,24 @@ export function MyShelves() {
             </button>
           </form>
         ) : (
-          <button type="button" className="chip chip--accent" onClick={() => setCreating(true)}>{t("shelves.new")}</button>
+          <button type="button" className="button button--primary" onClick={() => setCreating(true)}>{t("shelves.new")}</button>
         )}
       </header>
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
       {shelves.length === 0 && <p className="cards__meta myshelves__empty">{t("shelves.empty")}</p>}
       {shelves.map((collection) => (
-        <Shelf key={collection.id} title={collection.name} id={`myshelf-${collection.id}`}
-               viewAllHref={`/shelves/${collection.id}`} compactRow>
-          {collection.works.length === 0
-            ? <p className="shelf__empty">{t("shelves.emptyShelf")}</p>
-            : collection.works.map((work) => (
-                <WorkCard key={work.work_id} size="compact"
-                          work={{ work_id: work.work_id, title: work.title, cover_url: work.cover_url,
-                                  content_type: work.content_type }} />
-              ))}
-          {collection.work_count > collection.works.length && (
-            <p className="cards__meta">{tn("shelves.more", collection.work_count - collection.works.length)}</p>
-          )}
-        </Shelf>
+        collection.works.length === 0
+          ? <section key={collection.id} className="workrow" aria-label={collection.name}>
+              <div className="workrow__head">
+                <h3><bdi>{collection.name}</bdi></h3>
+                <Link className="workrow__all" to={`/shelves/${collection.id}`}>{t("work.open")}</Link>
+              </div>
+              <p className="cards__meta">{t("shelves.emptyShelf")}</p>
+            </section>
+          : <WorkRow key={collection.id} title={collection.name} to={`/shelves/${collection.id}`}
+                     allLabel={collection.work_count > collection.works.length ? tn("shelves.count", collection.work_count) : undefined}>
+              {collection.works.map((work) => <WorkCard key={work.work_id} work={work} />)}
+            </WorkRow>
       ))}
     </section>
   );

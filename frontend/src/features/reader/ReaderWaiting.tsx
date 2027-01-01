@@ -15,7 +15,7 @@ export function PageWaiting() {
 export function ReaderWaiting({ title, unit, back }: { title?: string; unit?: string | null; back: string }) {
   const { t } = useI18n();
   return (
-    <div className="reader reader--black">
+    <div className="reader reader--black" data-resolved-theme="dark">
       <div className="reader__bar reader__bar--top" data-hidden="false">
         <Link className="reader__button reader__button--icon" to={back} aria-label={t("reader.back")} title={t("reader.back")}>
           <span className="reader__icon reader__icon--flip"><Icon name="back" size={20} /></span>

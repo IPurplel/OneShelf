@@ -1,3 +1,5 @@
+import { personal } from "@/lib/storage";
+
 export type ReaderMode = "long_strip" | "single" | "double";
 export type BookFont = "serif" | "sans";
 export type BookSize = "smaller" | "normal" | "larger" | "largest";
@@ -54,13 +56,13 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
  * ON by default, and a remembered preference is a convenience: a blocked storage read is not an error.
  */
 export function loadSettings(workId: string | null, contentType: string | null): ReaderSettings {
-  const keys = [workId ? `oneshelf.reader.work.${workId}` : null,
-                contentType ? `oneshelf.reader.type.${contentType}` : null,
-                "oneshelf.reader.global"];
+  const keys = [workId ? `reader.work.${workId}` : null,
+                contentType ? `reader.type.${contentType}` : null,
+                "reader.global"];
   for (const key of keys) {
     if (key === null) continue;
     try {
-      const stored = window.localStorage.getItem(key);
+      const stored = personal.get(key);
       if (stored) return { ...DEFAULT_SETTINGS, ...JSON.parse(stored) as Partial<ReaderSettings> };
     } catch {
       // Ignore: reading falls through to the next level and finally to the defaults.
@@ -70,12 +72,7 @@ export function loadSettings(workId: string | null, contentType: string | null):
 }
 
 export function saveSettings(workId: string | null, settings: ReaderSettings): void {
-  try {
-    window.localStorage.setItem(workId ? `oneshelf.reader.work.${workId}` : "oneshelf.reader.global",
-                                JSON.stringify(settings));
-  } catch {
-    // Remembering is optional; the session still has the setting.
-  }
+  personal.set(workId ? `reader.work.${workId}` : "reader.global", JSON.stringify(settings));
 }
 
 /** The numbers behind the named sizes, kept here so the frame and the panel cannot disagree. */

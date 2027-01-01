@@ -1,11 +1,31 @@
 import { ApiError } from "@/api/client";
 import type { Language, StringKey } from "./strings";
 
+/** What can go wrong with an account or its password. */
+const ACCOUNT_MESSAGES: Record<string, StringKey> = {
+  MANAGER_PASSWORD_REQUIRED: "error.code.managerPasswordRequired",
+  SETUP_FIRST: "error.code.setupFirst",
+  WRONG_PASSWORD: "error.code.wrongPassword",
+  TOO_MANY_ATTEMPTS: "error.code.tooManyAttempts",
+  MANAGER_REQUIRED: "error.code.managerRequired",
+  SIGN_UP_CLOSED: "error.code.signUpClosed",
+  PROFILE_NOT_FOUND: "error.code.accountNotFound",
+  NAME_TAKEN: "error.code.nameTaken",
+  LAST_MANAGER: "error.code.lastManager",
+  PROFILE_LIMIT: "error.code.accountLimit",
+  PROFILE_CHANGED: "error.code.accountChanged",
+  PROFILE_REQUIRED: "error.code.accountRequired",
+  ALREADY_SET_UP: "error.code.alreadySetUp",
+  INVALID_PROFILE: "error.code.invalidAccount",
+  INVALID_PASSWORD: "error.code.invalidPassword",
+};
+
 /**
  * A failed request in words a reader can act on: what happened, what OneShelf kept safe, what to do.
  * Each stable error code the interface can receive has its own sentence in both languages.
  */
 const MESSAGES: Record<string, StringKey> = {
+  ...ACCOUNT_MESSAGES,
   BACKUP_FAILED: "error.backupFailed",
   BACKUP_UNREADABLE: "error.backupUnreadable",
   RESTORE_REFUSED: "error.restoreRefused",
@@ -66,12 +86,21 @@ const SOURCE_FAILURES: Record<string, StringKey> = {
  * server's message, which is already written for a person and often names the exact item.
  */
 const ENGLISH_TOO = new Set(["SOURCE_FAILED", "RATE_LIMITED", "SESSION_REQUIRED", "SOURCE_UNAVAILABLE",
-  "UNIT_NOT_FOUND", "UNDO_EXPIRED", "NOT_A_DIRECTORY", "TAG_EXISTS", "STALE_PROGRESS"]);
+  "UNIT_NOT_FOUND", "UNDO_EXPIRED", "NOT_A_DIRECTORY", "TAG_EXISTS", "STALE_PROGRESS",
+  ...Object.keys(ACCOUNT_MESSAGES)]);
+
+/** One code, several reasons: what the answer adds decides which sentence helps. */
+function precise(error: ApiError): StringKey | undefined {
+  if (error.code === "SOURCE_FAILED") return SOURCE_FAILURES[error.category ?? ""];
+  if (error.code === "WRONG_PASSWORD" && error.detail.locked === true) return "error.code.accountLocked";
+  if (error.code === "WRONG_PASSWORD" && error.detail.own_password_required === true) return "error.code.ownPasswordRequired";
+  return undefined;
+}
 
 export function apiErrorText(error: unknown, language: Language,
                              t: (key: StringKey) => string): string {
   if (!(error instanceof ApiError)) return t("state.offline");
-  const key = (error.code === "SOURCE_FAILED" ? SOURCE_FAILURES[error.category ?? ""] : undefined) ?? MESSAGES[error.code];
+  const key = precise(error) ?? MESSAGES[error.code];
   if (language === "en") return key && ENGLISH_TOO.has(error.code) ? t(key) : error.message;
   return t(key ?? "state.requestFailed");
 }

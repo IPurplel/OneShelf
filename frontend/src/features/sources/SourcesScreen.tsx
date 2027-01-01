@@ -1,13 +1,12 @@
 import { useId, useState } from "react";
 
-import * as m from "motion/react-m";
 
 import { api } from "@/api/client";
 import { apiErrorText } from "@/i18n/apiErrors";
 import { useResource } from "@/api/useApi";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Drawer } from "@/components/Drawer";
-import { LoadingState } from "@/components/LoadingState";
+import { Sheet } from "@/components/Sheet";
+import { Skeleton } from "@/components/Skeleton";
 import { InstallPanel } from "./InstallPanel";
 import { LoginSession } from "./LoginSession";
 import { RegistryPanel } from "./RegistryPanel";
@@ -15,8 +14,8 @@ import { useI18n } from "@/i18n/i18n";
 import type { StringKey } from "@/i18n/strings";
 import { capabilityLabel, channelLabel, trustLabel } from "@/i18n/sourceLabels";
 import { useLive } from "@/app/live";
-import { TRANSITION_EASE, useReducedMotion } from "@/lib/motion";
 import { CATEGORIES, categoryLabel, languageLabel } from "@/features/search/scopes";
+import "./sources.css";
 
 type Source = {
   id: string;
@@ -68,7 +67,6 @@ export function SourcesScreen() {
   // Anything that changes what is installed changes what the Registry section should say.
   const [revision, setRevision] = useState(0);
   const changed = () => { reload(); setRevision((n) => n + 1); };
-  const reduced = useReducedMotion();
 
   // A removed source keeps its record (provenance), but it is not installed: the Registry section offers it.
   const sources = (data?.sources ?? []).filter((source) => source.state !== "uninstalled");
@@ -109,16 +107,16 @@ export function SourcesScreen() {
       {/* The page holds three jobs; these jump straight to the one wanted, adding a source above all. */}
       <nav className="sources__nav" aria-label={t("sources.nav.label")}>
         <a className="chip" href="#sources-installed">{t("sources.nav.installed")}{data !== null && ` · ${sources.length}`}</a>
-        <a className="chip chip--accent" href="#sources-add">{t("sources.nav.add")}</a>
+        <a className="button button--primary" href="#sources-add">{t("sources.nav.add")}</a>
         <a className="chip" href="#sources-file">{t("sources.nav.file")}</a>
       </nav>
       <section className="sources__installed sources__section" aria-labelledby={installedHeading} id="sources-installed">
-      <h2 className="display" id={installedHeading}>{t("sources.installed")}</h2>
+      <h2 id={installedHeading}>{t("sources.installed")}</h2>
 
       {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
         <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {loading && data === null && <LoadingState variant="rows" />}
+      {loading && data === null && <Skeleton shape="rows" />}
 
       {data !== null && !loading && sources.length === 0 && <div className="empty"><p className="empty__body">{t("sources.empty")}</p></div>}
       {data !== null && !loading && sources.length > 0 && <>
@@ -147,15 +145,11 @@ export function SourcesScreen() {
       </>}
 
       <ul className="cards">
-        {filtered.map((source, i) => (
-          <m.li key={source.id} className="cards__row sources__row"
-            initial={reduced ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...TRANSITION_EASE, delay: Math.min(i * 0.04, 0.3) }}
-          >
+        {filtered.map((source) => (
+          <li key={source.id} className="cards__row sources__row">
             {/* Name over capabilities, so every row has the same shape however long either is. */}
             <span className="sources__identity">
-              <span className="cards__name display" dir="auto">{source.name}</span>
+              <span className="cards__name" dir="auto">{source.name}</span>
               <span className="cards__meta">{source.capabilities.map(value => capabilityLabel(value, t)).join(" · ")}</span>
             </span>
             {/* Where it came from: bundled with OneShelf, the Registry, or a file the person chose. */}
@@ -177,13 +171,13 @@ export function SourcesScreen() {
             {source.session_state === "connected" && <span className="cards__ok">{t("sources.connected")}</span>}
             <button type="button" className="chip" aria-label={t("sources.moreFor", { name: source.name })}
               onClick={() => setOpen(source)}>{t("sources.more")}</button>
-          </m.li>
+          </li>
         ))}
       </ul>
       </section>
 
       {open !== null && (
-        <Drawer title={open.name} onClose={() => setOpen(null)}>
+        <Sheet title={open.name} onClose={() => setOpen(null)}>
           <dl className="details">
             <dt>{t("sources.version")}</dt><dd>{open.version ?? "—"}</dd>
             <dt>{t("sources.channel")}</dt><dd>{channelLabel(open.channel, t)}</dd>
@@ -224,7 +218,7 @@ export function SourcesScreen() {
               {t("sources.remove")}
             </button>
           </div>
-        </Drawer>
+        </Sheet>
       )}
 
       {signingIn !== null && (

@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
 import type { Unit, WorkDetails } from "@/api/types";
 import { useI18n } from "@/i18n/i18n";
+import { personal } from "@/lib/storage";
 import { languageName } from "@/i18n/language";
 import { Icon } from "@/components/Icon";
 import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
@@ -64,25 +65,17 @@ const ZOOM_MAX = 4;
 const SWIPE_MIN = 60;
 
 /** §26.24: guidance is one-time. A blocked storage read means it has not been seen, never an error. */
-const HINT_KEY = "oneshelf.reader.hint.centre";
-const ZONES_HINT_KEY = "oneshelf.reader.hint.zones";
+const HINT_KEY = "reader.hint.centre";
+const ZONES_HINT_KEY = "reader.hint.zones";
 /** A second tap this soon is a double tap (zoom), so a single tap waits this long before acting. */
 const TAP_SETTLE_MS = 240;
 
 function hintSeen(key = HINT_KEY): boolean {
-  try {
-    return window.localStorage.getItem(key) === "seen";
-  } catch {
-    return false;
-  }
+  return personal.get(key) === "seen";
 }
 
 function rememberHint(key = HINT_KEY): void {
-  try {
-    window.localStorage.setItem(key, "seen");
-  } catch {
-    // Remembering is a convenience; the hint simply appears again next time.
-  }
+  personal.set(key, "seen");
 }
 
 /** A finger, not a mouse: only there do the page's thirds become buttons. */
@@ -723,7 +716,8 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const onBroken = useCallback((page: number) => setFailed((set) => new Set(set).add(page)), []);
 
   return (
-    <div className={`reader reader--${settings.background}`} onMouseMove={show}>
+    <div className={`reader reader--${settings.background}`} onMouseMove={show}
+      data-resolved-theme={settings.background === "white" ? "light" : "dark"}>
       {pages.length > 0 && (
         <div className="reader__scrollProgress" aria-hidden="true"
              style={{ inlineSize: `${progressPct}%` }} />
@@ -1081,11 +1075,11 @@ export function EndOfUnit({ unit, next, workId, trackId, onLeave, autoNext = fal
   return (
     <section className="reader__end" role="region" aria-label={t("reader.end", { unit: unit?.title ?? "" })}>
       <p className="reader__endNote">{t("reader.endFinished")}</p>
-      <h2 className="reader__endTitle display" dir="auto">{unit?.title ?? ""}</h2>
+      <h2 className="reader__endTitle" dir="auto">{unit?.title ?? ""}</h2>
       {next ? (
         <Link ref={nextLink} className="reader__endNext" {...chapterIntent} to={readerLink(next.id, workId, trackId)}>
           <span className="reader__endNextLabel">{t("reader.readNext")}</span>
-          <span className="reader__endNextTitle display" dir="auto">{next.title ?? next.id}</span>
+          <span className="reader__endNextTitle" dir="auto">{next.title ?? next.id}</span>
           <span className="reader__icon reader__icon--flip" aria-hidden="true"><Icon name="chevronEnd" size={26} /></span>
         </Link>
       ) : (

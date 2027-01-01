@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
+import { usePageTitle } from "@/app/pageTitle";
 import { useResource } from "@/api/useApi";
 import { useI18n } from "@/i18n/i18n";
 import { BookReader } from "./BookReader";
@@ -11,6 +12,8 @@ import { ReaderWaiting } from "./ReaderWaiting";
 import { workLink } from "./links";
 import { knownContext, type UnitContext } from "./unitContext";
 import { useWorkDetails } from "./useWorkDetails";
+import "@/styles/reading-fonts.css";
+import "./reader.css";
 
 /**
  * Resolve old unit-only links as well as explicit work/track links before selecting a reader.
@@ -47,11 +50,14 @@ function ResolveUnit({ unitId, workId: linkedWork, trackId: linkedTrack }: {
   // What was worked out turned out not to open: from here on the library's own answer about this chapter counts.
   const doubt = useCallback(() => setDoubted(unitId), [unitId]);
 
+  const unit = work.data?.units.find((candidate) => candidate.id === unitId);
+  const workTitle = work.data?.work.title;
+  usePageTitle(unit?.title && unit.title !== workTitle ? `${unit.title} | ${workTitle}` : workTitle);
+
   const back = workLink(workId ?? "", trackId);
   if (context === null && asked.error !== null) return <Unavailable message={asked.error} back={back} retry={asked.reload} />;
   // The source lists this book but lets OneShelf neither show nor download it: its own page is the offer.
   if (context?.kind === "external") return <ExternalOnly url={context.url ?? null} back={back} />;
-  const unit = work.data?.units.find((candidate) => candidate.id === unitId);
   if (unit === undefined && work.error !== null) return <Unavailable message={work.error} back={back} retry={work.reload} />;
   if (unit === undefined && work.data !== null && work.settled) {
     return <Unavailable message={t("reader.unitUnavailable")} back={back} retry={work.reload} />;

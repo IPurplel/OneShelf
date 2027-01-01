@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import * as m from "motion/react-m";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
 import { FolderPicker } from "@/components/FolderPicker";
 import { useI18n } from "@/i18n/i18n";
-import { TRANSITION_SLOW, useReducedMotion } from "@/lib/motion";
+import "./firstrun.css";
 
 type Step = "welcome" | "storage" | "access_mode" | "sources" | "finish";
 type Mode = "local" | "lan" | "remote";
@@ -58,19 +57,14 @@ export function FirstRunScreen({ initialStep = "welcome" }: { initialStep?: Step
     }
   };
 
-  const reduced = useReducedMotion();
   return (
     <section className="firstrun">
-      <m.div className="firstrun__panel paper"
-        initial={reduced ? false : { opacity: 0, scale: 0.97 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={TRANSITION_SLOW}
-      >
+      <div className="firstrun__panel paper">
         {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
 
         {step === "welcome" && (
           <>
-            <h1 className="firstrun__title display">{t("first.welcome")}</h1>
+            <h1 className="firstrun__title">{t("first.welcome")}</h1>
             <p className="firstrun__lede">{t("first.tagline")}</p>
             <div className="firstrun__actions">
               <button type="button" className="button button--primary" onClick={() => setStep("storage")}>
@@ -83,7 +77,7 @@ export function FirstRunScreen({ initialStep = "welcome" }: { initialStep?: Step
 
         {step === "storage" && existing.length > 0 && !adding && (
           <>
-            <h1 className="firstrun__title display">{t("first.storage.title")}</h1>
+            <h1 className="firstrun__title">{t("first.storage.title")}</h1>
             <p className="firstrun__lede">{t("first.storage.ready", { path: existing.find((r) => r.default)?.path ?? existing[0]!.path })}</p>
             <div className="firstrun__actions">
               <button type="button" className="button" onClick={() => setStep("welcome")}>{t("first.back")}</button>
@@ -97,7 +91,7 @@ export function FirstRunScreen({ initialStep = "welcome" }: { initialStep?: Step
 
         {step === "storage" && (existing.length === 0 || adding) && (
           <>
-            <h1 className="firstrun__title display">{t("first.storage.title")}</h1>
+            <h1 className="firstrun__title">{t("first.storage.title")}</h1>
             <p className="firstrun__lede">{t("first.storage.help")}</p>
             <label className="field__label">
               {t("first.storage.field")}
@@ -124,7 +118,7 @@ export function FirstRunScreen({ initialStep = "welcome" }: { initialStep?: Step
 
         {step === "access_mode" && (
           <>
-            <h1 className="firstrun__title display">{t("first.access.title")}</h1>
+            <h1 className="firstrun__title">{t("first.access.title")}</h1>
             <fieldset className="panel__group" role="radiogroup" aria-label={t("first.access.title")}>
               {(["local", "lan", "remote"] as Mode[]).map((candidate) => (
                 <label key={candidate} className="panel__choice">
@@ -171,7 +165,7 @@ export function FirstRunScreen({ initialStep = "welcome" }: { initialStep?: Step
 
         {step === "sources" && (
           <>
-            <h1 className="firstrun__title display">{t("first.sources.title")}</h1>
+            <h1 className="firstrun__title">{t("first.sources.title")}</h1>
             <p className="firstrun__lede">
               {data !== null && data.sources_installed > 0
                 ? tn("first.sources.included", data.sources_installed)
@@ -190,7 +184,7 @@ export function FirstRunScreen({ initialStep = "welcome" }: { initialStep?: Step
           <>
             {/* Remote setup cannot finish without a passkey, and a passkey is registered from Remote access:
                 send the person there instead of offering a Finish button that can only be refused. */}
-            <h1 className="firstrun__title display">{t("first.remote.title")}</h1>
+            <h1 className="firstrun__title">{t("first.remote.title")}</h1>
             <p className="firstrun__lede">{t("first.remote.body")}</p>
             <div className="firstrun__actions">
               <Link className="button button--primary" to="/settings/remote">{t("first.remote.go")}</Link>
@@ -201,7 +195,7 @@ export function FirstRunScreen({ initialStep = "welcome" }: { initialStep?: Step
 
         {step === "finish" && !(data?.access_mode === "remote" && !data.remote.passkey_registered) && (
           <>
-            <h1 className="firstrun__title display">{t("first.finish.title")}</h1>
+            <h1 className="firstrun__title">{t("first.finish.title")}</h1>
             <p className="firstrun__lede">{t("first.finish.body")}</p>
             <div className="firstrun__actions">
               <button type="button" className="button button--primary"
@@ -212,7 +206,7 @@ export function FirstRunScreen({ initialStep = "welcome" }: { initialStep?: Step
             </div>
           </>
         )}
-      </m.div>
+      </div>
     </section>
   );
 }

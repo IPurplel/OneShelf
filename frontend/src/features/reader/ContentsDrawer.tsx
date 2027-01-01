@@ -5,7 +5,7 @@ import type { Unit } from "@/api/types";
 import { useI18n } from "@/i18n/i18n";
 import { chapterIntent } from "./chapterIntent";
 import { readerLink } from "./links";
-import { Drawer } from "@/components/Drawer";
+import { Sheet } from "@/components/Sheet";
 
 type Filter = "all" | "unread" | "downloaded" | "new";
 
@@ -27,7 +27,7 @@ export function ContentsDrawer({ units, currentId, workId, trackId, onClose }: {
     || (filter === "downloaded" && unit.downloaded));
 
   return (
-    <Drawer title={t("reader.contents")} onClose={onClose}>
+    <Sheet title={t("reader.contents")} onClose={onClose}>
       <div className="drawer__filters" role="group" aria-label={t("reader.contents")}>
         {(["all", "unread", "downloaded", "new"] as Filter[]).map((candidate) => (
           <button key={candidate} type="button" className="chip" aria-pressed={filter === candidate}
@@ -52,6 +52,6 @@ export function ContentsDrawer({ units, currentId, workId, trackId, onClose }: {
           </li>
         ))}
       </ul>
-    </Drawer>
+    </Sheet>
   );
 }

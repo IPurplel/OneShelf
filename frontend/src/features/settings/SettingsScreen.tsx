@@ -12,15 +12,20 @@ import { NotificationSettingsPanel } from "./NotificationSettingsPanel";
 import { ReaderSettingsPanel } from "./ReaderSettingsPanel";
 import { SourceSettingsPanel } from "./SourceSettingsPanel";
 import { useI18n } from "@/i18n/i18n";
+import { useAccounts } from "@/app/accounts";
 import { useTheme } from "@/app/theme";
 import type { StringKey } from "@/i18n/strings";
 import { handleTabKeys } from "@/components/tabKeyboard";
+import "./settings.css";
 
 type Category = "general" | "reader" | "downloads" | "storage" | "sources" | "notifications" | "backup"
   | "remote" | "advanced" | "developer";
 
 const CATEGORIES: Category[] = ["general", "reader", "downloads", "storage", "sources", "notifications", "backup",
                                 "remote", "advanced", "developer"];
+
+/** What is one's own; the rest is about the whole library and belongs to an account manager. */
+const OWN: readonly Category[] = ["general", "reader", "notifications"];
 
 /** Settings (Master §32.14): a readable document — categories beside the panel, nothing shouted. */
 export function SettingsScreen() {
@@ -29,7 +34,9 @@ export function SettingsScreen() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const section = pathname.split("/")[2];
-  const category: Category = CATEGORIES.includes(section as Category) ? section as Category : "general";
+  const { account } = useAccounts();
+  const categories = account.is_manager ? CATEGORIES : OWN;
+  const category: Category = categories.includes(section as Category) ? section as Category : "general";
   const navRef = useRef<HTMLDivElement>(null);
   const [navOverflow, setNavOverflow] = useState(false);
 
@@ -75,11 +82,11 @@ export function SettingsScreen() {
                                   onClick={() => scrollCategories(-1)}>
             <span aria-hidden="true">{direction === "rtl" ? "›" : "‹"}</span>
           </button>}
-          <div ref={navRef} className={`settings__nav${navOverflow ? " settings__nav--overflow" : ""}`}
+          <div ref={navRef} className={navOverflow ? "tabs" : "tabs tabs--vertical"}
                 role="tablist" aria-label={t("settings.categories")}
                 aria-orientation={navOverflow ? "horizontal" : "vertical"} onKeyDown={handleTabKeys}>
-            {CATEGORIES.map((candidate) => (
-              <button key={candidate} type="button" role="tab" className="settings__tab"
+            {categories.map((candidate) => (
+              <button key={candidate} type="button" role="tab" className="tabs__tab"
                       id={`settings-tab-${candidate}`} aria-controls="settings-tabpanel"
                       aria-selected={category === candidate}
                       tabIndex={category === candidate ? 0 : -1}
@@ -100,8 +107,8 @@ export function SettingsScreen() {
           {category === "general" && (
             <div className="settings__general">
               <section className="paper">
-                <h2 className="display">{t("settings.language")}</h2>
-                <div className="toolbar__tabs">
+                <h2>{t("settings.language")}</h2>
+                <div className="toggles">
                   {(["en", "ar"] as const).map((code) => (
                     <button key={code} type="button" className="chip" aria-pressed={language === code}
                             onClick={() => setLanguage(code)}>
@@ -111,8 +118,8 @@ export function SettingsScreen() {
                 </div>
               </section>
               <section className="paper">
-                <h2 className="display" id="settings-appearance">{t("settings.appearance")}</h2>
-                <div className="toolbar__tabs" role="group" aria-labelledby="settings-appearance">
+                <h2 id="settings-appearance">{t("settings.appearance")}</h2>
+                <div className="toggles" role="group" aria-labelledby="settings-appearance">
                   {(["system", "light", "dark"] as const).map((choice) => (
                     <button key={choice} type="button" className="chip" aria-pressed={theme === choice}
                             onClick={() => setTheme(choice)}>

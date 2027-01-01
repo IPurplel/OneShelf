@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { Drawer } from "@/components/Drawer";
+import { Sheet } from "@/components/Sheet";
 import { useI18n } from "@/i18n/i18n";
 import { workLink } from "./links";
 import { HighlightPane } from "./HighlightPane";
@@ -190,7 +190,7 @@ export function PdfView({ unitId, data, workId, trackId, onProgress, onLeave, st
   }, [document_]);
 
   if (failure !== null) {
-    return <div className="reader reader--white">
+    return <div className="reader reader--white" data-resolved-theme="light">
       <p className="notice notice--problem" role="alert">{failure}</p>
       <button type="button" className="button" onClick={() => {
         setFailure(null);
@@ -202,7 +202,7 @@ export function PdfView({ unitId, data, workId, trackId, onProgress, onLeave, st
   }
 
   return (
-    <div className="reader reader--dark book">
+    <div className="reader reader--dark book" data-resolved-theme="dark">
       <div role="toolbar" aria-label={t("reader.controls")} className="reader__bar reader__bar--top">
         <Link className="reader__button" to={workLink(workId, trackId)} onClick={onLeave}>
           {t("reader.back")}
@@ -260,9 +260,9 @@ export function PdfView({ unitId, data, workId, trackId, onProgress, onLeave, st
 
       {panel === "highlight" && (
         text === "" ? (
-          <Drawer title={t("book.highlight")} onClose={() => setPanel(null)}>
+          <Sheet title={t("book.highlight")} onClose={() => setPanel(null)}>
             <p>{t("pdf.noText")}</p>
-          </Drawer>
+          </Sheet>
         ) : (
           <HighlightPane text={text} onClose={() => setPanel(null)}
                          onKeep={(selection) => {
@@ -274,7 +274,7 @@ export function PdfView({ unitId, data, workId, trackId, onProgress, onLeave, st
       )}
 
       {panel === "marks" && (
-        <Drawer title={t("pdf.marks")} onClose={() => setPanel(null)}>
+        <Sheet title={t("pdf.marks")} onClose={() => setPanel(null)}>
           <ul className="drawer__units">
             {marks.bookmarks.map((bookmark) => (
               <li key={bookmark.id}>
@@ -303,7 +303,7 @@ export function PdfView({ unitId, data, workId, trackId, onProgress, onLeave, st
             ))}
             {marks.highlights.length === 0 && <li className="shelf__empty">{t("book.noHighlights")}</li>}
           </ul>
-        </Drawer>
+        </Sheet>
       )}
     </div>
   );
@@ -345,7 +345,7 @@ function PdfSearch({ document_, onGo, onClose }: {
   }, [document_, pages, query]);
 
   return (
-    <Drawer title={t("pdf.search")} onClose={onClose}>
+    <Sheet title={t("pdf.search")} onClose={onClose}>
       <p className="cards__meta">{t("pdf.searchHelp")}</p>
       <input type="search" className="field" aria-label={t("pdf.search")} value={query}
              onChange={(event) => setQuery(event.target.value)} placeholder={t("pdf.search")} />
@@ -360,6 +360,6 @@ function PdfSearch({ document_, onGo, onClose }: {
           </li>
         ))}
       </ul>
-    </Drawer>
+    </Sheet>
   );
 }

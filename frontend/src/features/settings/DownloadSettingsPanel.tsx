@@ -48,7 +48,7 @@ export function DownloadSettingsPanel() {
   return (
     <section className="paper">
       {problem && <p className="notice notice--problem" role="alert">{problem}</p>}
-      <h2 className="display">{t("settings.downloads")}</h2>
+      <h2>{t("settings.downloads")}</h2>
       <p className="firstrun__lede">{t("settings.downloads.help")}</p>
 
       <label className="panel__choice">

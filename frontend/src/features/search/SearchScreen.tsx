@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Link, useSearchParams } from "react-router-dom";
-import * as m from "motion/react-m";
 
 import { api } from "@/api/client";
 import type { SearchUpdate } from "@/api/types";
 import { useResource } from "@/api/useApi";
 import { ResultCard } from "./ResultCard";
-import { Icon } from "@/components/Icon";
+import { SearchField } from "@/components/Field";
+import { Toggle, Toggles } from "@/components/Toggle";
+import { ViewPicker, WorkGrid, WorkGridSkeleton } from "@/components/WorkGrid";
+import { withAccount } from "@/api/account";
+import { useWorkView } from "@/lib/workView";
 import { useI18n } from "@/i18n/i18n";
 import type { StringKey } from "@/i18n/strings";
-import { TRANSITION_EASE, useReducedMotion } from "@/lib/motion";
 import { CATEGORIES, categoryLabel, languageLabel, parseScopes } from "./scopes";
 
 type InstalledSource = { id: string; name: string; state: string; capabilities?: string[];
@@ -52,7 +54,10 @@ function useQuickScopes(): { categories: string[]; languages: string[]; names: M
  * is named with a way to retry it — results are never hidden because one source is unhappy, and there is
  * no invented relevance score to show.
  */
-export function SearchScreen() {
+export function SearchScreen({ children }: {
+  /** What the page shows while nothing is searched for. */
+  children?: ReactNode;
+}) {
   const { t, language, tn, errorText } = useI18n();
   const [params, setParams] = useSearchParams();
   const submitted = (params.get("q") ?? "").trim();
@@ -62,7 +67,7 @@ export function SearchScreen() {
   const categoryKey = categories.join("\u0000");
   const languageKey = languages.join("\u0000");
   const [query, setQuery] = useState(submitted);
-  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [layout, setLayout] = useWorkView();
   const [attempt, setAttempt] = useState(0);
   const [streamFailed, setStreamFailed] = useState(false);
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
@@ -107,7 +112,7 @@ export function SearchScreen() {
     const searchParams = new URLSearchParams({ q: submitted });
     for (const category of categories) searchParams.append("category", category);
     for (const language of languages) searchParams.append("language", language);
-    const source = new EventSource(`/api/search?${searchParams.toString()}`);
+    const source = new EventSource(withAccount(`/api/search?${searchParams.toString()}`));
     stream.current = source;
     source.addEventListener("error", () => {
       if (generation.current !== current || stream.current !== source) return;
@@ -188,20 +193,16 @@ export function SearchScreen() {
         if (next.toString() === params.toString()) setAttempt(value => value + 1);
         else setParams(next);
       }}>
-        <input type="search" className="field field--large" aria-label={t("search.field")}
-               placeholder={t("search.placeholder")} value={query}
-               onChange={(event) => setQuery(event.target.value)} />
+        <SearchField large answersSlash label={t("search.field")} placeholder={t("search.placeholder")} value={query} onChange={setQuery} />
       </form>
 
       <p className="search__scope-hint">{t("search.scopeHint")}</p>
-      <div className="search__quick-scopes" role="group" aria-label={t("search.quickScopes")}>
-        {quick.categories.map(value =>
-          <button type="button" className="chip" key={value} aria-pressed={categories.includes(value)}
-            onClick={() => toggleScope("category", value)}>{categoryLabel(value, language)}</button>)}
-        {quick.languages.map(code =>
-          <button type="button" className="chip" key={`language:${code}`} aria-pressed={languages.includes(code)}
-            onClick={() => toggleScope("language", code)}>{languageLabel(code, language)}</button>)}
-      </div>
+      <Toggles line label={t("search.quickScopes")}>
+        {quick.categories.map((value) =>
+          <Toggle key={value} on={categories.includes(value)} onClick={() => toggleScope("category", value)}>{categoryLabel(value, language)}</Toggle>)}
+        {quick.languages.map((code) =>
+          <Toggle key={`language:${code}`} on={languages.includes(code)} onClick={() => toggleScope("language", code)}>{languageLabel(code, language)}</Toggle>)}
+      </Toggles>
       {(categories.length > 0 || languages.length > 0) && <div className="search__scopes" role="group" aria-label={t("search.scopes")}>
         {categories.map(category => <button type="button" className="chip" key={`category:${category}`}
           onClick={() => removeScope("category", category)}>
@@ -213,9 +214,9 @@ export function SearchScreen() {
         </button>)}
       </div>}
 
-      {submitted === "" && <p className="screen__subtitle">{t("search.intro")}</p>}
+      {submitted === "" && children}
 
-      {submitted !== "" && update === null && !streamFailed && !linkProblem && <p role="status">{t("state.loading")}</p>}
+      {submitted !== "" && update === null && !streamFailed && !linkProblem && <WorkGridSkeleton view={layout} />}
       {(streamFailed || linkProblem) && (
         <div className="notice notice--problem">
           <p role="alert">{linkProblem ?? t("search.connectionFailed")}</p>
@@ -262,39 +263,17 @@ export function SearchScreen() {
 
       {retryProblem && <p className="notice notice--problem" role="alert">{retryProblem}</p>}
 
-      {(update?.results.length ?? 0) > 0 && <div className="search__view" role="group" aria-label={t("search.layout")}>
-        <button type="button" className="iconbutton" aria-pressed={layout === "grid"}
-          aria-label={t("shelf.layout.grid")} onClick={() => setLayout("grid")}><Icon name="grid" size={18} /></button>
-        <button type="button" className="iconbutton" aria-pressed={layout === "list"}
-          aria-label={t("shelf.layout.list")} onClick={() => setLayout("list")}><Icon name="list" size={18} /></button>
-      </div>}
-      <SearchResults results={update?.results ?? []} layout={layout} />
+      {update !== null && update.results.length > 0 && <>
+        <ViewPicker view={layout} onChange={setLayout} />
+        <WorkGrid view={layout} label={t("search.results")}>
+          {update.results.map((result) =>
+            <ResultCard key={result.work_id ?? `${result.title}:${result.provenance[0]?.listing_key ?? ""}`} result={result} />)}
+        </WorkGrid>
+      </>}
 
       {update !== null && update.results.length === 0 && update.stage === "complete" && update.sources_total > 0 && (
         <p className="shelf__empty">{t("search.none")}</p>
       )}
     </section>
-  );
-}
-
-function SearchResults({ results, layout }: { results: SearchUpdate["results"]; layout: "grid" | "list" }) {
-  const reduced = useReducedMotion();
-  return (
-    <div className="search__results" data-layout={layout}>
-      {results.map((result, i) => (
-        <m.div
-          key={result.work_id ?? `${result.title}:${result.provenance[0]?.listing_key ?? ""}`}
-          // Each source that answers re-orders the results by how plainly they match; `layout` lets a card
-          // glide to its new place instead of jumping there, so the eye can follow what moved.
-          layout={reduced ? false : "position"}
-          initial={reduced ? false : { opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ ...TRANSITION_EASE, delay: Math.min(i * 0.03, 0.15),
-                        layout: { duration: 0.24, ease: [0.77, 0, 0.175, 1] } }}
-        >
-          <ResultCard result={result} size={layout === "list" ? "detailed" : "standard"} />
-        </m.div>
-      ))}
-    </div>
   );
 }

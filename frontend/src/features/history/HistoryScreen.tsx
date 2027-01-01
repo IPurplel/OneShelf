@@ -2,9 +2,10 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 
 import { useResource } from "@/api/useApi";
-import { LoadingState } from "@/components/LoadingState";
-import { WorkCard } from "@/components/WorkCard";
+import { Skeleton } from "@/components/Skeleton";
+import { Cover } from "@/components/Cover";
 import { useI18n } from "@/i18n/i18n";
+import "./history.css";
 
 type HistoryEntry = {
   updated_at: string;
@@ -63,7 +64,7 @@ export function HistoryScreen() {
       <p className="screen__subtitle">{t("history.subtitle")}</p>
 
       {error !== null && <p className="notice notice--problem" role="alert">{error}</p>}
-      {loading && data === null && <LoadingState variant="rows" />}
+      {loading && data === null && <Skeleton shape="rows" />}
 
       {data && groups.length === 0 && (
         <div className="empty">
@@ -74,13 +75,12 @@ export function HistoryScreen() {
 
       {groups.map((group) => (
         <section key={group.date} className="history__day">
-          <h2 className="history__dayLabel display">{group.label}</h2>
+          <h2 className="history__dayLabel">{group.label}</h2>
           <ul className="history__list">
             {group.entries.map((entry, i) => (
               <li key={`${entry.work_id}-${entry.updated_at}-${i}`} className="history__item">
                 <Link to={`/works/${entry.work_id}`} className="history__link">
-                  {/* No work id here: the row is already the link, and a link inside a link is invalid. */}
-                  <WorkCard size="compact" work={{ work_id: null, title: entry.work_title, cover_url: entry.cover_url }} />
+                  <Cover url={entry.cover_url} title={entry.work_title} width={44} />
                   <div className="history__info">
                     <span className="history__workTitle" dir="auto">{entry.work_title}</span>
                     {entry.unit_title && <span className="history__unitTitle" dir="auto">{entry.unit_title}</span>}

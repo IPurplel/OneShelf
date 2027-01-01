@@ -1,8 +1,9 @@
 /** Master §28, §32.14: remote access set up from a trusted device, in plain words. */
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AdvancedSettingsPanel } from "@/features/settings/AdvancedSettingsPanel";
 import { RemotePanel } from "./RemotePanel";
 import { renderWithProviders } from "@/test/render";
 import { del, get, mockApi, post } from "@/test/http";
@@ -29,6 +30,13 @@ const READY = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Remote access", () => {
+  it("says who may change it when the answer holds only what anyone may know", async () => {
+    mockApi([get("/api/auth/state", { access: "lan" }), get("/api/diagnostics", {})]);
+    renderWithProviders(<><RemotePanel /><AdvancedSettingsPanel /></>);
+    await waitFor(() => expect(screen.getAllByText(/account manager/i)).toHaveLength(2));
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
   it("says it is not set up, and what that means", async () => {
     mockApi([get("/api/auth/state", UNSET)]);
     renderWithProviders(<RemotePanel />);

@@ -19,6 +19,12 @@ type I18n = {
    * in the language's own digits. Falls back to `<base>.other`, then to English.
    */
   tn: (base: PluralKey, count: number, values?: Values) => string;
+  /** A number in the language's own digits. */
+  number: (value: number, options?: Intl.NumberFormatOptions) => string;
+  /** A share (0 to 1) as a whole percentage. Something begun is never "0%", and only the end is "100%". */
+  percent: (share: number) => string;
+  /** A day or a moment; say which parts with `options` ("medium" date by default). */
+  date: (value: string | number | Date, options?: Intl.DateTimeFormatOptions) => string;
   /** What a failed request means for the person, in their language (see apiErrors.ts). */
   errorText: (error: unknown) => string;
   setLanguage: (language: Language) => void;
@@ -51,15 +57,6 @@ export function I18nProvider({ children, language: preferred }: { children: Reac
     document.documentElement.dir = direction;
   }, [language, direction]);
 
-  // Load the Arabic faces before anything Arabic is painted, so no one ever sees a row of boxes.
-  useEffect(() => {
-    if (typeof document === "undefined" || !("fonts" in document)) return;
-    const faces = ['400 16px "Noto Naskh Arabic"', '600 16px "Noto Naskh Arabic"'];
-    for (const face of faces) {
-      void document.fonts.load(face, "ا").catch(() => undefined);
-    }
-  }, []);
-
   const setLanguage = useCallback((next: Language) => {
     setLanguageState(next);
     try {
@@ -89,6 +86,10 @@ export function I18nProvider({ children, language: preferred }: { children: Reac
       toggleLanguage: () => setLanguage(language === "en" ? "ar" : "en"),
       t,
       tn,
+      number: (value, options) => (options ? new Intl.NumberFormat(language, options) : numbers).format(value),
+      percent: (share) => new Intl.NumberFormat(language, { style: "percent" })
+        .format(share >= 1 ? 1 : share <= 0 ? 0 : Math.min(0.99, Math.max(0.01, share))),
+      date: (value, options = { dateStyle: "medium" }) => new Intl.DateTimeFormat(language, options).format(new Date(value)),
       errorText: (error: unknown) => apiErrorText(error, language, t),
     };
   }, [language, direction, setLanguage]);

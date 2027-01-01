@@ -3,7 +3,6 @@
  * own file is often a thousand pixels wide or more, and a card is drawn at 150 to 190.
  */
 const CARD_WIDTHS = [240, 480];
-const BACKDROP_WIDTH = 1080;
 
 const sized = (url: string, width: number) => `${url}&w=${width}`;
 const resizable = (url: string) => url.startsWith("/api/covers?");
@@ -17,9 +16,4 @@ export function coverSizes(url: string, cssWidth: number): { srcSet?: string; si
 /** The one cover a work's own page shows: fetched beside the page's other requests, not after its chapter list. */
 export function coverNow(url: string): string {
   return resizable(url) ? `${url}&now=1` : url;
-}
-
-/** The wide artwork behind the hero. */
-export function coverBackdrop(url: string): string {
-  return resizable(url) ? sized(url, BACKDROP_WIDTH) : url;
 }

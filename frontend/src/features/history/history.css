@@ -1,0 +1,10 @@
+.history__day { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.history__dayLabel { font-size: var(--text-l); }
+.history__list { border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
+.history__item + .history__item { border-block-start: 1px solid var(--line); }
+.history__link { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: var(--space-4); padding: var(--space-3) 20px; text-decoration: none; }
+.history__link:hover { background: var(--hover); }
+.history__link:focus-visible { outline-offset: -4px; }
+.history__info { display: grid; gap: 2px; min-inline-size: 0; }
+.history__workTitle { font-weight: 500; }
+.history__unitTitle, .history__time { font-size: var(--text-s); color: var(--muted); }

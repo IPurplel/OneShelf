@@ -22,7 +22,7 @@ describe("My shelves", () => {
     renderWithProviders(<MyShelves />);
     const shelf = await screen.findByRole("region", { name: /summer/i });
     expect(within(shelf).getByText("The Stranger")).toBeInTheDocument();
-    expect(within(shelf).getByRole("link", { name: /view all/i })).toHaveAttribute("href", "/shelves/c1");
+    expect(within(shelf).getByRole("link", { name: "All of Summer" })).toHaveAttribute("href", "/shelves/c1");
   });
 
   it("makes a new shelf by name", async () => {
@@ -47,7 +47,8 @@ describe("A shelf of your own", () => {
     const user = userEvent.setup();
     render();
     expect(await screen.findByRole("heading", { level: 1, name: "Summer" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /take “the stranger” off this shelf/i }));
+    await user.click(screen.getByRole("button", { name: "More for The Stranger" }));
+    await user.click(screen.getByRole("menuitem", { name: /take off/i }));
     expect(calls.some((c) => c.url === "/api/collections/c1/works/w1" && c.method === "DELETE")).toBe(true);
   });
 

@@ -4,7 +4,7 @@ import { api } from "@/api/client";
 import { apiErrorText } from "@/i18n/apiErrors";
 import { useResource } from "@/api/useApi";
 import { ModalSurface } from "@/components/ModalSurface";
-import { LoadingState } from "@/components/LoadingState";
+import { Skeleton } from "@/components/Skeleton";
 import { useI18n } from "@/i18n/i18n";
 import type { StringKey } from "@/i18n/strings";
 import { bytes } from "@/lib/format";
@@ -110,14 +110,14 @@ export function BackupPanel() {
 
   return (
     <section className="paper">
-      <h2 className="display">{t("backup.title")}</h2>
+      <h2>{t("backup.title")}</h2>
 
       {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
         <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
 
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
       {message !== null && <p className="notice" role="status">{message}</p>}
-      {loading && data === null && <LoadingState />}
+      {loading && data === null && <Skeleton />}
       {data?.location_warning?.same_device_as_library && (
         <p className="notice notice--problem">{language === "en"
           ? data.location_warning.message : t("backup.sameDeviceWarning")}</p>
@@ -127,7 +127,7 @@ export function BackupPanel() {
       <ul className="cards">
         {backups.map((backup) => (
           <li key={backup.path} className="cards__row">
-            <span className="cards__name display">{t(`backup.kind.${backup.kind}` as StringKey)}</span>
+            <span className="cards__name">{t(`backup.kind.${backup.kind}` as StringKey)}</span>
             <span className="cards__meta">{new Date(backup.created_at).toLocaleString(language)}</span>
             {backup.present ? (
               <>
@@ -156,9 +156,9 @@ export function BackupPanel() {
       </div>
 
       {restoring !== null && (
-        <ModalSurface className="confirm confirm--wide" title={t("backup.restoreTitle")}
+        <ModalSurface className="dialog dialog--wide" title={t("backup.restoreTitle")}
                       onClose={closeRestore}>
-          <h2 className="display">{t("backup.restoreTitle")}</h2>
+          <h2>{t("backup.restoreTitle")}</h2>
           {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
 
           {currentPreflight === null && problem === null && <p>{t("state.loading")}</p>}
@@ -219,7 +219,7 @@ export function BackupPanel() {
             </>
           )}
 
-          <div className="confirm__actions">
+          <div className="dialog__actions">
             <button type="button" className="button" disabled={restoreBusy} onClick={closeRestore}>{t("common.cancel")}</button>
             {currentPreflight?.ok && (
               <button type="button" className="button button--primary" disabled={restoreBusy} onClick={() => void restore()}>

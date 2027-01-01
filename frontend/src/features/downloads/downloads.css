@@ -1,0 +1,23 @@
+.batches { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.batches__group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.batches__heading { font-size: var(--text-l); }
+.batches__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding: var(--space-4) 20px; border-radius: var(--radius-panel); background: var(--surface); }
+.batches__title { flex: 1 1 100%; min-inline-size: 0; font-size: var(--text-m); font-weight: 600; }
+.batches__title a { text-decoration: none; }
+.batches__title a:hover { text-decoration: underline; }
+.batches__when, .batches__counts, .batches__note, .batches__state { color: var(--muted); font-size: var(--text-s); }
+.batches__counts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.batches__progress, .batches__jobProgress { --bar: var(--mark); appearance: none; flex: 1 1 100%; inline-size: 100%; block-size: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--sunken); color: var(--bar); }
+.batches__jobProgress { block-size: 6px; }
+.batches__progress::-webkit-progress-bar, .batches__jobProgress::-webkit-progress-bar { background: var(--sunken); }
+.batches__progress::-webkit-progress-value, .batches__jobProgress::-webkit-progress-value { background: var(--bar); border-radius: 4px; }
+.batches__progress::-moz-progress-bar, .batches__jobProgress::-moz-progress-bar { background: var(--bar); border-radius: 4px; }
+.batches__progress[data-state="failed"], .batches__progress[data-state="completed_with_issues"] { --bar: var(--danger); }
+.batches__progress[data-state="paused"] { --bar: var(--edge); }
+.batches__note { flex: 1 1 100%; }
+.batches__actions { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.batches__detail { flex: 1 1 100%; min-inline-size: 0; display: grid; grid-template-columns: minmax(0, 1fr); padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); }
+.batches__job { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding-block: var(--space-2); }
+.batches__jobTitle { font-weight: 500; }
+.batches__job .chip { margin-inline-start: auto; }
+.batches__error { color: var(--danger); }

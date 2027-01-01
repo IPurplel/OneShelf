@@ -5,6 +5,7 @@ import { useResource } from "@/api/useApi";
 import { explain } from "@/features/sources/permissions";
 import { useI18n } from "@/i18n/i18n";
 import type { StringKey } from "@/i18n/strings";
+import "./generator.css";
 
 type FieldSpec = { css?: string; json?: string; transforms?: unknown[]; required?: boolean; template?: string };
 type Recipe = {
@@ -89,7 +90,7 @@ export function GeneratorPanel() {
 
   return (
     <section className="paper">
-      <h2 className="display">{t("settings.developer.generator")}</h2>
+      <h2>{t("settings.developer.generator")}</h2>
       <p className="firstrun__lede">{t("gen.help")}</p>
 
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
@@ -117,7 +118,7 @@ export function GeneratorPanel() {
             <dt>{t("install.version")}</dt><dd>{draft.manifest.version}</dd>
           </dl>
 
-          <h3 className="display">{t("gen.capabilities")}</h3>
+          <h3>{t("gen.capabilities")}</h3>
           <ul className="gen__states">
             {Object.entries(draft.confidence).map(([capability, state]) => (
               <li key={capability}>
@@ -129,7 +130,7 @@ export function GeneratorPanel() {
 
           {Object.keys(draft.unsupported).length > 0 && (
             <>
-              <h3 className="display">{t("gen.unsupported")}</h3>
+              <h3>{t("gen.unsupported")}</h3>
               <ul className="restore__issues">
                 {Object.entries(draft.unsupported).map(([capability, reason]) => (
                   <li key={capability}><strong>{capability}</strong> — {reason}</li>
@@ -138,7 +139,7 @@ export function GeneratorPanel() {
             </>
           )}
 
-          <h3 className="display">{t("install.permissions")}</h3>
+          <h3>{t("install.permissions")}</h3>
           <ul className="install__permissions">
             {draft.permissions.map((permission) => (
               <li key={permission}>
@@ -246,7 +247,7 @@ export function GeneratorPanel() {
         </div>
       )}
 
-      <h3 className="display">{t("gen.repair")}</h3>
+      <h3>{t("gen.repair")}</h3>
       <p className="cards__meta">{t("gen.repairHelp")}</p>
       {sources !== null && sources.sources.length === 0 && (
         <p className="shelf__empty">{t("sources.empty")}</p>
@@ -254,7 +255,7 @@ export function GeneratorPanel() {
       <ul className="cards">
         {(sources?.sources ?? []).map((source) => (
           <li key={source.id} className="cards__row">
-            <span className="cards__name display" dir="auto">{source.name}</span>
+            <span className="cards__name" dir="auto">{source.name}</span>
             <button type="button" className="chip" disabled={busy}
                     onClick={() => void attempt(
                       api.post<Diagnosis>(`/api/generator/repair/${source.id}/diagnose`),

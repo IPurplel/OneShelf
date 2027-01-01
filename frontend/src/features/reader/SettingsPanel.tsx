@@ -1,5 +1,5 @@
 import { useI18n } from "@/i18n/i18n";
-import { Drawer } from "@/components/Drawer";
+import { Sheet } from "@/components/Sheet";
 import type { ReaderControls, ReaderDirection, ReaderFit, ReaderMode, ReaderSettings, ReaderTransition } from "./settings";
 
 const MODES: ReaderMode[] = ["long_strip", "single", "double"];
@@ -16,7 +16,7 @@ export function SettingsPanel({ settings, onChange, onClose }: {
 }) {
   const { t } = useI18n();
   return (
-    <Drawer title={t("reader.settings")} onClose={onClose}>
+    <Sheet title={t("reader.settings")} onClose={onClose}>
       <fieldset className="panel__group panel__group--segmented" role="radiogroup" aria-label={t("reader.mode")}>
         <legend>{t("reader.mode")}</legend>
         {MODES.map((mode) => (
@@ -152,6 +152,6 @@ export function SettingsPanel({ settings, onChange, onClose }: {
           </label>
         </fieldset>
       )}
-    </Drawer>
+    </Sheet>
   );
 }

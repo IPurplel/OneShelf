@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderApp, renderWithProviders } from "@/test/render";
 import { get, mockApi } from "@/test/http";
-import { Drawer } from "@/components/Drawer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Sheet } from "@/components/Sheet";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -45,19 +45,19 @@ describe("Accessibility", () => {
     }
   });
 
-  it("returns focus to the control that opened a drawer", async () => {
+  it("returns focus to the control that opened a sheet", async () => {
     const user = userEvent.setup();
     function Harness() {
       const [open, setOpen] = useState(false);
       return <>
         <button type="button" id="opener" onClick={() => setOpen(true)}>Open</button>
-        {open && <Drawer title="Contents" onClose={() => setOpen(false)}>content</Drawer>}
+        {open && <Sheet title="Contents" onClose={() => setOpen(false)}>content</Sheet>}
       </>;
     }
     renderWithProviders(<Harness />);
     await user.click(screen.getByRole("button", { name: "Open" }));
-    const drawer = screen.getByRole("dialog", { name: "Contents" });
-    expect(document.activeElement).toBe(drawer);
+    const sheet = screen.getByRole("dialog", { name: "Contents" });
+    expect(sheet).toContainElement(document.activeElement as HTMLElement);
 
     await user.keyboard("{Escape}");
     expect(document.activeElement).toBe(document.getElementById("opener"));
@@ -81,12 +81,11 @@ describe("Accessibility", () => {
     mockApi([get("/api/home", { hero: null, continue_reading: [], trending: [], latest: [], recently_added: [] })]);
     const user = userEvent.setup();
     renderApp();
-    await screen.findByRole("banner");
-
-    await user.click(screen.getByRole("button", { name: /العربية|arabic/i }));
+    await user.click(await screen.findByRole("button", { name: /your account/i }));
+    await user.click(screen.getByRole("menuitem", { name: "العربية" }));
     expect(document.documentElement).toHaveAttribute("dir", "rtl");
     // An Arabic label inside an English UI is marked as Arabic, and vice versa.
-    const toggle = screen.getByRole("button", { name: /english/i });
-    expect(within(toggle).getByText("English")).toHaveAttribute("lang", "en");
+    await user.click(screen.getByRole("button", { name: /حسابك/ }));
+    expect(screen.getByText("English")).toHaveAttribute("lang", "en");
   });
 });

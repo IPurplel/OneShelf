@@ -5,18 +5,21 @@ import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
-import { LoadingState } from "@/components/LoadingState";
+import { Skeleton } from "@/components/Skeleton";
 import { WorkCard } from "@/components/WorkCard";
+import { WorkGrid } from "@/components/WorkGrid";
+import { usePageTitle } from "@/app/pageTitle";
 import { useI18n } from "@/i18n/i18n";
 import type { ShelfWork } from "./shelves";
 
 /** One of your own shelves: everything on it, its name to change, and works to take off (never out of the library). */
 export function CollectionScreen() {
   const { collectionId = "" } = useParams();
-  const { t, tn, errorText, direction } = useI18n();
+  const { t, tn, errorText } = useI18n();
   const navigate = useNavigate();
   const { data, error, reload } = useResource<{ id: string; name: string; works: ShelfWork[] }>(
     `/api/collections/${collectionId}`);
+  usePageTitle(data?.name);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -42,12 +45,10 @@ export function CollectionScreen() {
   if (error !== null) {
     return <section className="screen"><p className="notice notice--problem" role="alert">{error}</p></section>;
   }
-  if (data === null) return <section className="screen"><LoadingState /></section>;
+  if (data === null) return <section className="screen"><Skeleton /></section>;
   return (
     <section className="screen collection">
-      <Link className="collection__back" to="/shelf">
-        <span aria-hidden="true">{direction === "rtl" ? "→" : "←"}</span> {t("shelves.back")}
-      </Link>
+      <Link className="screen__back" to="/shelf"><Icon name="back" size={20} />{t("shelves.back")}</Link>
       {renaming ? (
         <form className="myshelves__new" onSubmit={rename}>
           <input className="field" aria-label={t("shelves.name")} value={name} maxLength={120}
@@ -56,7 +57,7 @@ export function CollectionScreen() {
           <button type="button" className="button" onClick={() => setRenaming(false)}>{t("common.cancel")}</button>
         </form>
       ) : (
-        <div className="collection__head">
+        <div className="screen__head">
           <h1 className="screen__title" dir="auto">{data.name}</h1>
           <button type="button" className="chip" onClick={() => { setName(data.name); setRenaming(true); }}>
             {t("shelves.rename")}
@@ -68,20 +69,14 @@ export function CollectionScreen() {
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
       {data.works.length === 0
         ? <p className="cards__meta">{t("shelves.emptyShelf")}</p>
-        : <ul className="collection__works">
+        : <WorkGrid label={data.name}>
             {data.works.map((work) => (
-              <li key={work.work_id} className="collection__item">
-                <WorkCard work={{ work_id: work.work_id, title: work.title, cover_url: work.cover_url,
-                                  content_type: work.content_type }} />
-                <button type="button" className="resultcard__download collection__remove"
-                        aria-label={t("shelves.remove", { title: work.title })}
-                        title={t("shelves.remove", { title: work.title })}
-                        onClick={() => void act(api.delete(`/api/collections/${collectionId}/works/${work.work_id}`))}>
-                  <Icon name="close" size={18} />
-                </button>
-              </li>
+              <WorkCard key={work.work_id} work={work} menu={[{
+                label: t("shelves.takeOff"), icon: "close",
+                onSelect: () => void act(api.delete(`/api/collections/${collectionId}/works/${work.work_id}`)),
+              }]} />
             ))}
-          </ul>}
+          </WorkGrid>}
       {deleting && (
         <ConfirmDialog title={t("shelves.deleteTitle", { name: data.name })} body={t("shelves.deleteBody")}
                        confirmLabel={t("shelves.delete")} danger onCancel={() => setDeleting(false)}

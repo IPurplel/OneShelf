@@ -1,0 +1,20 @@
+.stats { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+.stats__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); }
+.stats__card { display: grid; gap: 2px; align-content: start; padding: var(--space-4) 20px; border-radius: var(--radius-panel); background: var(--surface); }
+.stats__cardValue { font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stats__cardLabel, .stats__caption, .stats__barCount { color: var(--muted); font-size: var(--text-s); }
+.stats__section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.stats__heading { font-size: var(--text-l); }
+.stats__bar-group { display: grid; gap: var(--space-2); }
+.stats__barRow { display: grid; grid-template-columns: minmax(64px, 120px) minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
+.stats__barTrack { block-size: 14px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
+.stats__barFill { block-size: 100%; }
+.stats__barCount { min-inline-size: 32px; }
+.stats__types { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-2); }
+.stats__type { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--surface); }
+.stats__typeCount { font-weight: 600; }
+.stats__chart { display: flex; align-items: flex-end; gap: 2px; block-size: 140px; border-block-end: 2px solid var(--ledge); }
+.stats__chartCol { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--space-1); min-inline-size: 0; block-size: 100%; }
+.stats__chartBar { inline-size: 100%; max-inline-size: 24px; min-block-size: 2px; border-radius: 3px 3px 0 0; background: var(--pine); }
+.stats__chartDay { max-inline-size: 100%; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 599px) { .stats__chart { block-size: 100px; } }

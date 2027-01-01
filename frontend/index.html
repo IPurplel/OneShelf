@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f3eee5" />
+    <meta name="theme-color" content="#ffffff" />
     <!-- Added to a phone's home screen, OneShelf opens full-screen like an app. The manifest asks with
          credentials so that it is also found by someone signed in from outside the home network. -->
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
@@ -14,6 +14,10 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="OneShelf" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- The letters, and whose shelf this is: both are needed before the first page can be drawn. -->
+    <link rel="preload" href="/node_modules/@fontsource-variable/readex-pro/files/readex-pro-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/node_modules/@fontsource-variable/readex-pro/files/readex-pro-arabic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/api/profiles" as="fetch" crossorigin />
     <script>
       try {
         const saved = localStorage.getItem("oneshelf.theme");
@@ -22,7 +26,7 @@
         document.documentElement.dataset.resolvedTheme = choice === "system"
           ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : choice;
         if (document.documentElement.dataset.resolvedTheme === "dark")
-          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#111b15");
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#22302a");
       } catch {
         document.documentElement.dataset.theme = "system";
         document.documentElement.dataset.resolvedTheme = matchMedia("(prefers-color-scheme: dark)").matches

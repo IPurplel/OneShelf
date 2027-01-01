@@ -1,3 +1,4 @@
+import { apiFetch } from "@/api/client";
 import { type HeldPage, holdPage, refusedFor } from "./pageImage";
 
 /** Keeps the bounded page band in memory decoded, so a page turn paints what was already fetched. */
@@ -65,7 +66,7 @@ export class PagePreloads {
 
   private async load(page: number, controller: AbortController): Promise<void> {
     try {
-      const response = await fetch(`/api/reader/units/${this.unitId}/pages/${page}?prefetch=1`, {
+      const response = await apiFetch(`/api/reader/units/${this.unitId}/pages/${page}?prefetch=1`, {
         credentials: "same-origin", signal: controller.signal,
       });
       if (this.disposed || controller.signal.aborted) return;

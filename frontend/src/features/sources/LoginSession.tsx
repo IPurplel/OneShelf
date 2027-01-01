@@ -150,8 +150,8 @@ export function LoginSession({ sourceId, sourceName, onClose }: {
   const connected = outcome?.outcome === "connected";
 
   return (
-    <ModalSurface className="confirm confirm--wide" title={t("login.title")} onClose={() => void cancel()}>
-      <h2 className="display">{t("login.title", { name: sourceName })}</h2>
+    <ModalSurface className="dialog dialog--wide" title={t("login.title")} onClose={() => void cancel()}>
+      <h2>{t("login.title", { name: sourceName })}</h2>
 
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
 
@@ -199,7 +199,7 @@ export function LoginSession({ sourceId, sourceName, onClose }: {
         </>
       )}</div>
 
-      <div className="confirm__actions">
+      <div className="dialog__actions">
         <button type="button" className="button" onClick={() => void cancel()}>
           {connected ? t("login.done") : t("common.cancel")}
         </button>

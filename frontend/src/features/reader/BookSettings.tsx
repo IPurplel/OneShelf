@@ -1,4 +1,4 @@
-import { Drawer } from "@/components/Drawer";
+import { Sheet } from "@/components/Sheet";
 import { useI18n } from "@/i18n/i18n";
 import type { StringKey } from "@/i18n/strings";
 import type { BookFont, BookMargins, BookSize, BookSpacing, BookTheme, ReaderSettings } from "./settings";
@@ -39,12 +39,12 @@ export function BookSettings({ settings, onChange, onClose }: {
   );
 
   return (
-    <Drawer title={t("book.comfort")} onClose={onClose}>
+    <Sheet title={t("book.comfort")} onClose={onClose}>
       {group("book.font", "font", FONTS, settings.bookFont, (bookFont) => ({ bookFont }))}
       {group("book.size", "size", SIZES, settings.bookSize, (bookSize) => ({ bookSize }))}
       {group("book.spacing", "spacing", SPACING, settings.bookSpacing, (bookSpacing) => ({ bookSpacing }))}
       {group("book.margins", "margins", MARGINS, settings.bookMargins, (bookMargins) => ({ bookMargins }))}
       {group("book.theme", "theme", THEMES, settings.bookTheme, (bookTheme) => ({ bookTheme }))}
-    </Drawer>
+    </Sheet>
   );
 }

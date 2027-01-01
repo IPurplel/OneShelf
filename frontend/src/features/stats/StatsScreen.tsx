@@ -1,7 +1,8 @@
 import { useResource } from "@/api/useApi";
 import { useI18n } from "@/i18n/i18n";
-import { LoadingState } from "@/components/LoadingState";
+import { Skeleton } from "@/components/Skeleton";
 import { typeLabel } from "@/lib/contentType";
+import "./stats.css";
 
 type StatsResponse = {
   library: { works: number; shelf: number; units: number; favorites: number; follows: number };
@@ -35,7 +36,7 @@ export function StatsScreen() {
           <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button>
         </>
       )}
-      {loading && data === null && <LoadingState />}
+      {loading && data === null && <Skeleton />}
 
       {data && data.library.works === 0 && (
         <div className="empty">
@@ -57,11 +58,11 @@ export function StatsScreen() {
             <h2 className="stats__heading">{t("stats.readingProgress")}</h2>
             <div className="stats__bar-group">
               <ProgressRow label={t("stats.read")} count={data.reading.read}
-                total={data.reading.read + data.reading.partial + data.reading.unread} color="var(--olive-600)" fmt={fmt} />
+                total={data.reading.read + data.reading.partial + data.reading.unread} color="var(--pine)" fmt={fmt} />
               <ProgressRow label={t("stats.partial")} count={data.reading.partial}
-                total={data.reading.read + data.reading.partial + data.reading.unread} color="var(--wood-500)" fmt={fmt} />
+                total={data.reading.read + data.reading.partial + data.reading.unread} color="var(--mark)" fmt={fmt} />
               <ProgressRow label={t("stats.unread")} count={data.reading.unread}
-                total={data.reading.read + data.reading.partial + data.reading.unread} color="var(--ink-300)" fmt={fmt} />
+                total={data.reading.read + data.reading.partial + data.reading.unread} color="var(--edge)" fmt={fmt} />
             </div>
             <p className="stats__caption">
               {t("stats.completionRate", { rate: `${Math.round(data.reading.completion_rate * 100)}%` })}

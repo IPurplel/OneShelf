@@ -1,5 +1,5 @@
 /** Master §31, §32.3–32.5: Home is adaptive, library-first, and never invents content. */
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HomeScreen } from "./HomeScreen";
@@ -18,14 +18,25 @@ beforeEach(() => respondWith(EMPTY));
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Home", () => {
-  it.each(["en", "ar"] as const)("replaces a failed hero cover with the designed placeholder in %s", async (language) => {
+  it("keeps the room for the goals before they come, and gives it back when they cannot", async () => {
+    let come!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/goals")
+      ? new Promise<Response>((resolve) => { come = resolve; })
+      : Promise.resolve(Response.json(url === "/api/home" ? { continue_reading: [], trending: [], latest: [], recently_added: [], hero: null } : {})))));
+    renderWithProviders(<HomeScreen />);
+    await waitFor(() => expect(document.querySelector(".goals--waiting")).not.toBeNull());
+    come(Response.json({ error: { code: "INTERNAL", message: "no" } }, { status: 500 }));
+    await waitFor(() => expect(document.querySelector(".goals--waiting")).toBeNull());
+  });
+  it.each(["en", "ar"] as const)("stands a plain book with the title where the first cover fails in %s", async (language) => {
     respondWith({ ...EMPTY, hero: { reason: "pinned", title: "حكاية القمر", work_id: "w1",
       cover_url: "/api/covers/missing" } });
     renderWithProviders(<HomeScreen />, { language });
-    const hero = await screen.findByRole("group", { name: "حكاية القمر" });
-    fireEvent.error(hero.querySelector(".hero__cover img")!);
-    expect(hero.querySelector(".hero__cover img, .hero__art")).toBeNull();
-    expect(hero.querySelector(".workcard__blank")).toHaveTextContent("ح");
+    const first = (await screen.findByRole("heading", { level: 3, name: "حكاية القمر" })).closest("article")!;
+    await waitFor(() => expect(first.querySelector("img")).not.toBeNull());
+    fireEvent.error(first.querySelector("img")!);
+    expect(first.querySelector("img")).toBeNull();
+    expect(first.querySelector(".cover-placeholder")).toHaveAttribute("data-title", "حكاية القمر");
   });
 
   it("welcomes a new library without inventing books or statistics", async () => {
@@ -38,18 +49,21 @@ describe("Home", () => {
     expect(screen.queryByText(/\d+ (works|books|readers)/i)).not.toBeInTheDocument();
   });
 
-  it("shows a hero drawn from what you were reading, with its reason", async () => {
+  it("starts with the book you are in: where you are, and the button that goes on", async () => {
     respondWith({
       ...EMPTY,
       hero: { reason: "continue_reading", title: "The Irregular Chronicle", work_id: "w1", cover_url: null },
-      continue_reading: [{ work_id: "w1", title: "The Irregular Chronicle", cover_url: null, fraction: 0.42 }],
+      continue_reading: [{ work_id: "w1", title: "The Irregular Chronicle", cover_url: null, fraction: 0.42 },
+                         { work_id: "w2", title: "Dune", cover_url: null, fraction: 1 }],
     });
     renderWithProviders(<HomeScreen />);
-    const hero = await screen.findByRole("group", { name: "The Irregular Chronicle" });
-    expect(within(hero).getByRole("heading", { name: "The Irregular Chronicle" })).toBeInTheDocument();
-    expect(within(hero).getByText(/continue reading/i, { selector: ".hero__reason" })).toBeInTheDocument();
-    expect(within(hero).getByRole("link", { name: /continue reading/i })).toHaveAttribute("href", "/works/w1");
-    expect(within(hero).getByText("42%")).toBeInTheDocument();
+    const shelf = await screen.findByRole("region", { name: /reading now/i });
+    const [first, second] = within(shelf).getAllByRole("listitem");
+    expect(within(first!).getByRole("heading", { name: "The Irregular Chronicle" })).toBeInTheDocument();
+    expect(within(first!).getByRole("link", { name: /continue reading/i })).toHaveAttribute("href", "/works/w1");
+    expect(within(first!).getByText("42% read")).toBeInTheDocument();
+    expect(within(second!).getByRole("link", { name: "Dune" })).toHaveAttribute("href", "/works/w2");
+    expect(within(second!).getByText("Finished")).toBeInTheDocument();
   });
 
   it("offers 'What should I read now?' once there is a shelf to pick from, and not before", async () => {

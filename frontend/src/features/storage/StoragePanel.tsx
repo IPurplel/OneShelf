@@ -5,10 +5,11 @@ import { apiErrorText } from "@/i18n/apiErrors";
 import { useResource } from "@/api/useApi";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ModalSurface } from "@/components/ModalSurface";
-import { LoadingState } from "@/components/LoadingState";
+import { Skeleton } from "@/components/Skeleton";
 import { useI18n } from "@/i18n/i18n";
 import { bytes } from "@/lib/format";
 import { FolderPicker } from "@/components/FolderPicker";
+import "./storage.css";
 
 type Root = {
   id: string; name: string; path: string; is_default: boolean; available: boolean; reason: string | null;
@@ -81,13 +82,13 @@ export function StoragePanel() {
         <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
       {message !== null && <p className="notice" role="status">{message}</p>}
-      {loading && data === null && <LoadingState />}
+      {loading && data === null && <Skeleton />}
       {data !== null && !loading && data.roots.length === 0 && <p className="shelf__empty">{t("storage.empty")}</p>}
 
       <ul className="cards">
         {(data?.roots ?? []).map((root) => (
           <li key={root.id} className="cards__row">
-            <span className="cards__name display" dir="auto">{root.name}</span>
+            <span className="cards__name" dir="auto">{root.name}</span>
             <bdi className="cards__meta literal-path" dir="ltr">{root.path}</bdi>
             {root.available ? (
               <>
@@ -120,10 +121,10 @@ export function StoragePanel() {
       </div>
 
       {adding && (
-        <ModalSurface className="confirm" title={t("storage.addTitle")}
+        <ModalSurface className="dialog" title={t("storage.addTitle")}
                       onClose={() => { if (!addLocked.current) setAdding(false); }}>
           {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-          <h2 className="display">{t("storage.addTitle")}</h2>
+          <h2>{t("storage.addTitle")}</h2>
           <label className="field__label">
             {t("storage.folder")}
             <div className="field__row">
@@ -135,7 +136,7 @@ export function StoragePanel() {
             {t("storage.name")}
             <input type="text" className="field" value={name} onChange={(event) => setName(event.target.value)} />
           </label>
-          <div className="confirm__actions">
+          <div className="dialog__actions">
             <button type="button" className="button" disabled={addBusy}
                     onClick={() => setAdding(false)}>{t("common.cancel")}</button>
             <button type="button" className="button button--primary" disabled={addBusy}

@@ -1,0 +1,2 @@
+.export__review { grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); }
+@media (max-width: 599px) { .export__review { grid-template-columns: minmax(0, 1fr); } .export__review dd { margin-block-end: var(--space-3); } }

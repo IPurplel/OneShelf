@@ -1,3 +1,4 @@
+import type { AccountColour, AccountIcon } from "@/components/AccountBook";
 /** Shapes the API actually returns; kept close to the backend rather than re-modelled. */
 /** `cover_url` is always a same-origin /api/covers path: presentation only, never identity (INV-28). */
 export type Provenance = { source_id: string; listing_key: string; language: string; title: string; url: string | null;
@@ -161,3 +162,17 @@ export type SearchUpdate = {
   sources_done: number;
   sources_failed: number;
 };
+
+/** A person who reads here. In the code and the API it is a profile, in the interface an account. */
+export type Account = {
+  id: string;
+  name: string;
+  icon: AccountIcon;
+  color: AccountColour;
+  is_manager: boolean;
+  /** It asks for a password. */
+  is_protected: boolean;
+};
+export type AccountsResponse = { profiles: Account[]; current: string | null; setup_required: boolean; can_create: boolean; limit: number;
+  /** An account manager has to set a password before someone else can join. */
+  manager_password_required?: boolean };

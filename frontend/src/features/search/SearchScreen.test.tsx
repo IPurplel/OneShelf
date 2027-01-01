@@ -52,13 +52,13 @@ describe("Search", () => {
     const source = FakeEventSource.last!;
     act(() => source.emit("local", LOCAL));
     const user = userEvent.setup();
-    const list = screen.getByRole("button", { name: language === "ar" ? /عرض قائمة/ : /list view/i });
+    const list = screen.getByRole("button", { name: language === "ar" ? "قائمة" : "List" });
     await user.click(list);
     expect(list).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector(".search__results")).toHaveAttribute("data-layout", "list");
+    expect(document.querySelector(".workgrid")).toHaveAttribute("data-view", "list");
     expect(screen.getByText("The Irregular Chronicle")).toBeInTheDocument();
     act(() => source.emit("partial", { ...LOCAL, stage: "partial" }));
-    expect(document.querySelector(".search__results")).toHaveAttribute("data-layout", "list");
+    expect(document.querySelector(".workgrid")).toHaveAttribute("data-view", "list");
     expect(source.closed).toBe(false);
     expect(source.url).toContain("language=AR");
   });
@@ -190,13 +190,17 @@ describe("Search", () => {
     expect(first.closed).toBe(true);
   });
 
-  it("offers the plain empty state before anything is typed", () => {
-    renderWithProviders(<SearchScreen />);
-    expect(screen.getByText(/search your library and your sources/i)).toBeInTheDocument();
+  it("shows what the sources have until something is asked for", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<SearchScreen><p>Latest from the sources</p></SearchScreen>);
+    expect(screen.getByText("Latest from the sources")).toBeInTheDocument();
+    expect(FakeEventSource.last).toBeNull();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: /search/i }), "moon{Enter}");
+    expect(screen.queryByText("Latest from the sources")).not.toBeInTheDocument();
   });
 
-  it("shows a result's languages and source count rather than a fake score", async () => {
+  it("shows what a result is and in which language rather than a fake score", async () => {
     const user = userEvent.setup();
     renderWithProviders(<SearchScreen />);
     await user.type(screen.getByRole("searchbox", { name: /search/i }), "irregular{Enter}");
@@ -204,7 +208,7 @@ describe("Search", () => {
 
     const card = (await screen.findByText("The Irregular Chronicle")).closest(".workcard");
     expect(card).not.toBeNull();
-    expect(within(card as HTMLElement).getByText(/1 source/i)).toBeInTheDocument();
+    expect(within(card as HTMLElement).getByText("Manga in English")).toBeInTheDocument();
     expect(screen.queryByText(/%|score|rank/i)).not.toBeInTheDocument();
   });
 });

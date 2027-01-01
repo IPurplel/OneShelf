@@ -1,4 +1,4 @@
-import { ApiError } from "@/api/client";
+import { ApiError, apiFetch } from "@/api/client";
 
 import { sanitiseDocument, stripTags } from "./epub";
 import type { Epub } from "./epub";
@@ -26,7 +26,7 @@ export type TextUnitPayload = {
 export type TextBook = Epub & { direction: "ltr" | "rtl" };
 
 export async function fetchTextUnit(unitId: string): Promise<TextUnitPayload> {
-  const response = await fetch(`/api/reader/units/${unitId}/text`, { credentials: "same-origin" });
+  const response = await apiFetch(`/api/reader/units/${unitId}/text`, { credentials: "same-origin" });
   const payload = await response.json().catch(() => null);
   if (!response.ok || payload === null) {
     throw new ApiError(response.status, payload?.error?.code ?? "TEXT_NOT_AVAILABLE",

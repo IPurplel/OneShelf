@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Drawer } from "@/components/Drawer";
+import { Sheet } from "@/components/Sheet";
 import { useI18n } from "@/i18n/i18n";
 
 export type Selected = { text: string; start: number; end: number };
@@ -57,7 +57,7 @@ export function HighlightPane({ text, onKeep, onClose }: {
   };
 
   return (
-    <Drawer title={t("book.highlight")} onClose={onClose}>
+    <Sheet title={t("book.highlight")} onClose={onClose}>
       <p className="cards__meta">{t("book.highlightHelp")}</p>
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
       <p className="book__passage" ref={passage} onMouseUp={read} onKeyUp={read}>{text}</p>
@@ -65,7 +65,7 @@ export function HighlightPane({ text, onKeep, onClose }: {
       <div className="drawer__actions">
         <button type="button" className="button button--primary" onClick={keep}>{t("book.keepHighlight")}</button>
       </div>
-    </Drawer>
+    </Sheet>
   );
 }
 
