@@ -22,6 +22,8 @@ from oneshelf.search.grouping import LiveListing, group_results, persist_listing
 from oneshelf.search.index import index_work
 from oneshelf.search.mapping import MappingService
 
+from ..fixtures.people import FIRST
+
 SOURCE_ROOT = Path(__file__).resolve().parents[2] / "oneshelf"
 
 # The vocabulary a decision collector needs: a score for a candidate, kept for later analysis.
@@ -100,7 +102,7 @@ def test_a_matching_pass_writes_only_the_library_state_it_is_for(db):
                             url="https://mangadex.example/sl", content_type="manga", language="en", cover_url=None),
                 LiveListing(source_id="3asq", listing_key="sl-ar", title="Solo Leveling",
                             url="https://3asq.example/sl", content_type="manga", language="ar", cover_url=None)]
-    group_results(db, listings)                       # presentation only (INV-03)
+    group_results(db, listings, profile_id=FIRST)                       # presentation only (INV-03)
     binding = persist_listing(db, listings[0], work_id=work_id)
     MappingService(db).never_match(binding.listing_id, work_id)   # a decision the user made, kept as itself
 
@@ -119,7 +121,7 @@ def test_matching_writes_no_decision_record_to_the_diagnostics_log(db, caplog):
     with caplog.at_level(logging.DEBUG):
         group_results(db, [LiveListing(source_id="mangadex", listing_key="sl", title="Solo Leveling",
                                        url="https://mangadex.example/sl", content_type="manga",
-                                       language="en", cover_url=None)])
+                                       language="en", cover_url=None)], profile_id=FIRST)
     assert caplog.records == []
 
 
@@ -146,6 +148,6 @@ def test_a_matching_pass_writes_nothing_to_the_diagnostics_store(db, tmp_path):
 
     group_results(db, [LiveListing(source_id="mangadex", listing_key="sl", title="Solo Leveling",
                                    url="https://mangadex.example/sl", content_type="manga",
-                                   language="en", cover_url=None)])
+                                   language="en", cover_url=None)], profile_id=FIRST)
 
     assert store.recent() == [] and store.size_bytes() == 0

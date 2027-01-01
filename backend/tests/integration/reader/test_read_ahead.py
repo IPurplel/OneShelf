@@ -3,7 +3,7 @@ import asyncio
 
 import pytest
 
-from oneshelf.downloads.contract import Settings
+from oneshelf.profiles.settings import ProfileSettings
 from oneshelf.net.governor import Priority
 from oneshelf.plugins.runtime import CapabilityError
 from oneshelf.reader import service as reader_module
@@ -11,6 +11,8 @@ from oneshelf.reader.service import ReaderService
 from tests.fixtures.library import library  # noqa: F401
 from tests.integration.downloads.conftest import TS, run
 from tests.integration.reader.test_reading import image_requests, reading  # noqa: F401
+
+from ...fixtures.people import FIRST
 
 
 def lists(env, unit_key):
@@ -30,7 +32,7 @@ def with_reader(reading, body, **cache):
 
 def test_it_goes_on_into_the_next_unit_in_source_order_and_stops_at_the_limit(reading):
     async def body(env, reader, cache):
-        reader.read_ahead.follow(env.unit_id("irr-2"), page=2, limit=4)
+        reader.read_ahead.follow(env.unit_id("irr-2"), page=2, limit=4, profile_id=FIRST)
         await reader.read_ahead.settled()
         # irr-2 has three pages, and the special follows it in the source's own order (never "chapter + 1").
         return {key: len(image_requests(env, key)) for key in ("irr-1", "irr-2", "irr-special", "irr-3-5")}, env.assets()
@@ -42,8 +44,8 @@ def test_it_goes_on_into_the_next_unit_in_source_order_and_stops_at_the_limit(re
 
 def test_the_reader_setting_is_the_most_it_will_ever_fetch(reading):
     async def body(env, reader, cache):
-        Settings(env.db).set("global", None, "reader.preload_next", 1)
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, limit=50)
+        ProfileSettings(env.db, profile_id=FIRST).set("reader.preload_next", 1)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, limit=50, profile_id=FIRST)
         await reader.read_ahead.settled()
         return cache.count()
 
@@ -53,8 +55,8 @@ def test_the_reader_setting_is_the_most_it_will_ever_fetch(reading):
 def test_without_a_page_it_starts_where_reading_would_resume(reading):
     async def body(env, reader, cache):
         unit = env.unit_id("irr-1")
-        reader.set_progress(unit, locator={"page": 3}, fraction=0.9)
-        reader.read_ahead.follow(unit, limit=1)
+        reader.set_progress(unit, locator={"page": 3}, fraction=0.9, profile_id=FIRST)
+        reader.read_ahead.follow(unit, limit=1, profile_id=FIRST)
         await reader.read_ahead.settled()
         return image_requests(env, "irr-1")
 
@@ -66,7 +68,7 @@ def test_pages_already_here_are_not_asked_for_again(reading):
     async def body(env, reader, cache):
         unit = env.unit_id("irr-1")
         for _ in range(2):
-            reader.read_ahead.follow(unit, page=1, limit=3, next_pages=0)
+            reader.read_ahead.follow(unit, page=1, limit=3, next_pages=0, profile_id=FIRST)
             await reader.read_ahead.settled()
         page = await reader.page(unit, 2)
         return len(image_requests(env, "irr-1")), len(lists(env, "irr-1")), page.origin
@@ -76,7 +78,7 @@ def test_pages_already_here_are_not_asked_for_again(reading):
 
 def test_a_page_that_cannot_be_kept_is_not_fetched_in_a_circle(reading):
     async def body(env, reader, cache):
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, limit=3, next_pages=0)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, limit=3, next_pages=0, profile_id=FIRST)
         await asyncio.wait_for(reader.read_ahead.settled(), 10)
         return len(image_requests(env, "irr-1"))
 
@@ -98,7 +100,7 @@ def test_everything_it_asks_for_waits_behind_a_visible_page(reading, monkeypatch
 
         monkeypatch.setattr(env.service, "run", run_seen)
         monkeypatch.setattr(env.service, "fetch_resource", fetch_seen)
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, limit=2)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, limit=2, profile_id=FIRST)
         await reader.read_ahead.settled()
         return asked
 
@@ -123,7 +125,7 @@ def test_opening_the_unit_overtakes_the_list_that_is_being_read_ahead(reading):
         holding = asyncio.create_task(holder())
         await held.wait()
         unit = env.unit_id("irr-1")
-        reader.read_ahead.follow(unit, page=1, limit=1)
+        reader.read_ahead.follow(unit, page=1, limit=1, profile_id=FIRST)
         while env.governor.snapshot()["waiting"] < 1:
             await asyncio.sleep(0)
         other = asyncio.create_task(someone_else())
@@ -153,9 +155,9 @@ def test_leaving_the_work_stops_it(reading, monkeypatch):
 
         monkeypatch.setattr(env.service, "fetch_resource", never)
         unit = env.unit_id("irr-1")
-        reader.read_ahead.follow(unit, page=1)
+        reader.read_ahead.follow(unit, page=1, profile_id=FIRST)
         await asyncio.wait_for(started.wait(), 5)
-        await reader.leaving_work(reader.context(unit)["work_id"])
+        await reader.leaving_work(reader.context(unit)["work_id"], profile_id=FIRST)
         await asyncio.sleep(0.3)
         return len(reader._page_fetches), cache.count()
 
@@ -171,7 +173,7 @@ def test_a_source_that_fails_is_left_alone(reading, monkeypatch):
             raise CapabilityError("server_error", "down")
 
         monkeypatch.setattr(env.service, "fetch_resource", failing)
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=1)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, profile_id=FIRST)
         await reader.read_ahead.settled()
         return len(calls)
 
@@ -205,7 +207,7 @@ def test_a_page_the_source_is_already_sending_is_kept_though_nobody_waits(readin
 
 
 def reopened(env, cache):
-    return ReaderService(env.db, env.service, cache, None, settings=Settings(env.db))
+    return ReaderService(env.db, env.service, cache, None)
 
 
 def test_a_restart_does_not_ask_for_the_page_list_again(reading):

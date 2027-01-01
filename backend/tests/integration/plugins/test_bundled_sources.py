@@ -14,6 +14,8 @@ import pytest
 from oneshelf.plugins.bundled import BOOTSTRAP_VERSION, bootstrap_version, sync_bundled
 from oneshelf.plugins.manager import PluginManager
 
+from ...fixtures.people import FIRST
+
 # Mechanism tests derive their inputs from frozen copies of the official adapters, so a release snapshot
 # refresh never changes what they test (tests/fixtures/official-adapters-frozen/README.md).
 OFFICIAL = Path(__file__).resolve().parents[2] / "fixtures" / "official-adapters-frozen"
@@ -210,11 +212,11 @@ def test_an_update_leaves_the_library_that_depends_on_the_source_untouched(db, m
                " VALUES (?,?,?,?,?,?,?)", (track, work, "oneshelf.mangadex", "en", "source", listing, now))
     db.execute("INSERT INTO reading_units (id, track_id, source_unit_key, unit_type, source_order, first_seen_at)"
                " VALUES (?,?,?,?,?,?)", (unit, track, "u1", "chapter", 1.0, now))
-    db.execute("INSERT INTO shelf_entries (work_id, added_at) VALUES (?, ?)", (work, now))
-    db.execute("INSERT INTO follows (id, work_id, language, preferred_source_id, track_id, created_at)"
-               " VALUES (?,?,?,?,?,?)", (new_id(), work, "en", "oneshelf.mangadex", track, now))
-    db.execute("INSERT INTO reading_state (reading_unit_id, read_state, fraction, revision, updated_at)"
-               " VALUES (?,?,?,?,?)", (unit, "partial", 0.5, 3, now))
+    db.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES ('first', ?, ?)", (work, now))
+    db.execute("INSERT INTO follows (profile_id, id, work_id, language, preferred_source_id, track_id, created_at)"
+               " VALUES ('first', ?,?,?,?,?,?)", (new_id(), work, "en", "oneshelf.mangadex", track, now))
+    db.execute("INSERT INTO reading_state (profile_id, reading_unit_id, read_state, fraction, revision, updated_at)"
+               " VALUES ('first', ?,?,?,?,?)", (unit, "partial", 0.5, 3, now))
 
     def snapshot():
         return {table: [tuple(r) for r in db.execute(f"SELECT * FROM {table} ORDER BY 1")]
@@ -296,10 +298,10 @@ def test_a_failure_is_raised_as_needs_attention_and_cleared_when_it_is_fixed(db,
     good = tests.read_text(encoding="utf-8")
     tests.write_text(good.replace("min_items: 1", "min_items: 999", 1), encoding="utf-8")
     run(sync_bundled(db, manager, source, notifications=notifications))
-    assert [n.dedupe_key for n in notifications.needs_attention()] == ["source-bootstrap:oneshelf.gutenberg"]
+    assert [n.dedupe_key for n in notifications.needs_attention(profile_id=FIRST)] == ["source-bootstrap:oneshelf.gutenberg"]
     tests.write_text(good, encoding="utf-8")
     run(sync_bundled(db, manager, source, notifications=notifications))
-    assert notifications.needs_attention() == []
+    assert notifications.needs_attention(profile_id=FIRST) == []
 
 
 def deflated_build(source_dir, destination):
@@ -326,7 +328,7 @@ def test_repackaging_under_the_same_version_is_neither_an_update_nor_a_failure(d
     monkeypatch.undo()
     outcome = by_id(run(sync_bundled(db, manager, source, notifications=notifications)))["oneshelf.gutenberg"]
     assert outcome.result == "unchanged"
-    assert notifications.needs_attention() == []
+    assert notifications.needs_attention(profile_id=FIRST) == []
     assert plugin_rows(db)["oneshelf.gutenberg"] == ("active", "1.0.0", "official", "bundled")
     rows = db.execute("SELECT sha256, status FROM plugin_versions WHERE plugin_id = 'oneshelf.gutenberg'").fetchall()
     assert [tuple(r) for r in rows] == [(installed_sha, "active")]

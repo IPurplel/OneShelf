@@ -5,6 +5,8 @@ import threading
 
 from oneshelf.events.bus import EventBus, encode_sse, sse_stream
 
+from ..fixtures.people import FIRST
+
 
 def run(coro):
     return asyncio.run(coro)
@@ -13,9 +15,9 @@ def run(coro):
 def test_subscribers_receive_events_in_order():
     async def scenario():
         bus = EventBus()
-        a, b = bus.subscribe(), bus.subscribe()
-        bus.publish("import.completed", {"n": 1})
-        bus.publish("import.completed", {"n": 2})
+        a, b = bus.subscribe(profile_id=FIRST), bus.subscribe(profile_id=FIRST)
+        bus.publish("import.completed", {"n": 1}, profile_id=None)
+        bus.publish("import.completed", {"n": 2}, profile_id=None)
         got_a = [await a.get(), await a.get()]
         got_b = [await b.get(), await b.get()]
         return got_a, got_b
@@ -28,9 +30,9 @@ def test_subscribers_receive_events_in_order():
 def test_slow_subscriber_is_dropped_with_resync_without_blocking_publisher():
     async def scenario():
         bus = EventBus(queue_size=3)
-        slow = bus.subscribe()
+        slow = bus.subscribe(profile_id=FIRST)
         for i in range(10):
-            bus.publish("x", {"i": i})  # must not block or raise
+            bus.publish("x", {"i": i}, profile_id=None)  # must not block or raise
         items = []
         while not slow.queue.empty():
             items.append(await slow.get())
@@ -44,8 +46,8 @@ def test_slow_subscriber_is_dropped_with_resync_without_blocking_publisher():
 def test_publish_from_worker_thread_is_delivered():
     async def scenario():
         bus = EventBus()
-        sub = bus.subscribe()
-        thread = threading.Thread(target=bus.publish, args=("job.progress", {"p": 50}))
+        sub = bus.subscribe(profile_id=FIRST)
+        thread = threading.Thread(target=bus.publish, args=("job.progress", {"p": 50}), kwargs={"profile_id": None})
         thread.start()
         thread.join()
         return await asyncio.wait_for(sub.get(), timeout=1)
@@ -70,9 +72,9 @@ def test_sse_stream_sends_hello_then_events_and_stops_on_disconnect():
         async def is_disconnected():
             return disconnected.is_set()
 
-        stream = sse_stream(bus, is_disconnected, heartbeat_seconds=0.05)
+        stream = sse_stream(bus, is_disconnected, heartbeat_seconds=0.05, profile_id=FIRST)
         frames = [await anext(stream)]
-        bus.publish("download.progress", {"p": 1})
+        bus.publish("download.progress", {"p": 1}, profile_id=None)
         frames.append(await anext(stream))
         disconnected.set()
         rest = [f async for f in stream]

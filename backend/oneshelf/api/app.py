@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -66,6 +66,7 @@ from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.net.lazy_browser import LazyBrowser
 from oneshelf.plugins.bundled import sync_bundled
 from oneshelf.plugins.manager import PluginManager
+from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.plugins.registry import (RegistryError, UnavailableRegistry, parse_trusted_keys,
                                        registry_from_config)
 from oneshelf.sessions.login import LoginController
@@ -293,7 +294,7 @@ def create_app(config: AppConfig) -> FastAPI:
         logging.getLogger("oneshelf").addHandler(diagnostics_handler)
         engine = DownloadEngine(conn, source_service, plugins, governor, settings=settings, events=app.state.bus)
         reader_cache = ReaderCache(Path(config.data_dir) / "reader-cache", Path(config.data_dir) / "cache.db")
-        reader = ReaderService(conn, source_service, reader_cache, engine, settings=settings, events=app.state.bus)
+        reader = ReaderService(conn, source_service, reader_cache, engine, events=app.state.bus)
         covers = CoverService(source_service, governor, CoverCache(Path(config.data_dir) / "cover-cache"))
         catalog = CatalogTrust(conn)
         backups = BackupService(conn, config.db_path, backup_dir=Path(config.data_dir) / "backups")
@@ -388,12 +389,12 @@ def create_app(config: AppConfig) -> FastAPI:
         }
 
     @app.get("/api/events")
-    async def events(request: Request) -> StreamingResponse:
+    async def events(request: Request, who: CurrentProfile = Depends(require_profile)) -> StreamingResponse:
         bus: EventBus = app.state.bus
         if bus.subscriber_count >= EventBus.MAX_SUBSCRIBERS:
             return Response(status_code=503, content="Too many concurrent connections")
         return StreamingResponse(
-            sse_stream(bus, request.is_disconnected),
+            sse_stream(bus, request.is_disconnected, profile_id=who.id),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )

@@ -78,7 +78,7 @@ def test_a_recovery_code_authorizes_a_new_passkey_and_regeneration_invalidates_i
 def test_lan_recovery_resets_remote_auth_only(db, auth, authenticator):
     db.execute("INSERT INTO works (id, display_title, content_type, created_at, updated_at)"
                " VALUES ('w1','Solo Leveling','manga','2026-09-17T12:00:00+00:00','2026-09-17T12:00:00+00:00')")
-    db.execute("INSERT INTO shelf_entries (work_id, added_at) VALUES ('w1','2026-09-17T12:00:00+00:00')")
+    db.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES ('first', 'w1','2026-09-17T12:00:00+00:00')")
     db.execute("INSERT INTO source_session_refs (source_id, state, secret_ref, updated_at)"
                " VALUES ('mangadex','connected','secrets.db:mangadex','2026-09-17T12:00:00+00:00')")
     enrol(auth, authenticator)

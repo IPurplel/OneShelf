@@ -148,6 +148,7 @@ SELECT id, 'first', work_id, language, preferred_source_id, track_id, last_attem
 DROP TABLE follows;
 ALTER TABLE follows_new RENAME TO follows;
 CREATE INDEX idx_follows_work ON follows (work_id);
+CREATE INDEX idx_follows_track ON follows (track_id);      -- a track is checked once, then for each who follows it
 
 -- A notice is the household's (NULL: a full disk, a source to sign in to again) or one person's (what came out of a
 -- Work they follow, a download they asked for). Whether it was seen is always personal, so it is kept beside it.

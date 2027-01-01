@@ -69,13 +69,13 @@ def test_i72_manual_check_all_ignores_due_time_without_changing_scheduler(api):
         client.post(f"/api/follows/{work['work_id']}", json={
             "language": "en", "source_id": TS, "track_id": work["track_id"]})
     runner = client.app.state.services.follow_runner
-    assert runner.follows.due_follow_keys() == []
+    assert runner.follows.due_tracks() == []
     assert asyncio.run(runner.check_all()) == []
     manual = client.post("/api/follows/check-all")
     assert manual.status_code == 200
     assert {row["work_id"] for row in manual.json()["checked"]} == {work["work_id"] for work in works}
     assert all(row["state"] == "up_to_date" for row in manual.json()["checked"])
-    assert runner.follows.due_follow_keys() == []
+    assert runner.follows.due_tracks() == []
     client.app.state.services.conn.execute("UPDATE source_tracks SET listing_id = NULL WHERE id = ?",
                                            (works[0]["track_id"],))
     partial = client.post("/api/follows/check-all").json()["checked"]
@@ -352,7 +352,7 @@ def test_a_new_follow_is_checking_not_degraded_and_is_checked_within_minutes(api
     assert client.get("/api/notifications?attention=true").json()["notifications"] == []
     from datetime import UTC, datetime, timedelta
     soon = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
-    assert client.app.state.services.follows.due_follow_keys(now=soon) == [(work["work_id"], "en")]
+    assert client.app.state.services.follows.due_tracks(now=soon) == [work["track_id"]]
 
 
 def test_stats_count_the_shelf_and_the_files_that_are_really_here(api):

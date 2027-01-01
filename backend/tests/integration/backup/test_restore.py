@@ -166,8 +166,8 @@ def test_merge_does_not_follow_a_track_mapped_to_a_different_current_work(tmp_pa
                          " VALUES (?, ?, 'source', 'en', 'source', ?, '2026-01-01')",
                          (f"{suffix}-track", work_id, f"{suffix}-listing"))
             if suffix == "backup":
-                conn.execute("INSERT INTO follows (id, work_id, language, preferred_source_id, track_id, created_at)"
-                             " VALUES ('backup-follow', ?, 'en', 'source', 'backup-track', '2026-01-01')",
+                conn.execute("INSERT INTO follows (profile_id, id, work_id, language, preferred_source_id, track_id, created_at)"
+                             " VALUES ('first', 'backup-follow', ?, 'en', 'source', 'backup-track', '2026-01-01')",
                              (work_id,))
     with open_database(current_path) as conn:
         RestoreService(conn, current_path, backups=None)._merge(backup_path, RestoreReport(mode="merge"))
@@ -362,11 +362,14 @@ def test_i102_merge_restores_corrections_and_current_corrections_still_win(libra
 
 
 def add_private_metadata(library, work):
-    library.conn.execute("INSERT INTO tags VALUES ('saved-tag', 'Favorites', '#123456', '2026-10-29')")
+    library.conn.execute("INSERT INTO tags (id, name, color, created_at, profile_id)"
+                         " VALUES ('saved-tag', 'Favorites', '#123456', '2026-10-29', 'first')")
     library.conn.execute("INSERT INTO work_tags VALUES (?, 'saved-tag', '2026-10-29')", (work,))
-    library.conn.execute("INSERT INTO collections VALUES ('saved-collection', 'Reading next', 0, NULL, '2026-10-29', '2026-10-29')")
+    library.conn.execute("INSERT INTO collections (id, name, is_smart, filter_json, created_at, updated_at, profile_id)"
+                         " VALUES ('saved-collection', 'Reading next', 0, NULL, '2026-10-29', '2026-10-29', 'first')")
     library.conn.execute("INSERT INTO collection_works VALUES ('saved-collection', ?, '2026-10-29')", (work,))
-    library.conn.execute("INSERT INTO work_notes VALUES (?, 8, 'Saved private note', '2026-10-29', '2026-10-29')", (work,))
+    library.conn.execute("INSERT INTO work_notes (work_id, rating, note, created_at, updated_at, profile_id)"
+                         " VALUES (?, 8, 'Saved private note', '2026-10-29', '2026-10-29', 'first')", (work,))
 
 
 @pytest.mark.parametrize("mode", ["replace", "merge"])
@@ -377,8 +380,10 @@ def test_restore_recovers_private_metadata_from_backup(library, clock, mode):
     for table in ("tags", "collections", "work_notes"):
         library.conn.execute(f"DELETE FROM {table}")
     if mode == "replace":
-        library.conn.execute("INSERT INTO tags VALUES ('local-tag', 'Local only', NULL, '2026-10-29')")
-        library.conn.execute("INSERT INTO collections VALUES ('local-collection', 'Local only', 0, NULL, '2026-10-29', '2026-10-29')")
+        library.conn.execute("INSERT INTO tags (id, name, color, created_at, profile_id)"
+                             " VALUES ('local-tag', 'Local only', NULL, '2026-10-29', 'first')")
+        library.conn.execute("INSERT INTO collections (id, name, is_smart, filter_json, created_at, updated_at, profile_id)"
+                             " VALUES ('local-collection', 'Local only', 0, NULL, '2026-10-29', '2026-10-29', 'first')")
 
     restore_service(library, clock).restore(record.path, mode=mode)
 
@@ -393,7 +398,8 @@ def test_merge_keeps_current_note_and_rating_while_adding_missing_notes(library,
     current = library.add_work("Current note")["work_id"]
     missing = library.add_work("Missing note")["work_id"]
     for work in (current, missing):
-        library.conn.execute("INSERT INTO work_notes VALUES (?, 8, 'Saved note', '2026-10-28', '2026-10-28')", (work,))
+        library.conn.execute("INSERT INTO work_notes (work_id, rating, note, created_at, updated_at, profile_id)"
+                             " VALUES (?, 8, 'Saved note', '2026-10-28', '2026-10-28', 'first')", (work,))
     record = make_backup(library, clock)
     library.conn.execute("UPDATE work_notes SET rating = 3, note = 'Current note', updated_at = '2026-10-29' WHERE work_id = ?", (current,))
     library.conn.execute("DELETE FROM work_notes WHERE work_id = ?", (missing,))
@@ -409,7 +415,8 @@ def test_merge_remaps_case_insensitive_tag_name_to_current_id(library, clock):
     add_private_metadata(library, work)
     record = make_backup(library, clock)
     library.conn.execute("DELETE FROM tags")
-    library.conn.execute("INSERT INTO tags VALUES ('current-tag', 'FAVORITES', '#abcdef', '2026-10-29')")
+    library.conn.execute("INSERT INTO tags (id, name, color, created_at, profile_id)"
+                         " VALUES ('current-tag', 'FAVORITES', '#abcdef', '2026-10-29', 'first')")
 
     restore_service(library, clock).restore(record.path, mode="merge")
 

@@ -17,7 +17,7 @@ def test_sequential_download_produces_verified_cbz_assets(environment):
     async def scenario():
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            batch = env.engine.enqueue([env.unit_id("irr-1"), env.unit_id("irr-2")])
+            batch = env.engine.enqueue([env.unit_id("irr-1"), env.unit_id("irr-2")], profile_id=FIRST)
             report = await env.engine.run_until_idle()
             return env, batch, report, env.job_rows(batch), env.assets(), env.files()
 
@@ -37,7 +37,7 @@ def test_queued_download_does_not_fetch_after_edition_is_unlinked(environment):
     async def scenario():
         async with environment() as env:
             binding = await env.add_work("irregular", "The Irregular Chronicle")
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             before = len(env.server.scenario.request_log)
             MappingService(env.db).unlink(binding.listing_id)
             report = await env.engine.run_once()
@@ -53,7 +53,7 @@ def test_direct_method_downloads_the_original_file(environment):
     async def scenario():
         async with environment() as env:
             await env.add_work("manual", "The Manual", content_type="book")
-            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct", profile_id=FIRST)
             await env.engine.run_until_idle()
             return env.assets(), env.files()
 
@@ -69,7 +69,7 @@ def test_invalid_media_never_becomes_downloaded_content(environment, unit_key):
     async def scenario():
         async with environment() as env:
             await env.add_work("broken", "Broken Media")
-            batch = env.engine.enqueue([env.unit_id(unit_key)])
+            batch = env.engine.enqueue([env.unit_id(unit_key)], profile_id=FIRST)
             report = await env.engine.run_until_idle()
             return env, report, env.job_rows(batch)
 
@@ -84,7 +84,7 @@ def test_rate_limited_media_waits_then_completes(environment):
         async with environment() as env:
             await env.add_work("broken", "Broken Media")
             await env.control(rate_limit_remaining=1, retry_after=1)
-            batch = env.engine.enqueue([env.unit_id("bad-limited")])
+            batch = env.engine.enqueue([env.unit_id("bad-limited")], profile_id=FIRST)
             await env.engine.run_once()
             waiting = env.job_rows(batch)[0]
             report = await env.engine.run_until_idle(max_seconds=20)
@@ -101,7 +101,7 @@ def test_auth_failure_waits_for_session_and_resumes_after_connect(environment):
             await env.connect_session()
             await env.add_work("private", "Members Only")
             env.sessions.disconnect(TS)
-            batch = env.engine.enqueue([env.unit_id("priv-1")])
+            batch = env.engine.enqueue([env.unit_id("priv-1")], profile_id=FIRST)
             await env.engine.run_once()
             waiting = env.job_rows(batch)[0]
             await env.connect_session()
@@ -118,7 +118,7 @@ def test_partial_batch_success_and_retry_all_failed(environment):
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             await env.add_work("broken", "Broken Media")
-            batch = env.engine.enqueue([env.unit_id("irr-1"), env.unit_id("bad-corrupt"), env.unit_id("irr-2")])
+            batch = env.engine.enqueue([env.unit_id("irr-1"), env.unit_id("bad-corrupt"), env.unit_id("irr-2")], profile_id=FIRST)
             await env.engine.run_until_idle()
             state = env.engine.batch(batch)
             requeued = env.engine.retry_all_failed(batch)
@@ -144,7 +144,7 @@ def test_crash_during_download_recovers_without_duplicates(environment):
     async def scenario():
         async with environment(fault=fault) as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             with pytest.raises(Crash):
                 await env.engine.run_until_idle()
             interrupted = env.job_rows(batch)[0]["state"]
@@ -174,7 +174,7 @@ def test_resume_skips_pages_that_are_already_valid(environment):
     async def scenario():
         async with environment(fault=fault) as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            env.engine.enqueue([env.unit_id("irr-1")])
+            env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             with pytest.raises(Crash):
                 await env.engine.run_until_idle()
             first_pass = len(env.requests_for("/img/irr-1/1.png"))
@@ -201,7 +201,7 @@ def test_i81_resume_refetches_a_page_whose_source_url_changed(environment):
     async def scenario():
         async with environment(fault=fault) as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            env.engine.enqueue([env.unit_id("irr-1")])
+            env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             with pytest.raises(Crash):
                 await env.engine.run_until_idle()
 
@@ -248,7 +248,7 @@ def test_i81_resume_discards_stale_manifest_pages_when_source_page_count_shrinks
     async def scenario():
         async with environment(fault=fault) as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             with pytest.raises(Crash):
                 await env.engine.run_until_idle()
             assert len(env.engine._manifest(env.job_rows(batch)[0])["pages"]) == 3
@@ -281,7 +281,7 @@ def test_changed_validator_restarts_the_file_instead_of_splicing(environment):
     async def scenario():
         async with environment(fault=fault) as env:
             await env.add_work("manual", "The Manual", content_type="book")
-            env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+            env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct", profile_id=FIRST)
             with pytest.raises(Crash):
                 await env.engine.run_until_idle()
             await env.control(file_version=2)
@@ -301,7 +301,7 @@ def test_cancel_removes_the_job_and_its_partial_by_default(environment):
     async def scenario():
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            batch = env.engine.enqueue([env.unit_id("irr-1"), env.unit_id("irr-2")])
+            batch = env.engine.enqueue([env.unit_id("irr-1"), env.unit_id("irr-2")], profile_id=FIRST)
             job_id = env.job_rows(batch)[0]["id"]
             env.engine.cancel_job(job_id)
             await env.engine.run_until_idle()
@@ -318,7 +318,7 @@ def test_pause_resume_and_reorder(environment):
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             units = [env.unit_id("irr-1"), env.unit_id("irr-2"), env.unit_id("irr-3")]
-            batch = env.engine.enqueue(units)
+            batch = env.engine.enqueue(units, profile_id=FIRST)
             env.engine.pause(batch)
             paused_report = await env.engine.run_until_idle()
             order = [j["id"] for j in env.job_rows(batch)]
@@ -339,10 +339,10 @@ def test_history_records_methods_and_clearing_keeps_content_and_progress(environ
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            env.engine.enqueue([unit])
+            env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle()
-            env.db.execute("INSERT INTO reading_state (reading_unit_id, read_state, fraction, updated_at)"
-                           " VALUES (?, 'partial', 0.5, '2026-09-17T00:00:00+00:00')", (unit,))
+            env.db.execute("INSERT INTO reading_state (profile_id, reading_unit_id, read_state, fraction, updated_at)"
+                           " VALUES ('first', ?, 'partial', 0.5, '2026-09-17T00:00:00+00:00')", (unit,))
             history = env.db.execute("SELECT * FROM download_history").fetchall()
             removed = env.engine.clear_history()
             return history, removed, env.assets(), env.files(), env.db.execute(
@@ -358,7 +358,7 @@ def test_running_again_after_completion_does_nothing(environment):
     async def scenario():
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            env.engine.enqueue([env.unit_id("irr-1")])
+            env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             await env.engine.run_until_idle()
             before = len(env.server.scenario.request_log)
             report = await env.engine.run_until_idle()
@@ -373,9 +373,9 @@ def test_enqueueing_a_unit_that_is_already_downloaded_is_skipped(environment):
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            env.engine.enqueue([unit])
+            env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle()
-            second = env.engine.enqueue([unit])
+            second = env.engine.enqueue([unit], profile_id=FIRST)
             report = await env.engine.run_until_idle()
             return env.engine.batch(second), report, env.assets()
 
@@ -392,7 +392,7 @@ def test_the_queue_survives_a_restart_and_a_new_engine_finishes_it(environment):
         async with environment(fault=lambda point: (_ for _ in ()).throw(Crash(point))
                                if point == "after_pages_downloaded" else None) as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             with pytest.raises(Crash):
                 await env.engine.run_until_idle()
             return batch, env.job_rows(batch)[0]["state"]
@@ -419,12 +419,12 @@ def test_repair_downloads_a_broken_copy_again_through_the_normal_pipeline(enviro
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            env.engine.enqueue([unit])
+            env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle()
             first = env.files()
 
             # Asking again changes nothing: a sound copy is left alone.
-            again = env.engine.enqueue([unit])
+            again = env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle()
             skipped_only = env.engine.batch(again)["skipped"] == 1
 
@@ -434,7 +434,7 @@ def test_repair_downloads_a_broken_copy_again_through_the_normal_pipeline(enviro
             env.db.execute("UPDATE assets SET integrity = 'missing_local_file'")
             assert env.files() == [], f"precondition: the copy is gone, but found {env.files()}"
 
-            batch = env.engine.enqueue([unit], repair=True)
+            batch = env.engine.enqueue([unit], repair=True, profile_id=FIRST)
             report = await env.engine.run_until_idle()
             return skipped_only, env.engine.batch(batch), report, env.files(), env.assets()
 
@@ -463,7 +463,7 @@ def test_i95_a_download_without_any_storage_location_is_refused_at_enqueue(envir
             await env.add_work("irregular", "The Irregular Chronicle")
             env.db.execute("DELETE FROM storage_roots")
             with pytest.raises(NoStorageLocation):
-                env.engine.enqueue([env.unit_id("irr-1")])
+                env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             return env.db.execute("SELECT count(*) FROM download_jobs").fetchone()[0]
 
     assert run(scenario()) == 0
@@ -479,7 +479,7 @@ def test_i95_an_unexpected_error_fails_the_job_instead_of_stranding_it(environme
                 raise RuntimeError("an error nobody planned for")
 
             monkeypatch.setattr(env.engine, "_resources", broken)
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             report = await env.engine.run_until_idle(max_seconds=40)
             history = env.db.execute("SELECT outcome, error_category FROM download_history").fetchall()
             return report, env.job_rows(batch)[0], [tuple(h) for h in history], _notifications(env.db)
@@ -505,15 +505,15 @@ def test_a_failed_download_names_the_chapter_and_work_and_clears_once_a_retry_su
 
             monkeypatch.setattr(env.engine, "_resources", broken)
             unit = env.unit_id("irr-1")
-            batch = env.engine.enqueue([unit])
+            batch = env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle(max_seconds=40)
-            failed = notifications.needs_attention()
+            failed = notifications.needs_attention(profile_id=FIRST)
 
             monkeypatch.setattr(env.engine, "_resources", original)
             env.engine.retry_all_failed(batch)
             await env.engine.run_until_idle(max_seconds=40)
             context = env.engine._unit_context(unit)
-            return failed, notifications.needs_attention(), env.job_rows(batch)[0], dict(context)
+            return failed, notifications.needs_attention(profile_id=FIRST), env.job_rows(batch)[0], dict(context)
 
     failed, after, job, context = run(scenario(), timeout=120)
     assert len(failed) == 1
@@ -533,7 +533,7 @@ def test_i95_an_oversized_resource_fails_at_once(environment, monkeypatch):
     async def scenario():
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             await env.engine.run_until_idle(max_seconds=20)
             return env.job_rows(batch)[0]
 
@@ -552,7 +552,7 @@ def test_i95_a_redirect_loop_is_a_transport_failure(environment, monkeypatch):
                 raise TooManyRedirects("more than 5 redirects")
 
             monkeypatch.setattr(env.service, "fetch_resource_to", looping)
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             await env.engine.run_until_idle(max_seconds=40)
             return env.job_rows(batch)[0]
 
@@ -564,7 +564,7 @@ def test_i95_a_job_interrupted_again_and_again_is_failed_by_recovery(environment
     async def scenario():
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             job_id = env.job_rows(batch)[0]["id"]
             # A worker died mid-download (process killed) more often than the retry budget allows.
             env.db.execute("UPDATE download_jobs SET state = 'DOWNLOADING', attempts = ? WHERE id = ?",
@@ -581,7 +581,7 @@ def test_i106_a_batch_whose_jobs_were_all_canceled_is_canceled(environment):
     async def scenario():
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
-            batch = env.engine.enqueue([env.unit_id("irr-1"), env.unit_id("irr-2")])
+            batch = env.engine.enqueue([env.unit_id("irr-1"), env.unit_id("irr-2")], profile_id=FIRST)
             env.engine.cancel_batch(batch)
             return env.engine.batch(batch)
 
@@ -593,7 +593,7 @@ def test_i106_an_unavailable_storage_location_is_not_reported_as_low_storage(env
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             env.engine.notifications = NotificationService(env.db)
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             Path(env.root.path).rename(tmp_path / "unplugged")            # the disk went away
             await env.engine.run_until_idle(max_seconds=40)
             return env.job_rows(batch)[0], _notifications(env.db), env.root.id
@@ -611,7 +611,7 @@ def test_i93_image_reader_units_package_as_cbz_whatever_the_work_is_labelled(env
     async def scenario():
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle", content_type=content_type)
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             report = await env.engine.run_until_idle()
             job = env.job_rows(batch)[0]
             return report, json.loads(job["extraction_contract_json"])["output_format"], env.assets(), env.files()
@@ -625,7 +625,7 @@ def test_i93_a_book_from_a_source_with_both_recipes_still_downloads_its_file(env
     async def scenario():
         async with environment() as env:
             await env.add_work("manual", "The Manual", content_type="book")
-            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct", profile_id=FIRST)
             await env.engine.run_until_idle()
             return json.loads(env.job_rows(batch)[0]["extraction_contract_json"])["output_format"], env.assets()
 
@@ -638,7 +638,7 @@ def test_a_book_downloaded_the_default_way_takes_its_file_not_the_reader_pages(e
     async def scenario():
         async with environment() as env:
             await env.add_work("manual", "The Manual", content_type="book")
-            batch = env.engine.enqueue([env.unit_id("manual-1")])
+            batch = env.engine.enqueue([env.unit_id("manual-1")], profile_id=FIRST)
             report = await env.engine.run_until_idle()
             job = env.job_rows(batch)[0]
             return report, json.loads(job["extraction_contract_json"]), job["last_error"], env.assets()
@@ -677,7 +677,7 @@ def test_i97_a_complete_file_that_failed_later_is_fetched_whole_again(environmen
             await env.add_work("manual", "The Manual", content_type="book")
             calls = []
             _recording(env, calls)
-            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct", profile_id=FIRST)
             await env.engine.run_until_idle(max_seconds=40)
             return env.job_rows(batch)[0], calls, env.assets()
 
@@ -693,7 +693,7 @@ def test_i97_manual_retry_starts_a_failed_file_over(environment, monkeypatch):
     async def scenario():
         async with environment() as env:
             await env.add_work("manual", "The Manual", content_type="book")
-            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct", profile_id=FIRST)
             await env.engine.run_until_idle(max_seconds=60)
             job = env.job_rows(batch)[0]
             env.db.execute("UPDATE download_jobs SET manifest_json = ? WHERE id = ?",
@@ -708,6 +708,8 @@ def test_i97_manual_retry_starts_a_failed_file_over(environment, monkeypatch):
 # -- I-98 (BE-008), I-99 (BE-009): a new copy replaces a broken one only once it is verified -----------------
 
 from oneshelf.storage.scanner import reconcile
+
+from ...fixtures.people import FIRST
 
 
 def _break_and_scan(env, how):
@@ -729,10 +731,10 @@ def test_i98_downloading_again_a_unit_whose_file_went_missing_completes(environm
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            env.engine.enqueue([unit])
+            env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle()
             old, path = _break_and_scan(env, "missing")
-            batch = env.engine.enqueue([unit], repair=repair)
+            batch = env.engine.enqueue([unit], repair=repair, profile_id=FIRST)
             await env.engine.run_until_idle()
             journal = [r[0] for r in env.db.execute("SELECT state FROM commit_journal")]
             return old, env.job_rows(batch)[0], env.assets(), env.files(), journal, path
@@ -748,7 +750,7 @@ def test_i99_repair_keeps_the_broken_copy_while_the_source_cannot_supply_a_new_o
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            env.engine.enqueue([unit])
+            env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle()
             old, path = _break_and_scan(env, "corrupt")
             broken_bytes = path.read_bytes()
@@ -760,14 +762,14 @@ def test_i99_repair_keeps_the_broken_copy_while_the_source_cannot_supply_a_new_o
                 raise FetchFailed("source offline")
 
             env.service.fetch_resource_to = offline
-            batch = env.engine.enqueue([unit], repair=True)
+            batch = env.engine.enqueue([unit], repair=True, profile_id=FIRST)
             during = (len(env.assets()), path.read_bytes() == broken_bytes)
             await env.engine.run_until_idle(max_seconds=40)
             after_failure = (env.job_rows(batch)[0]["state"], env.assets()[0]["integrity"],
                              path.read_bytes() == broken_bytes)
 
             env.service.fetch_resource_to = original                 # the source is back
-            retry = env.engine.enqueue([unit], repair=True)
+            retry = env.engine.enqueue([unit], repair=True, profile_id=FIRST)
             await env.engine.run_until_idle()
             return during, after_failure, env.job_rows(retry)[0]["state"], env.assets(), env.files(), path, broken_bytes
 
@@ -783,9 +785,9 @@ def test_i99_a_repair_of_a_sound_copy_is_not_needed_and_is_skipped(environment):
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            env.engine.enqueue([unit])
+            env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle()
-            batch = env.engine.enqueue([unit], repair=True)
+            batch = env.engine.enqueue([unit], repair=True, profile_id=FIRST)
             return env.engine.batch(batch)
 
     assert run(scenario())["skipped"] == 1
@@ -807,10 +809,10 @@ def test_i99_a_crash_at_any_step_of_a_replacement_recovers_to_exactly_one_good_c
         async with environment(fault=fault) as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            env.engine.enqueue([unit])
+            env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle()
             old, path = _break_and_scan(env, "corrupt")
-            env.engine.enqueue([unit], repair=True)
+            env.engine.enqueue([unit], repair=True, profile_id=FIRST)
             armed["on"] = True
             with pytest.raises(Crash):
                 await env.engine.run_until_idle()
@@ -849,7 +851,7 @@ def test_i96_validation_hashing_and_commit_run_off_the_event_loop(environment, m
     async def scenario():
         async with environment() as env:
             await env.add_work("manual", "The Manual", content_type="book")
-            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+            batch = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct", profile_id=FIRST)
             lags, running = [], True
 
             async def heartbeat():
@@ -877,7 +879,7 @@ def test_i103_two_chosen_formats_become_two_files_of_one_unit(environment):
         async with environment() as env:
             await env.add_work("editions", "A Book in Two Editions", content_type="book")
             unit = env.unit_id("ed-1")
-            batch = env.engine.enqueue([unit], formats=["pdf", "epub"])
+            batch = env.engine.enqueue([unit], formats=["pdf", "epub"], profile_id=FIRST)
             report = await env.engine.run_until_idle()
             works = env.db.execute("SELECT count(*) FROM works").fetchone()[0]
             return report, env.engine.batch(batch), sorted(a["format"] for a in env.assets()), env.files(), works
@@ -891,7 +893,7 @@ def test_i103_without_a_choice_the_preferred_format_is_taken(environment):
     async def scenario():
         async with environment() as env:
             await env.add_work("editions", "A Book in Two Editions", content_type="book")
-            env.engine.enqueue([env.unit_id("ed-1")], one_time_method="direct")
+            env.engine.enqueue([env.unit_id("ed-1")], one_time_method="direct", profile_id=FIRST)
             await env.engine.run_until_idle()
             return [a["format"] for a in env.assets()]
 
@@ -902,7 +904,7 @@ def test_i103_a_format_the_source_does_not_offer_fails_without_retrying(environm
     async def scenario():
         async with environment() as env:
             await env.add_work("manual", "The Manual", content_type="book")
-            batch = env.engine.enqueue([env.unit_id("manual-1")], formats=["epub"])
+            batch = env.engine.enqueue([env.unit_id("manual-1")], formats=["epub"], profile_id=FIRST)
             await env.engine.run_until_idle()
             return env.job_rows(batch)[0], env.assets()
 
@@ -916,9 +918,9 @@ def test_i103_a_format_already_downloaded_is_skipped_and_another_is_not(environm
         async with environment() as env:
             await env.add_work("editions", "A Book in Two Editions", content_type="book")
             unit = env.unit_id("ed-1")
-            env.engine.enqueue([unit], formats=["pdf"])
+            env.engine.enqueue([unit], formats=["pdf"], profile_id=FIRST)
             await env.engine.run_until_idle()
-            again = env.engine.batch(env.engine.enqueue([unit], formats=["pdf", "epub"]))
+            again = env.engine.batch(env.engine.enqueue([unit], formats=["pdf", "epub"], profile_id=FIRST))
             await env.engine.run_until_idle()
             return again, sorted(a["format"] for a in env.assets())
 
@@ -947,8 +949,8 @@ def test_i108_preflight_uses_the_declared_size_before_fetching(environment, monk
                 return await original(source_id, url, path, **kwargs)
 
             env.service.fetch_resource_to = counting
-            big = env.engine.enqueue([env.unit_id("ed-1")], formats=["epub"])     # declares 50 MB
-            small = env.engine.enqueue([env.unit_id("ed-1")], formats=["pdf"])    # declares nothing, is tiny
+            big = env.engine.enqueue([env.unit_id("ed-1")], formats=["epub"], profile_id=FIRST)     # declares 50 MB
+            small = env.engine.enqueue([env.unit_id("ed-1")], formats=["pdf"], profile_id=FIRST)    # declares nothing, is tiny
             await env.engine.run_until_idle(max_seconds=40)
             return env.job_rows(big)[0], env.job_rows(small)[0], fetched
 
@@ -992,7 +994,7 @@ def test_a_chapters_pages_are_fetched_at_the_same_time_and_still_packaged_in_ord
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             seen = _slow_pages(env, monkeypatch)
-            env.engine.enqueue([env.unit_id("irr-1")])
+            env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             report = await env.engine.run_until_idle()
             return report, seen, env.files()
 
@@ -1011,7 +1013,7 @@ def test_the_number_of_pages_in_flight_is_bounded(environment, monkeypatch):
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             seen = _slow_pages(env, monkeypatch)
-            env.engine.enqueue([env.unit_id("irr-1")])
+            env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             await env.engine.run_until_idle()
             return seen
 
@@ -1023,7 +1025,7 @@ def test_a_page_that_fails_stops_the_others_and_the_job_retries_as_a_whole(envir
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             seen = _slow_pages(env, monkeypatch, fail_on="/2.png")
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             await env.engine.run_once()
             return seen, env.job_rows(batch)[0], env.files()
 
@@ -1038,7 +1040,7 @@ def test_cancelling_a_download_cancels_every_page_in_flight(environment, monkeyp
         async with environment() as env:
             await env.add_work("irregular", "The Irregular Chronicle")
             seen = _slow_pages(env, monkeypatch, delay=5)
-            batch = env.engine.enqueue([env.unit_id("irr-1")])
+            batch = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
             runner = asyncio.create_task(env.engine.run_once())
             while seen["now"] < 3:
                 await asyncio.sleep(0.02)
@@ -1061,7 +1063,7 @@ def test_a_download_added_while_a_slow_one_runs_starts_at_once(environment, monk
             await env.add_work("irregular", "The Irregular Chronicle")
             await env.add_work("manual", "The Manual", content_type="book")
             real, slow_started = env.engine._process, asyncio.Event()
-            slow = env.engine.enqueue([env.unit_id("irr-1")])
+            slow = env.engine.enqueue([env.unit_id("irr-1")], profile_id=FIRST)
 
             async def process(job, report):
                 if job["batch_id"] == slow:
@@ -1074,7 +1076,7 @@ def test_a_download_added_while_a_slow_one_runs_starts_at_once(environment, monk
             await runner.start()
             try:
                 await asyncio.wait_for(slow_started.wait(), 5)
-                quick = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+                quick = env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct", profile_id=FIRST)
                 for _ in range(500):
                     if env.job_rows(quick)[0]["state"] == "COMPLETED":
                         break
@@ -1096,8 +1098,8 @@ def test_a_long_series_does_not_take_every_place_from_another_source(environment
             series = [r[0] for r in env.db.execute(
                 "SELECT u.id FROM reading_units u JOIN source_tracks t ON t.id = u.track_id"
                 " WHERE t.listing_key = 'irregular' ORDER BY u.source_unit_key LIMIT 3").fetchall()]
-            env.engine.enqueue(series)
-            env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct")
+            env.engine.enqueue(series, profile_id=FIRST)
+            env.engine.enqueue([env.unit_id("manual-1")], one_time_method="direct", profile_id=FIRST)
             env.db.execute("UPDATE source_tracks SET source_id = 'other.source' WHERE listing_key = 'manual'")
             manual = env.unit_id("manual-1")
             first_two = [job["reading_unit_id"] for job in env.engine._runnable_jobs(2)]

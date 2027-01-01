@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,7 @@ from oneshelf.domain.ids import new_id
 from oneshelf.export.service import ExportBlocked, ExportContract, ExportError
 from oneshelf.importer.service import ChooseWork, CreateLocalWork, ImportRejected, import_file, inspect_import
 from oneshelf.importer.suggest import suggest_targets
+from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.restore.service import RestoreBlocked, RestoreError
 from oneshelf.storage.migration import MigrationError
 from oneshelf.storage.roots import RootError, check_availability, get_root, list_roots, register_root, root_space, set_default_root
@@ -214,7 +215,8 @@ async def scan(request: Request, verify_checksums: bool = False, background: boo
 # -- import ----------------------------------------------------------------------------------------
 
 @router.post("/import/uploads")
-async def upload_import(request: Request, filename: str | None = Query(default=None, max_length=300)):
+async def upload_import(request: Request, filename: str | None = Query(default=None, max_length=300),
+                        who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     directory = Path(request.app.state.config.data_dir) / "uploads" / "import"
     directory.mkdir(parents=True, exist_ok=True)
@@ -233,7 +235,7 @@ async def upload_import(request: Request, filename: str | None = Query(default=N
         info = inspect_import(path, display_name=PurePosixPath(filename).name if filename else None)
         if not info.valid:
             return error(422, "UNSUPPORTED_FILE", info.reason or "unsupported file")
-        suggestions = suggest_targets(s.conn, info.suggested_title)
+        suggestions = suggest_targets(s.conn, info.suggested_title, profile_id=who.id)
         keep_upload = True
         return {"upload_id": upload_id, "format": info.format, "suggested_title": info.suggested_title,
                 "language": info.language, "page_count": info.page_count, "warnings": info.warnings,
@@ -256,7 +258,7 @@ class ImportBody(BaseModel):
 
 
 @router.post("/import")
-async def run_import(request: Request, body: ImportBody):
+async def run_import(request: Request, body: ImportBody, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     path = Path(request.app.state.config.data_dir) / "uploads" / "import" / body.upload_id
     if not body.upload_id.isalnum() or not path.is_file():
@@ -265,7 +267,7 @@ async def run_import(request: Request, body: ImportBody):
         title=body.title or path.name, content_type=body.content_type, language=body.language)
     try:
         outcome = await in_worker(s.conn, lambda conn: import_file(
-            conn, path, decision=decision, mode="copy", language=body.language, unit_id=body.unit_id,
+            conn, path, decision=decision, profile_id=who.id, mode="copy", language=body.language, unit_id=body.unit_id,
             unit_label=body.unit_label, add_to_shelf=body.add_to_shelf))
     except ImportRejected as exc:
         return error(422, "IMPORT_REJECTED", str(exc))

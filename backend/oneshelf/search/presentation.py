@@ -47,9 +47,9 @@ def raw_cover_url(path: str | None, source_id: str) -> str | None:
     return url if urlsplit(url).scheme in ("http", "https") and len(url) <= 2048 else None
 
 
-def work_cover(conn: sqlite3.Connection, work_id: str, track_id: str | None = None) -> str | None:
-    """A Work's presentation cover: the selected track's listing, then the followed track's, then the first
-    of its listings in a fixed order. Which one is shown is a display choice; it decides nothing else."""
+def work_cover(conn: sqlite3.Connection, work_id: str, track_id: str | None = None, *, profile_id: str) -> str | None:
+    """A Work's presentation cover: the selected track's listing, then the track this person follows, then the
+    first of its listings in a fixed order. Which one is shown is a display choice; it decides nothing else."""
     rows = conn.execute(
         "SELECT t.id AS track_id, l.source_id, l.cover_url FROM source_tracks t"
         " JOIN source_listings l ON l.id = t.listing_id"
@@ -59,7 +59,8 @@ def work_cover(conn: sqlite3.Connection, work_id: str, track_id: str | None = No
         row = conn.execute("SELECT source_id, cover_url FROM source_listings WHERE work_id = ? AND cover_url IS NOT NULL"
                            " ORDER BY source_id, source_listing_key LIMIT 1", (work_id,)).fetchone()
         return cover_path(row["source_id"], row["cover_url"]) if row else None
-    followed = conn.execute("SELECT track_id FROM follows WHERE work_id = ?", (work_id,)).fetchone()
+    followed = conn.execute("SELECT track_id FROM follows WHERE profile_id = ? AND work_id = ?",
+                            (profile_id, work_id)).fetchone()
     for wanted in (track_id, followed["track_id"] if followed else None):
         chosen = next((r for r in rows if wanted and r["track_id"] == wanted), None)
         if chosen is not None:
@@ -69,7 +70,7 @@ def work_cover(conn: sqlite3.Connection, work_id: str, track_id: str | None = No
     return cover_path(rows[0]["source_id"], rows[0]["cover_url"])
 
 
-def work_covers(conn: sqlite3.Connection, work_ids: Sequence[str]) -> dict[str, str | None]:
+def work_covers(conn: sqlite3.Connection, work_ids: Sequence[str], *, profile_id: str) -> dict[str, str | None]:
     """Batch version of work_cover(): one round trip per query instead of per work."""
     if not work_ids:
         return {}
@@ -97,8 +98,8 @@ def work_covers(conn: sqlite3.Connection, work_ids: Sequence[str]) -> dict[str, 
 
     follows: dict[str, str] = {}
     for row in conn.execute(
-            f"SELECT work_id, track_id FROM follows WHERE work_id IN ({placeholders})",
-            list(work_ids)).fetchall():
+            f"SELECT work_id, track_id FROM follows WHERE profile_id = ? AND work_id IN ({placeholders})",
+            [profile_id, *work_ids]).fetchall():
         follows[row["work_id"]] = row["track_id"]
 
     for wid in work_ids:
