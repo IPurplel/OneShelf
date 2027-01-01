@@ -128,4 +128,28 @@ describe("a chapter opened again before its place was saved", () => {
     expect(post).not.toHaveBeenCalled();
     expect(waiting()).toEqual([]);
   });
+
+  it("moves to the newer place from elsewhere when the connection is back, so that no later page is written over it", async () => {
+    let heard = () => {};
+    vi.spyOn(connection, "subscribe").mockImplementation((listener) => { heard = listener; return () => {}; });
+    vi.spyOn(api, "get").mockRejectedValueOnce(gone()).mockResolvedValue(state(8, 0.95));
+    const post = vi.spyOn(api, "post");
+    const { result } = renderHook(() => useProgress("u"));
+    await waitFor(() => expect(result.current.stored).toMatchObject({ fraction: 0.9 }));
+    await act(async () => heard());
+    expect(result.current.stored).toMatchObject({ fraction: 0.95, revision: 8 });
+    expect(post).not.toHaveBeenCalled();
+    expect(waiting()).toEqual([]);
+  });
+
+  it("keeps a page turned at once when the library had heard the place after all", async () => {
+    let answer!: (value: unknown) => void;
+    vi.spyOn(api, "get").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const post = vi.spyOn(api, "post").mockResolvedValue(state(7, 1));
+    const { result } = renderHook(() => useProgress("u", older));
+    act(() => { result.current.record(1, { page: 10 }); result.current.flush(); });
+    await act(async () => answer({ ...state(6, 0.9), locator: { page: 9 } }));      // saved, and only its answer was lost
+    expect(post.mock.calls).toEqual([[PATH, { fraction: 1, locator: { page: 10 }, revision: 6 }]]);
+    await waitFor(() => expect(waiting()).toEqual([]));
+  });
 });

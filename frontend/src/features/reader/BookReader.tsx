@@ -188,7 +188,8 @@ function BookDocument({ format, ...info }: BookInfo & { format: BookFormat }) {
     }} />;
   }
   if (format === "pdf") {
-    return <PdfView book={info} marks={marks} data={bytes} onProgress={record} onLeave={flush}
+    // A page that is drawn is saved as read, so none is before it is known where this was left.
+    return <PdfView book={info} marks={marks} data={settled ? bytes : null} onProgress={record} onLeave={flush}
                     storedPage={(stored?.locator as { page?: number } | null)?.page ?? null} />;
   }
 

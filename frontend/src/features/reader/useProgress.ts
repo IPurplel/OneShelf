@@ -68,8 +68,8 @@ function progressSession(unitId: string, memory?: Memory) {
   };
   const load = (): Promise<ProgressState> => initial ??= api.get<ProgressState>(path).then((state) => {
       const leftCounts = left !== null && stillCounts(left, state);
-      if (!leftCounts && recalled !== null && (showsLeft || (state.revision > recalled.revision
-          && JSON.stringify(state.locator) !== JSON.stringify(recalled.locator)))) {
+      if (!leftCounts && recalled !== null && state.revision > recalled.revision
+          && JSON.stringify(state.locator) !== JSON.stringify(recalled.locator)) {
         // Moved on somewhere else since: a page turned here before that was known was turned from the old position.
         // (The same place with a higher revision is what was remembered here, saved in the meantime.)
         pending = null;
@@ -130,13 +130,18 @@ export function useProgress(unitId: string, memoryOf?: (unitId: string) => Memor
     let live = true;
     const giveUp = () => { if (live) setLoaded((known) => (known?.session === session ? known : { session, state: null })); };
     const timer = setTimeout(giveUp, POSITION_WAIT_MS);
-    void session.load().then((state) => { if (live) setLoaded({ session, state }); }).catch(giveUp)
-      .finally(() => clearTimeout(timer));
+    const ask = () => session.load().then((state) => { if (live) setLoaded({ session, state }); }).catch(giveUp);
+    void ask().finally(() => clearTimeout(timer));
     const onHidden = () => { if (document.visibilityState === "hidden") session.flush(); };
     document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", session.flush);
     const close = opened(unitId);
-    const unsubscribe = connection.subscribe(() => { if (connection.reachable()) session.flush(); });
+    const unsubscribe = connection.subscribe(() => {
+      if (!connection.reachable()) return;
+      session.flush();
+      // Opened from what this device remembers: now the library says whether that is still the last place.
+      if (session.recalled !== null) void ask();
+    });
     return () => {
       live = false;
       close();
