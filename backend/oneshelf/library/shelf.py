@@ -254,8 +254,8 @@ class ShelfService:
             removed += 1
             freed += asset["size_bytes"]
         if removed:
-            self._emit("shelf.changed", {"work_id": work_id, "action": "files_deleted", "files": removed},
-                       profile_id=None)
+            # Everybody's screens have to read again; which work it was is not everybody's to know.
+            self._emit("shelf.changed", {"action": "files_deleted", "files": removed}, profile_id=None)
         return removed, freed
 
     def remove(self, work_id: str, *, profile_id: str, delete_files: bool = False) -> dict:

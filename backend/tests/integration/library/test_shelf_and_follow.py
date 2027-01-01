@@ -181,6 +181,20 @@ def _root_with_asset(db, tmp_path, work_id, track_id, unit_key, relative, *, con
     return unit, target
 
 
+def test_everybody_hears_that_files_are_gone_but_not_of_which_work(library, db, tmp_path):
+    """Their screens have to read again. Which work somebody cleared away is not for every stream."""
+    told = []
+
+    class Bus:
+        def publish(self, kind, data, *, profile_id):
+            told.append((kind, data, profile_id))
+
+    work_id, track_id = library()
+    _root_with_asset(db, tmp_path, work_id, track_id, "one", "Books/one.cbz")
+    ShelfService(db, events=Bus()).delete_files(work_id)
+    assert told == [("shelf.changed", {"action": "files_deleted", "files": 1}, None)]
+
+
 def test_delete_files_touches_only_this_works_files(library, shelf, db, tmp_path):
     """§22, §23: deleting one work's files is not a cleanup pass over the library."""
     keep_work, keep_track = library(title="Solo Leveling")

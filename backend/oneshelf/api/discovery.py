@@ -305,10 +305,11 @@ async def _open_catalog(s, package, track_id: str, body: OpenBody) -> tuple[str,
     return "refreshed", None
 
 
-async def _details_then_announce(s, package, work_id: str, body: OpenBody, bus, *,
+async def _details_then_announce(s, package, work_id: str, body: OpenBody, bus, *, profile_id: str,
                                  priority: Priority = Priority.INTERACTIVE) -> None:
+    """Only whoever opened it is told: to anybody else the event would say which work somebody just looked at."""
     if await _open_details(s, package, work_id, body, priority=priority) == "fetched":
-        bus.publish("work.changed", {"work_id": work_id}, profile_id=None)
+        bus.publish("work.changed", {"work_id": work_id}, profile_id=profile_id)
 
 
 @router.post("/listings/open")
@@ -331,7 +332,7 @@ async def open_listing(request: Request, body: OpenBody, who: CurrentProfile = D
         if "work" in package.manifest.capabilities:
             details = "pending"
             task = asyncio.create_task(_details_then_announce(s, package, binding.work_id, body,
-                                                              request.app.state.bus))
+                                                              request.app.state.bus, profile_id=who.id))
             _DEFERRED_DETAILS.add(task)
             task.add_done_callback(_DEFERRED_DETAILS.discard)
         return {"listing_id": binding.listing_id, "work_id": binding.work_id, "track_id": binding.track_id,
@@ -374,7 +375,7 @@ async def download_listing(request: Request, body: OpenBody, who: CurrentProfile
         # In the background: the catalogue is what this request waits for, and on a slow source the details
         # asked first would hold it back a whole request gap (measured 12 s in the browser, 2026-11-09).
         task = asyncio.create_task(_details_then_announce(s, package, binding.work_id, body, request.app.state.bus,
-                                                          priority=Priority.READ_AHEAD))
+                                                          profile_id=who.id, priority=Priority.READ_AHEAD))
         _DEFERRED_DETAILS.add(task)
         task.add_done_callback(_DEFERRED_DETAILS.discard)
     catalog, catalog_reason = await _open_catalog(s, package, binding.track_id, body)

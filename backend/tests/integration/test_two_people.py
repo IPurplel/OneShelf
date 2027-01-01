@@ -16,6 +16,7 @@ from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 
+import httpx2
 import pytest
 from starlette.testclient import TestClient
 
@@ -546,6 +547,18 @@ def test_the_event_stream_of_each_carries_only_their_own_and_the_households(hous
         for person in people:
             services.shelf.set_pinned(person.work, False, profile_id=person.id)
             services.shelf.set_pinned(person.work, True, profile_id=person.id)
+        # Sara opens a search result: its details arrive a moment later, and only her screen waits for them.
+        transport = httpx2.ASGITransport(app=house.app, client=("127.0.0.1", 50001))
+        async with httpx2.AsyncClient(transport=transport, base_url="http://testserver",
+                                     cookies=dict(people[1].browser.cookies)) as sara_here:
+            opened = await sara_here.post("/api/listings/open", json={
+                "source_id": TS, "listing_key": people[1].listing_key, "title": "Paged Archive", "language": "en",
+                "defer": True})
+        assert opened.json()["details"] == "pending", opened.text
+        deadline = time.time() + 20
+        while "work.changed" not in "".join(frames["Sara"]):
+            assert time.time() < deadline, frames
+            await asyncio.sleep(0.01)
         house.app.state.bus.publish("download.progress", {"for": "everybody"}, profile_id=None)
         deadline = time.time() + 10
         while not all("everybody" in "".join(said) for said in frames.values()):
@@ -557,6 +570,7 @@ def test_the_event_stream_of_each_carries_only_their_own_and_the_households(hous
 
     people[0].browser.portal.call(scenario)
     omar, sara = house.people["Omar"], house.people["Sara"]
+    assert "work.changed" not in "".join(frames["Omar"])
     for person, other in ((omar, sara), (sara, omar)):
         said = "".join(frames[person.name])
         assert said.count("shelf.changed") == 2 and person.work in said
