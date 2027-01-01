@@ -217,7 +217,8 @@ async def list_batches(request: Request, limit: int = Query(default=20, ge=1, le
                        who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     rows = s.conn.execute("SELECT id FROM download_batches ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-    return {"batches": [_batch(s, r[0], who) for r in rows]}
+    problems = s.downloads.problems([r[0] for r in rows])
+    return {"batches": [{**_batch(s, r[0], who), "problems": problems[r[0]]} for r in rows]}
 
 
 def _rows_in(conn, sql: str, values: list) -> list:

@@ -115,7 +115,7 @@ managers. Place, marks, quotes and reader settings are each person's own.
 
 | Route | Purpose |
 |---|---|
-| `POST /api/downloads` · `GET /api/downloads[/{batch}]` | Queue a batch, watch batches and jobs. |
+| `POST /api/downloads` · `GET /api/downloads[/{batch}]` | Queue a batch, watch batches and jobs. In the list each batch says what went wrong in it: `problems` counts its failed chapters by category (`{"transport": 2}`, `{}` when none did). |
 | `POST /api/downloads/{batch}/{pause,resume,retry-failed,cancel}` · `/reorder` · `POST /api/downloads/jobs/{job}/{retry,cancel}` | Control durable jobs. |
 | `DELETE /api/downloads/history` | Clear history only; content and progress are untouched. |
 | `GET /api/reader/units/{id}/pages` · `/pages/{index}` | Page list and page bytes, served with `Content-Security-Policy: sandbox` and `nosniff`. The list is `no-store`; a page is `private` with an `ETag`, reused for an hour and after that shown while it is checked (`If-None-Match` answers `304`). |

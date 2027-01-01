@@ -506,6 +506,16 @@ class DownloadEngine:
             raise ValueError("unknown download batch")
         return row["profile_id"]
 
+    def problems(self, batch_ids: list[str]) -> dict[str, dict[str, int]]:
+        """What went wrong in each of these batches: how many chapters failed, by category. One question for all."""
+        found: dict[str, dict[str, int]] = {batch_id: {} for batch_id in batch_ids}
+        for row in self.conn.execute(
+                "SELECT batch_id, coalesce(error_category, 'unknown') AS category, count(*) AS n FROM download_jobs"
+                f" WHERE state = 'FAILED' AND batch_id IN ({','.join('?' * len(batch_ids))})"
+                " GROUP BY batch_id, category", batch_ids):
+            found[row["batch_id"]][row["category"]] = row["n"]
+        return found
+
     def job(self, job_id: str) -> sqlite3.Row:
         return self.conn.execute("SELECT * FROM download_jobs WHERE id = ?", (job_id,)).fetchone()
 
