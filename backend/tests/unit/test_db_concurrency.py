@@ -6,6 +6,7 @@ import pytest
 
 from oneshelf.db.connection import transaction
 from oneshelf.notifications.service import NotificationService
+from oneshelf.profiles import FIRST_PROFILE_ID
 
 
 class Rival:
@@ -51,13 +52,13 @@ def values(conn):
 def test_resolving_a_notification_waits_for_a_transaction_in_another_thread(db):
     """BackupRunner resolves "backup-failed" while a request handled by another event loop is writing."""
     notifications = NotificationService(db)
-    notifications.notify("important", dedupe_key="backup-failed", title="Backup failed", summary="x")
+    notifications.notify("important", profile_id=None, dedupe_key="backup-failed", title="Backup failed", summary="x")
     rival = Rival(lambda: notifications.resolve("backup-failed"))
     with transaction(db):
         waited = rival.collide()
     rival.finish()                          # was: cannot start a transaction within a transaction
     assert waited
-    assert notifications.all()[0].state == "resolved"
+    assert notifications.all(profile_id=FIRST_PROFILE_ID)[0].state == "resolved"
 
 
 def test_a_statement_from_another_thread_is_not_lost_in_a_rollback(table):
