@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { usePageTitle } from "@/app/pageTitle";
@@ -8,6 +8,7 @@ import type { Track, Unit, WorkDetails } from "@/api/types";
 import { useResource } from "@/api/useApi";
 import { Button, LinkButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
+import { ExportWizard } from "@/features/export/ExportWizard";
 import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
 import { chapters } from "@/features/reader/chapterMemory";
@@ -28,7 +29,6 @@ import { WorkSide } from "./WorkSide";
 import "./work.css";
 
 // Seldom wanted, and this page is part of what Home loads first.
-const ExportWizard = lazy(() => import("@/features/export/ExportWizard").then((module) => ({ default: module.ExportWizard })));
 
 type CatalogRefresh = { state: string; unit_count: number; reason: string | null };
 const WHOLE_BOOKS = ["book", "novel", "paper"];
@@ -211,7 +211,7 @@ function Work({ data, attempt, reload, refreshCatalog, onTrack }: {
                    onChoose={(next) => { close(); onTrack(next); }} />} />
       )}
       {open === "shelves" && <ShelvesPicker workId={work.id} title={work.title} onClose={() => { close(); reload(); }} />}
-      {open === "export" && <Suspense fallback={null}><ExportWizard workId={work.id} trackId={data.selected_track_id} onClose={close} /></Suspense>}
+      {open === "export" && <ExportWizard workId={work.id} trackId={data.selected_track_id} onClose={close} />}
       {open === "merge" && <MergeWork workId={work.id} title={work.title} onClose={close} onMerged={reload} />}
     </article>
   );

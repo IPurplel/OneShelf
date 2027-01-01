@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { api } from "@/api/client";
-import type { Unit, WorkDetails } from "@/api/types";
+import type { WorkDetails } from "@/api/types";
 import { useResource } from "@/api/useApi";
 import { Button } from "@/components/Button";
 import { Dialog } from "@/components/Dialog";
@@ -27,21 +27,8 @@ type Report = { copied: number; skipped: number; failed: number; errors: string[
  * Only what is downloaded is offered and nothing is ever downloaded for it (INV-21), converted or taken from the library.
  */
 export function ExportDialog({ workId, trackId, onClose }: { workId: string; trackId?: string | null; onClose: () => void }) {
-  const { t } = useI18n();
-  const { data, error, reload } = useResource<WorkDetails>(`/api/works/${workId}`, trackId ? { track_id: trackId } : undefined);
-  const here = data?.units.filter((unit) => unit.downloaded) ?? [];
-  if (data === null || here.length === 0) {
-    return (
-      <Dialog title={t("export.title")} wide onClose={onClose} actions={<Button onClick={onClose}>{t("export.close")}</Button>}>
-        {data === null ? <Waiting error={error} retry={reload} height={320} /> : <Empty title={t("export.nothing")}>{t("export.nothing.help")}</Empty>}
-      </Dialog>
-    );
-  }
-  return <Export work={data} here={here} onClose={onClose} />;
-}
-
-function Export({ work, here, onClose }: { work: WorkDetails; here: Unit[]; onClose: () => void }) {
   const { t, tn, number, errorText } = useI18n();
+  const { data: work, error, reload } = useResource<WorkDetails>(`/api/works/${workId}`, trackId ? { track_id: trackId } : undefined);
   const [some, setSome] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [destination, setDestination] = useState("");
@@ -60,6 +47,15 @@ function Export({ work, here, onClose }: { work: WorkDetails; here: Unit[]; onCl
     setProblem(null);
     set(value);
   };
+  // One component for every step, so that the window stays the same window while its contents change.
+  const here = work?.units.filter((unit) => unit.downloaded) ?? [];
+  if (work === null || here.length === 0) {
+    return (
+      <Dialog title={t("export.title")} wide onClose={onClose} actions={<Button onClick={onClose}>{t("export.close")}</Button>}>
+        {work === null ? <Waiting error={error} retry={reload} height={320} /> : <Empty title={t("export.nothing")}>{t("export.nothing.help")}</Empty>}
+      </Dialog>
+    );
+  }
   const units = some ? here.filter((unit) => picked.has(unit.id)) : here;
   const absent = work.units.length - here.length;
   const track = work.tracks.find((each) => each.id === work.selected_track_id);
