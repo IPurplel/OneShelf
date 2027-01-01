@@ -101,11 +101,11 @@ function Found({ missing, corrupt, restored, relocated, unavailable_roots }: Sca
 }
 
 /** A folder of the computer OneShelf runs on: written, or found by looking through it. */
-function FolderField({ label, value, onChange }: { label: string; value: string; onChange: (path: string) => void }) {
+export function FolderField({ label, value, onChange, autoFocus = false, problem }: { label: string; value: string; onChange: (path: string) => void; autoFocus?: boolean; problem?: string | null }) {
   const { t } = useI18n();
   const [browsing, setBrowsing] = useState(false);
   return <>
-    <TextField label={label} dir="ltr" spellCheck={false} autoCapitalize="none" autoFocus value={value} onChange={onChange} />
+    <TextField label={label} dir="ltr" spellCheck={false} autoCapitalize="none" autoFocus={autoFocus} problem={problem} value={value} onChange={onChange} />
     <div className="panel__actions"><Button icon="folder" onClick={() => setBrowsing(true)}>{t("storage.browse")}</Button></div>
     {browsing && <FolderPicker onSelect={onChange} onClose={() => setBrowsing(false)} />}
   </>;
@@ -143,7 +143,7 @@ function AddPlace({ onClose, onDone }: { onClose: () => void; onDone: () => void
               onClick={() => void send(() => api.post("/api/storage/roots", { name: name.trim(), path: path.trim() }), onDone)}>{t("storage.addAction")}</Button>
     </>}>
       {problem && <Notice kind="problem">{problem}</Notice>}
-      <FolderField label={t("storage.folder")} value={path} onChange={setPath} />
+      <FolderField autoFocus label={t("storage.folder")} value={path} onChange={setPath} />
       <TextField label={t("storage.name")} hint={t("storage.nameHint")} maxLength={80} value={name} onChange={setName} />
     </Dialog>
   );
@@ -164,7 +164,7 @@ function MovePlace({ root, onClose, onDone }: { root: Root; onClose: () => void;
     </>}>
       <p>{t("storage.moveBody")}</p>
       {problem && <Notice kind="problem">{problem}</Notice>}
-      {busy ? <p role="status">{t("storage.moving")}</p> : <FolderField label={t("storage.moveField")} value={path} onChange={setPath} />}
+      {busy ? <p role="status">{t("storage.moving")}</p> : <FolderField autoFocus label={t("storage.moveField")} value={path} onChange={setPath} />}
     </Dialog>
   );
 }

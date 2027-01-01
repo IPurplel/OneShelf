@@ -19,13 +19,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("Home", () => {
   it("keeps the room for the goals before they come, and gives it back when they cannot", async () => {
-    let come!: (response: Response) => void;
+    let come: ((response: Response) => void) | undefined;
     vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/goals")
       ? new Promise<Response>((resolve) => { come = resolve; })
       : Promise.resolve(Response.json(url === "/api/home" ? { continue_reading: [], trending: [], latest: [], recently_added: [], hero: null } : {})))));
     renderWithProviders(<HomeScreen />);
     await waitFor(() => expect(document.querySelector(".goals--waiting")).not.toBeNull());
-    come(Response.json({ error: { code: "INTERNAL", message: "no" } }, { status: 500 }));
+    await waitFor(() => expect(come).toBeDefined());
+    come!(Response.json({ error: { code: "INTERNAL", message: "no" } }, { status: 500 }));
     await waitFor(() => expect(document.querySelector(".goals--waiting")).toBeNull());
   });
   it.each(["en", "ar"] as const)("stands a plain book with the title where the first cover fails in %s", async (language) => {
