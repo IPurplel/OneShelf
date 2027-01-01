@@ -197,7 +197,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("DELETE", "/api/reader/highlights/{mark_id}"): _P,
     ("POST", "/api/reader/works/{work_id}/leave"): _P,
     ("GET", "/api/reader/units/{unit_id}/pages"): _S,
-    ("GET", "/api/reader/units/{unit_id}/pages/{index}"): _S,
+    ("GET", "/api/reader/units/{unit_id}/pages/{index}"): _M,     # keeps what is around it cached for who reads
     ("GET", "/api/reader/units/{unit_id}/context"): _S,
     ("GET", "/api/reader/units/{unit_id}/file"): _S,
     ("GET", "/api/reader/units/{unit_id}/text"): _S,
@@ -215,7 +215,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("DELETE", "/api/downloads/history"): _MANAGER,
     ("DELETE", "/api/works/{work_id}/files"): _MANAGER,
     ("DELETE", "/api/units/{unit_id}/files"): _MANAGER,
-    ("POST", "/api/import/uploads"): _S,
+    ("POST", "/api/import/uploads"): _M,                 # suggests a work, those on one's shelf first
     ("POST", "/api/import"): _M,
     # Storage, backups, exports, diagnostics
     ("GET", "/api/storage"): _S,
@@ -234,10 +234,10 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/backups/verify"): _MANAGER,
     ("POST", "/api/restore"): _MANAGER,
     ("POST", "/api/restore/preflight"): _MANAGER,
-    ("POST", "/api/export"): RouteRule("mixed", "manager"),          # what is missing is downloaded for who asked
+    ("POST", "/api/export"): _MANAGER,
     ("POST", "/api/export/preview"): _MANAGER,
     ("GET", "/api/export/{job_id}"): _MANAGER,
-    ("POST", "/api/export/{job_id}/retry-failed"): RouteRule("mixed", "manager"),
+    ("POST", "/api/export/{job_id}/retry-failed"): _MANAGER,
     ("DELETE", "/api/export/history"): _MANAGER,
     ("GET", "/api/diagnostics"): _MANAGER,
     ("DELETE", "/api/diagnostics"): _MANAGER,
