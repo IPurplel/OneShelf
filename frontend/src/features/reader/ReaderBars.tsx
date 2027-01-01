@@ -20,8 +20,9 @@ export function TopBar({ title, chapter, back, onLeave, hidden = false, children
         <Icon name="back" />
       </Link>
       <div className="reader__heading">
-        <h1 className="reader__title" title={title}><bdi>{title}</bdi></h1>
-        {chapter && <p className="reader__unit" title={chapter}><bdi>{chapter}</bdi></p>}
+        {/* In their own direction, so that what does not fit is the end and never the first words. */}
+        <h1 className="reader__title" dir="auto" title={title}>{title}</h1>
+        {chapter && <p className="reader__unit" dir="auto" title={chapter}>{chapter}</p>}
       </div>
       {children}
     </div>

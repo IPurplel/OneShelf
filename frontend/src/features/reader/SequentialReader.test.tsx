@@ -1053,6 +1053,24 @@ describe("Reader chrome", () => {
     expect(screen.getByTestId("reader-stage")).toHaveAttribute("role", "region");
   });
 
+  it("lets the mouse rest on the page, and brings the bars when it goes to an edge", async () => {
+    stub();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    act(() => { vi.advanceTimersByTime(4000); });
+    const bar = screen.getByRole("toolbar", { name: /reading controls/i });
+    fireEvent.mouseMove(screen.getByTestId("reader-stage"), { clientY: window.innerHeight / 2 });
+    expect(bar).toHaveAttribute("inert");
+    fireEvent.mouseMove(screen.getByTestId("reader-stage"), { clientY: window.innerHeight - 20 });
+    expect(bar).not.toHaveAttribute("inert");
+  });
+
+  it("names the work in its own direction, so a long name loses its end and not its beginning", async () => {
+    stub();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />, { language: "ar" });
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveAttribute("dir", "auto");
+  });
+
   it("jumps to the first and last page with Home and End", async () => {
     stub();
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);

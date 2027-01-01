@@ -174,7 +174,8 @@ function Work({ data, attempt, reload, refreshCatalog, onTrack }: {
                 onShelves={() => setOpen("shelves")} onExport={() => setOpen("export")} onMerge={() => setOpen("merge")} />
       <div className="work__main">
         <header className="work__head">
-          <h1 className="work__title" title={work.title}><bdi>{work.title}</bdi></h1>
+          {/* In its own direction, so that what does not fit is its end and never its first words. */}
+          <h1 className="work__title" dir="auto" title={work.title}>{work.title}</h1>
           <p className="work__what">{what}</p>
           {work.creator && <p className="work__what"><bdi>{work.creator}</bdi></p>}
           {actions.completed && <p className="work__state">{t("work.finished")}</p>}

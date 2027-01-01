@@ -141,7 +141,8 @@ describe("Book Reader (PDF)", () => {
 
     await user.click(screen.getByRole("button", { name: /search/i }));
     const panel = await screen.findByRole("dialog", { name: /search/i });
-    await user.type(within(panel).getByRole("searchbox"), "rain");
+    expect(within(panel).getByRole("searchbox")).toHaveFocus();
+    await user.keyboard("rain");
     const hit = await within(panel).findByRole("button", { name: /page 2/i });
     await user.click(hit);
 
