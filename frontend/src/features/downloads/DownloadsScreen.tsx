@@ -157,7 +157,7 @@ function Row({ batch, group, onChange }: { batch: Batch; group: Group; onChange:
     <li className="queue__row" data-group={group}>
       <p className="queue__name">
         {works[0] ? <Link to={`/works/${works[0].work_id}`}><bdi>{name}</bdi></Link> : <bdi>{name}</bdi>}
-        {others > 0 && <span className="queue__others">{tn("downloads.others", others)}</span>}
+        {others > 0 && <>{" "}<span className="queue__others">{tn("downloads.others", others)}</span></>}
       </p>
       {(group === "now" || (group !== "done" && batch.completed > 0)) && (
         <progress className="queue__bar" data-still={group !== "now" || undefined} value={batch.completed} max={total} aria-label={t("downloads.progressOf", { title: name })} />
