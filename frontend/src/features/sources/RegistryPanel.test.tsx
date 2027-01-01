@@ -270,6 +270,8 @@ describe("The published list", () => {
   it("says plainly when no Registry is configured", async () => {
     mockApi([get("/api/registry", { configured: false, plugins: [] })]);
     show();
-    expect(await screen.findByText("No list is set up")).toBeInTheDocument();
+    expect(await screen.findByText("This OneShelf gets no list of sources")).toBeInTheDocument();
+    expect(screen.getByText(/ONESHELF_REGISTRY_URL.*docs\/operations\.md/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add from a file" })).toHaveAttribute("href", "/sources/add/file");
   });
 });

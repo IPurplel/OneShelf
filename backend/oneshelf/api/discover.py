@@ -22,7 +22,11 @@ def _items(request: Request, items, who: CurrentProfile) -> list[dict]:
 
 @router.get("/sources")
 async def discover_sources(request: Request):
-    return {"sources": [asdict(source) for source in services(request).discover.browsable()]}
+    s = services(request)
+    # Members cannot ask for the sources themselves, and "nothing here" means something else when all of them are off.
+    records = s.plugins.list()
+    return {"sources": [asdict(source) for source in s.discover.browsable()],
+            "all_off": bool(records) and all(record.state == "disabled" for record in records)}
 
 
 @router.get("/list")

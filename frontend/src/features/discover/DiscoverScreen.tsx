@@ -4,6 +4,7 @@ import { Button, LinkButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
 import { Notice } from "@/components/Notice";
 import { WorkGridSkeleton } from "@/components/WorkGrid";
+import { useManagerNames } from "@/features/profiles/managers";
 import { useI18n } from "@/i18n/i18n";
 import { Picks } from "./Picks";
 import { type DiscoverSource, SourceBrowser } from "./SourceBrowser";
@@ -16,16 +17,18 @@ import "./discover.css";
  */
 export function DiscoverScreen() {
   const { t } = useI18n();
-  const { account } = useAccounts();
-  const { data, error, loading, reload } = useResource<{ sources: DiscoverSource[] }>("/api/discover/sources");
+  const { account, accounts } = useAccounts();
+  const managers = useManagerNames();
+  const { data, error, loading, reload } = useResource<{ sources: DiscoverSource[]; all_off?: boolean }>("/api/discover/sources");
   const sources = data?.sources ?? [];
+  const why = data?.all_off ? "discover.allOff" : "discover.noSources";
   return <>
     <Picks sources={data === null || sources.length > 0} />
     {error !== null && <Notice kind="problem" action={<Button onClick={reload}>{t("reader.retry")}</Button>}>{error === "offline" ? t("state.offline") : error}</Notice>}
     {loading && data === null && <WorkGridSkeleton />}
     {data !== null && sources.length === 0 && (
-      <Empty title={t("discover.noSources")} action={account.is_manager && <LinkButton to="/sources">{t("nav.sources")}</LinkButton>}>
-        {t(account.is_manager ? "discover.noSources.body" : "discover.noSources.ask")}
+      <Empty title={t(why)} action={account.is_manager && <LinkButton to="/sources">{t("nav.sources")}</LinkButton>}>
+        {account.is_manager ? t(`${why}.body`) : t(`${why}.ask`, { names: managers(accounts) ?? t("managers.unnamed") })}
       </Empty>
     )}
     {sources.length > 0 && <SourceBrowser sources={sources} />}

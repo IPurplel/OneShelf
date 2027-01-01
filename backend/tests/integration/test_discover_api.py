@@ -66,6 +66,13 @@ def test_sources_that_offer_browsing_are_listed_with_their_feeds(api):
     assert sources[0]["name"] == "OneShelf Test Source"
 
 
+def test_it_says_when_nothing_can_be_browsed_because_every_source_is_off(api):
+    client, _ = api
+    assert client.get("/api/discover/sources").json()["all_off"] is False
+    assert client.post(f"/api/sources/{TS}/disable").status_code == 200
+    assert client.get("/api/discover/sources").json() == {"sources": [], "all_off": True}
+
+
 def test_a_feed_is_read_one_page_at_a_time_until_it_ends(api):
     client, _ = api
     first = client.get("/api/discover/list", params={"source": TS, "kind": "latest", "page": 1}).json()
