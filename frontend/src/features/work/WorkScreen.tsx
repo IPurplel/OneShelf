@@ -6,7 +6,7 @@ import { useLive } from "@/app/live";
 import { ApiError, api } from "@/api/client";
 import type { Track, Unit, WorkDetails } from "@/api/types";
 import { useResource } from "@/api/useApi";
-import { Button } from "@/components/Button";
+import { Button, LinkButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
 import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
@@ -67,7 +67,11 @@ export function WorkScreen({ workId }: { workId?: string }) {
   if (problem !== null) {
     return (
       <section className="screen" role="alert">
-        <Empty level={1} title={t("work.problem.title")} action={<Button variant="primary" onClick={reload}>{t("reader.retry")}</Button>}>{problem}</Empty>
+        <Empty level={1} title={t("work.problem.title")} action={<>
+          <Button variant="primary" onClick={reload}>{t("reader.retry")}</Button>
+          {error === null ? <LinkButton variant="ghost" to={`/works/${id}`}>{t("work.problem.sources")}</LinkButton>
+            : <LinkButton variant="ghost" to="/shelf">{t("work.problem.shelf")}</LinkButton>}
+        </>}>{problem}</Empty>
       </section>
     );
   }

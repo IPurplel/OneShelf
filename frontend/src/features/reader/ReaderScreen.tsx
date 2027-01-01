@@ -9,8 +9,8 @@ import { personal } from "@/lib/storage";
 import { languageName } from "@/i18n/language";
 import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
 import { Button, IconButton, LinkButton } from "@/components/Button";
+import { Empty } from "@/components/Empty";
 import { Menu, type MenuEntry } from "@/components/Menu";
-import { Notice } from "@/components/Notice";
 import { toast } from "@/components/Toast";
 import { useChapterName } from "@/features/work/chapterName";
 import { sourceLabel } from "@/features/work/tracks";
@@ -29,7 +29,7 @@ import { useEngagement } from "./useEngagement";
 import { useChapterPages } from "./useChapterPages";
 import { PagePreloads } from "./pagePreloads";
 import { PageFrame } from "./PageFrame";
-import { PageWaiting } from "./ReaderWaiting";
+import { Failed, PageWaiting } from "./ReaderWaiting";
 import { chapters, openingSlot, type Page } from "./chapterMemory";
 import { readAhead } from "./readAhead";
 
@@ -441,14 +441,15 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
 
   useEffect(() => () => { if (pendingTap.current !== null) clearTimeout(pendingTap.current); }, []);
 
-  // The thirds are invisible, so a finger is told about them once, the first time it could use them.
+  // The thirds are invisible, so a finger is told about them once, the first time there is a page to turn with them.
+  const readable = loaded.size > 0 && failed.size === 0;
   useEffect(() => {
-    if (settings.mode === "long_strip" || !coarsePointer() || hintSeen(ZONES_HINT_KEY)) return;
+    if (!readable || settings.mode === "long_strip" || !coarsePointer() || hintSeen(ZONES_HINT_KEY)) return;
     setZonesHint(true);
     rememberHint(ZONES_HINT_KEY);
     const timer = setTimeout(() => setZonesHint(false), 5000);
-    return () => clearTimeout(timer);
-  }, [settings.mode]);
+    return () => { clearTimeout(timer); setZonesHint(false); };
+  }, [settings.mode, readable]);
 
   const changeZoom = useCallback((factor: number) => {
     setZoom((current) => {
@@ -820,13 +821,11 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
         {/* The stage is empty only until the pages arrive; say so instead of showing a blank page. */}
         {pageError === null && (heldPages === null || (pages.length > 0 && opened === null)) && <PageWaiting />}
         {pageError !== null && <div className="reader__say">
-          <Notice kind="problem" title={t("read.failed")} action={<Button onClick={reloadPages}>{t("reader.retry")}</Button>}>
-            <p>{pageError === "offline" ? t("state.offline") : pageError}</p>
-          </Notice>
+          <Failed message={pageError} retry={reloadPages} back={workLink(work, track)} onLeave={leave} />
         </div>}
-        {heldPages !== null && pages.length === 0 && <div className="reader__say">
-          <Notice kind="problem" title={t("reader.emptyPages")}
-                  action={<LinkButton to={workLink(work, track)} onClick={leave}>{t("reader.backToWork")}</LinkButton>} />
+        {heldPages !== null && pages.length === 0 && <div className="reader__say" role="alert">
+          <Empty title={t("reader.emptyPages")}
+                 action={<LinkButton variant="primary" to={workLink(work, track)} onClick={leave}>{t("reader.backToWork")}</LinkButton>} />
         </div>}
         {before > 0 && (
           <div className="reader__spacer" data-spacer="before" data-pages={before} aria-hidden="true"

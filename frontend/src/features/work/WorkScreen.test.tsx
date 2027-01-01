@@ -714,13 +714,14 @@ describe("The page itself", () => {
   });
 
   it.each([
-    ["the work is unknown", get("/api/works/w1", { error: { code: "WORK_NOT_FOUND", message: "This work is not in your library." } }, 404), "", /not in your library/i],
-    ["the answer names another track", get("/api/works/w1", DETAILS), "?track=t-ar", /chapters could not be loaded/i],
-  ])("explains and offers to try again when %s", async (_, route, query, words) => {
+    ["the work is unknown", get("/api/works/w1", { error: { code: "WORK_NOT_FOUND", message: "This work is not in your library." } }, 404), "", /not in your library/i, "/shelf"],
+    ["the answer names another track", get("/api/works/w1", DETAILS), "?track=t-ar", /chapters could not be loaded/i, "/works/w1"],
+  ])("explains and offers to try again when %s, and a way on that does not need it", async (_, route, query, words, on) => {
     mockApi([route]);
     show({ route: `/works/w1${query}` });
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
     expect(screen.getByRole("button", { name: /try again|retry/i })).toBeInTheDocument();
+    expect(within(screen.getByRole("alert")).getByRole("link")).toHaveAttribute("href", on);
     expect(screen.queryByRole("link", { name: /^continue/i })).toBeNull();
   });
 

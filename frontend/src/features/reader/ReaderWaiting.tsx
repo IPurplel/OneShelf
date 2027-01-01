@@ -35,15 +35,20 @@ export function ReaderSays({ title, unit, back, onLeave, children }: {
   );
 }
 
+type Failure = { back: string; onLeave?: () => void; message: string; retry: () => void };
+
 /** It could not be opened: why, trying again, and the way back to the work. */
-export function CannotRead({ message, retry, ...about }: {
-  title?: string; unit?: string | null; back: string; onLeave?: () => void; message: string; retry: () => void;
-}) {
+export function Failed({ message, retry, back, onLeave }: Failure) {
   const { t } = useI18n();
-  return <ReaderSays {...about}><div role="alert">
+  return <div role="alert">
     <Empty title={t("read.failed")} action={<>
       <Button variant="primary" onClick={retry}>{t("reader.retry")}</Button>
-      <LinkButton variant="ghost" to={about.back} onClick={about.onLeave}>{t("reader.backToWork")}</LinkButton>
+      <LinkButton variant="ghost" to={back} onClick={onLeave}>{t("reader.backToWork")}</LinkButton>
     </>}>{message === "offline" ? t("state.offline") : message}</Empty>
-  </div></ReaderSays>;
+  </div>;
+}
+
+/** The same, before there is a reader around it. */
+export function CannotRead({ title, unit, ...failure }: Failure & { title?: string; unit?: string | null }) {
+  return <ReaderSays title={title} unit={unit} back={failure.back} onLeave={failure.onLeave}><Failed {...failure} /></ReaderSays>;
 }
