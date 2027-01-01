@@ -18,11 +18,11 @@ from oneshelf.db.connection import transaction
 from oneshelf.diagnostics.redact import redact_text
 from oneshelf.domain.clock import utcnow_iso
 from oneshelf.domain.ids import new_id
-from oneshelf.generator.discovery import DiscoveryError, discover
+from oneshelf.generator.discovery import DiscoveryError, NotAnAddress, discover
 from oneshelf.generator.draft import Draft, build_draft, write_package
 from oneshelf.generator.repair import Diagnosis, RepairError, RepairOutcome, diagnose, repair
-from oneshelf.net.http import FetchFailed
-from oneshelf.net.policy import BlockedDestination, DisallowedTarget
+from oneshelf.net.http import FetchFailed, ResponseTooLarge, TooManyRedirects
+from oneshelf.net.policy import BlockedDestination, DisallowedTarget, PolicyConfigError
 from oneshelf.plugins.package import load_package
 from oneshelf.plugins.runtime import run_packaged_tests
 
@@ -35,7 +35,7 @@ class GeneratorError(RuntimeError):
 
 
 class SiteNotRead(GeneratorError):
-    """The site gave no answer, or its address is one OneShelf may not open. `category` says which."""
+    """Nothing usable came back from what was given as a site. `category` says why."""
 
     def __init__(self, category: str, message: str) -> None:
         super().__init__(message)
@@ -54,7 +54,12 @@ def _reading_the_site():
     except FetchFailed as exc:
         _log_unread(exc)
         raise SiteNotRead("transport", "The site did not answer. Check the address, or try again later.") from exc
-    except (BlockedDestination, DisallowedTarget) as exc:
+    except (TooManyRedirects, ResponseTooLarge) as exc:
+        _log_unread(exc)
+        raise SiteNotRead("unreadable", "This page could not be read as a source. Try another page of the site.") from exc
+    except NotAnAddress as exc:
+        raise SiteNotRead("not_an_address", "This is not a web address. Give it in full, starting with https://.") from exc
+    except (BlockedDestination, DisallowedTarget, PolicyConfigError) as exc:       # the last: a bare IP address
         _log_unread(exc)
         raise SiteNotRead("not_allowed", "OneShelf may not open this address. Give the address of a page that is "
                                          "open to everybody.") from exc

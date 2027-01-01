@@ -31,6 +31,10 @@ class DiscoveryError(RuntimeError):
     pass
 
 
+class NotAnAddress(DiscoveryError):
+    """What was given is not the address of a page; nothing was fetched."""
+
+
 @dataclass
 class Fetched:
     url: str
@@ -103,9 +107,13 @@ class SiteMap:
 
 
 def _origin(url: str) -> str:
-    parts = urlsplit(url)
-    if not parts.scheme or not parts.netloc:
-        raise DiscoveryError("give the full address of a page on the source, including https://")
+    try:
+        parts = urlsplit(url)
+        parts.port                                  # only reading it finds a port that is not a number
+    except ValueError as exc:
+        raise NotAnAddress("malformed address") from exc
+    if not parts.scheme or not parts.hostname:
+        raise NotAnAddress("no scheme or no host")
     return urlunsplit((parts.scheme, parts.netloc, "", "", ""))
 
 

@@ -161,7 +161,7 @@ exist. Deleting files is for managers, also as `delete_files` of a shelf route; 
 
 | Route | Purpose |
 |---|---|
-| `POST /api/generator/drafts` · `GET /api/generator/drafts[/{id}]` | Discover a site from a URL; the preview carries recipes, per-capability confidence, the permissions an install would ask for, the domains rejected as ads or analytics, and every fetch discovery made. A site that does not answer, or whose address the egress policy refuses, is `422 DISCOVERY_FAILED` with `category` `transport` or `not_allowed`; the answer never names the address or where it leads. |
+| `POST /api/generator/drafts` · `GET /api/generator/drafts[/{id}]` | Discover a site from a URL; the preview carries recipes, per-capability confidence, the permissions an install would ask for, the domains rejected as ads or analytics, and every fetch discovery made. A site that cannot be read is `422 DISCOVERY_FAILED` with `category` `transport` (no answer), `not_allowed` (the egress policy refuses it), `not_an_address` or `unreadable` (endless redirects, too large); the answer never names the address or where it leads. |
 | `POST /api/generator/drafts/{id}/test` | Run the draft's packaged tests offline against the captured pages. |
 | `POST /api/generator/drafts/{id}/generate` · `/install` | Generate writes a validated `.osp` and reports `installed: false`; installing is a separate call with its own permission approval. |
 | `POST /api/generator/drafts/{id}/submission` | Write a submission bundle to disk. Nothing is published. |

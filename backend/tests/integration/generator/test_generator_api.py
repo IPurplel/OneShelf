@@ -5,7 +5,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from oneshelf.api.app import AppConfig, create_app
-from oneshelf.net.http import FetchFailed
+from oneshelf.net.http import FetchFailed, ResponseTooLarge, TooManyRedirects
 from oneshelf.net.policy import BlockedDestination, DisallowedTarget
 from testsource.server import HOST, BackgroundTestSource
 
@@ -145,9 +145,36 @@ def test_checking_and_repairing_a_source_say_it_the_same_way(live, monkeypatch, 
     assert (answer.json()["error"]["code"], answer.json()["error"]["category"]) == ("DISCOVERY_FAILED", category)
 
 
-def test_a_fault_of_oneshelf_itself_is_not_dressed_up_as_the_site(live, monkeypatch):
+@pytest.mark.parametrize("address", ["https://[bad/", "https://site.example:port/", "site.example/list", "https:///list"])
+def test_what_is_not_a_web_address_is_said_before_anything_is_fetched(live, monkeypatch, address):
+    async def reached(*_, **__):
+        raise AssertionError("nothing may be fetched")
+    monkeypatch.setattr("oneshelf.net.http.HttpClient.fetch", reached)
+    answer = start_draft(live, address)
+    assert answer.status_code == 422, answer.text
+    assert answer.json()["error"]["category"] == "not_an_address" and "example" not in answer.text
+
+
+def test_a_bare_machine_address_may_not_be_opened(live):
+    answer = start_draft(live, "http://127.0.0.1/")
+    assert answer.status_code == 422, answer.text
+    assert answer.json()["error"]["category"] == "not_allowed" and "127.0.0.1" not in answer.text
+
+
+@pytest.mark.parametrize("trouble", [TooManyRedirects("5 redirects from x"), ResponseTooLarge("x is larger than 1")])
+def test_a_page_that_never_ends_cannot_be_read(live, monkeypatch, trouble):
+    async def fail(*_, **__):
+        raise trouble
+    monkeypatch.setattr("oneshelf.net.http.HttpClient.fetch", fail)
+    answer = start_draft(live)
+    assert answer.status_code == 422, answer.text
+    assert answer.json()["error"]["category"] == "unreadable" and str(trouble) not in answer.text
+
+
+@pytest.mark.parametrize("mistake", [KeyError("a mistake in the code"), ValueError("a mistake in the code")])
+def test_a_fault_of_oneshelf_itself_is_not_dressed_up_as_the_site(live, monkeypatch, mistake):
     async def fault(*_, **__):
-        raise KeyError("a mistake in the code")
+        raise mistake
     monkeypatch.setattr("oneshelf.generator.service.discover", fault)
-    with pytest.raises(KeyError):
+    with pytest.raises(type(mistake)):
         start_draft(live)
