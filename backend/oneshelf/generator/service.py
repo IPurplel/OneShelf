@@ -58,7 +58,7 @@ def _reading_the_site():
         _log_unread(exc)
         raise SiteNotRead("unreadable", "This page could not be read as a source. Try another page of the site.") from exc
     except NotAnAddress as exc:
-        raise SiteNotRead("not_an_address", "This is not a web address. Give it in full, starting with https://.") from exc
+        raise SiteNotRead("not_an_address", "This is not a web address. Give it in full, with https in front.") from exc
     except (BlockedDestination, DisallowedTarget, PolicyConfigError) as exc:       # the last: a bare IP address
         _log_unread(exc)
         raise SiteNotRead("not_allowed", "OneShelf may not open this address. Give the address of a page that is "
