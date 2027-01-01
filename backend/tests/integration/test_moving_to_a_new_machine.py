@@ -18,11 +18,11 @@ def _budget():
 
 
 @contextmanager
-def machine(directory):
+def machine(tmp_path):
     """A running OneShelf, and how to open another browser on it."""
     app = create_app(AppConfig.from_env({
-        "ONESHELF_DATA_DIR": str(directory / "data"), "ONESHELF_ALLOWED_HOSTS": "testserver",
-        "ONESHELF_SESSION_KEY_FILE": str(directory / "keys" / "session.key")}))
+        "ONESHELF_DATA_DIR": str(tmp_path / "data"), "ONESHELF_ALLOWED_HOSTS": "testserver",
+        "ONESHELF_SESSION_KEY_FILE": str(tmp_path / "keys" / "session.key")}))
     with TestClient(app, client=("127.0.0.1", 50000)) as running:
         def browser():
             client = TestClient(app, client=("127.0.0.1", 50001))
