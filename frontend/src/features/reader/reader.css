@@ -64,7 +64,9 @@
   align-items: center;
   overflow: hidden;
 }
-.reader__stage[data-mode="double"][data-direction="rtl"] { flex-direction: row-reverse; }
+/* The pair lies as the book reads, in either language of the interface: a row begins where the language does. */
+[dir="ltr"] .reader__stage[data-mode="double"][data-direction="rtl"],
+[dir="rtl"] .reader__stage[data-mode="double"][data-direction="ltr"] { flex-direction: row-reverse; }
 .reader__stage[data-direction="vertical"] { flex-direction: column; }
 
 .reader__page { display: block; max-inline-size: 100%; }

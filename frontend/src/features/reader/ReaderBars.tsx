@@ -62,14 +62,14 @@ export function BottomBar({ hidden = false, ready = true, direction, previous, n
   );
 }
 
-/** One step to either side; where there is none it stays in its place, so nothing jumps. */
-export function Step({ kind, word, label, disabled = false, onPress, to, onLeave }: {
-  kind: "previous" | "next"; word: string; label: string; disabled?: boolean; onPress?: () => void; to?: string; onLeave?: () => void;
+/** One step to either side; where there is none it stays in its place, so nothing jumps. `far`: to another chapter, not to the next page. */
+export function Step({ kind, word, label, far = false, disabled = false, onPress, to, onLeave }: {
+  kind: "previous" | "next"; word: string; far?: boolean; label: string; disabled?: boolean; onPress?: () => void; to?: string; onLeave?: () => void;
 }) {
   const inside = <>
-    {kind === "previous" && <Icon name="chevronStart" />}
+    {kind === "previous" && <Icon name={far ? "skipStart" : "chevronStart"} />}
     <span className="reader__stepWord" aria-hidden="true">{word}</span>
-    {kind === "next" && <Icon name="chevronEnd" />}
+    {kind === "next" && <Icon name={far ? "skipEnd" : "chevronEnd"} />}
   </>;
   return to !== undefined
     ? <Link className="reader__step" to={to} {...chapterIntent} onClick={onLeave} aria-label={label} title={label}>{inside}</Link>
@@ -83,8 +83,7 @@ export function ChapterStep({ unit, kind, workId, trackId, onLeave }: {
   const { t } = useI18n();
   const names = useChapterName();
   const plain = t(kind === "previous" ? "reader.previousChapter" : "reader.nextChapter");
-  const word = t(kind === "previous" ? "read.previous" : "read.next");
-  if (unit === null) return <Step kind={kind} word={word} label={plain} disabled />;
-  return <Step kind={kind} word={word} to={readerLink(unit.id, workId, trackId)} onLeave={onLeave}
+  if (unit === null) return <Step kind={kind} far word={plain} label={plain} disabled />;
+  return <Step kind={kind} far word={plain} to={readerLink(unit.id, workId, trackId)} onLeave={onLeave}
                label={t(kind === "previous" ? "reader.previousChapterNamed" : "reader.nextChapterNamed", { unit: names.full(unit) })} />;
 }

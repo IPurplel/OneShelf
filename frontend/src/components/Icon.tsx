@@ -5,13 +5,13 @@ import {
   Leaf, Library, List, ListOrdered, Lock, LogOut, Maximize2, Minimize2, Moon, MoreHorizontal, Pin, Play, Plus, Quote, Rocket, Search,
   Settings, SlidersHorizontal, Square, Star, Tag, Trash2, User, Users, X, ZoomIn, ZoomOut,
 } from "lucide-react";
-import { Archive, Copy, MonitorSmartphone, Pencil, RefreshCw, Share2 } from "lucide-react";
+import { Archive, ChevronFirst, ChevronLast, Copy, MonitorSmartphone, Pencil, RefreshCw, Share2 } from "lucide-react";
 
 const ICONS = {
   home: Home, search: Search, shelf: Library, read: BookOpen, following: Bookmark, downloads: Download, sources: Globe,
   settings: Settings, bell: Bell, attention: AlertCircle, info: Info, more: MoreHorizontal, close: X, grid: LayoutGrid,
   large: Square, list: List, stats: BarChart3, tag: Tag, star: Star, history: History, folder: Folder, folderUp: FolderUp,
-  trash: Trash2, storage: HardDrive, back: ArrowLeft, chevronStart: ChevronLeft, chevronEnd: ChevronRight,
+  trash: Trash2, storage: HardDrive, back: ArrowLeft, chevronStart: ChevronLeft, chevronEnd: ChevronRight, skipStart: ChevronFirst, skipEnd: ChevronLast,
   fullscreen: Maximize2, fullscreenExit: Minimize2, sliders: SlidersHorizontal, contents: ListOrdered, pin: Pin,
   discover: Compass, check: Check, flame: Flame, quote: Quote, plus: Plus, play: Play, clock: Clock, eye: Eye, eyeOff: EyeOff, lock: Lock,
   language: Languages, person: User, people: Users, leave: LogOut, saved: FileCheck, zoomIn: ZoomIn, zoomOut: ZoomOut,
@@ -22,7 +22,7 @@ const ICONS = {
 export type IconName = keyof typeof ICONS;
 
 /** These point along the line of reading, so they turn around with it. */
-const DIRECTIONAL = new Set<IconName>(["back", "chevronStart", "chevronEnd", "leave"]);
+const DIRECTIONAL = new Set<IconName>(["back", "chevronStart", "chevronEnd", "skipStart", "skipEnd", "leave"]);
 
 /** A line drawing beside words, or inside a button that has a name. It is never read out. */
 export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
