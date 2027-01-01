@@ -182,6 +182,22 @@ def test_sign_out_only_ends_the_current_session(lan, remote, authenticator):
     assert remote.get("/api/health").status_code == 401
 
 
+def test_a_new_sign_in_closes_the_account_of_whoever_came_in_before(lan, remote, authenticator):
+    """One passkey for the family, one browser away from home: the next person chooses their own account."""
+    enrol(lan, authenticator)
+    account = {"name": "Mona", "icon": "cat", "color": "rose", "password": "mona reads 1"}
+    assert lan.post("/api/profiles/setup", json=account).status_code == 200
+    sign_in(remote, authenticator)
+    assert remote.post("/api/profiles/first/select", json={"password": "mona reads 1"}).status_code == 200
+    hers = remote.cookies["oneshelf_profile"]
+    assert remote.get("/api/profiles").json()["current"] == "first"
+
+    assert sign_in(remote, authenticator).status_code == 200
+    assert remote.get("/api/profiles").json()["current"] is None and "oneshelf_profile" not in remote.cookies
+    remote.cookies.set("oneshelf_profile", hers)
+    assert remote.get("/api/shelf").status_code == 401            # ended here too, not only forgotten by the browser
+
+
 def test_lan_recovery_resets_remote_auth_and_says_so(lan, remote, authenticator):
     enrol(lan, authenticator)
     sign_in(remote, authenticator)
