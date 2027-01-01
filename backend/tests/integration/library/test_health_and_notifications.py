@@ -61,6 +61,29 @@ def test_missing_content_never_degrades_a_source(db, health):
     assert health.evaluate("mangadex")["reader"].state == "healthy"
 
 
+def test_one_question_for_all_sources_gives_the_word_each_source_gives_alone(db, health):
+    fail, good = ("failure", "timeout"), ("success", None)
+    stories = {"works": [good, good], "once": [fail, good], "slow": [fail] * 3, "down": [fail] * 7, "back": [good, good],
+               "pause": [("failure", "rate_limit")], "login": [("failure", "auth_failure")], "gone": [("content_missing", "not_found")] * 6,
+               "odd": [("failure", "catalog_validation_failure")], "long": [fail] * 30}
+    for source, story in stories.items():
+        signals(db, source, "search", story)
+    signals(db, "slow", "reader", [good])                            # the worst of its capabilities speaks for a source
+    signals(db, "recovering", "search", [fail] * 6)
+    health.evaluate("recovering")
+    signals(db, "recovering", "search", [good])                      # one success: what was written down still holds
+    written = db.execute("SELECT * FROM source_health_state").fetchall()
+    changes, questions = db.total_changes, []
+    db.set_trace_callback(questions.append)
+    together = health.overview()
+    db.set_trace_callback(None)
+    assert len(questions) == 1 and db.total_changes == changes
+    assert [tuple(row) for row in db.execute("SELECT * FROM source_health_state")] == [tuple(row) for row in written]
+    assert together["slow"] == "degraded" and together["recovering"] == "unavailable" and "never" not in together
+    assert together == {source: health.overall(source) for source in [*stories, "recovering"]}
+    assert health.overall("never") == "unknown"
+
+
 def test_parser_failures_are_diagnosed_with_the_plugin_version(db, health):
     signals(db, "mangadex", "catalog", [("failure", "parser_failure")] * 3, version="2.3.1")
     capability = health.evaluate("mangadex")["catalog"]

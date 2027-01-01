@@ -78,7 +78,7 @@ waits 30 seconds, doubling up to 15 minutes, also across a restart; each device 
 
 | Route | Purpose |
 |---|---|
-| `GET /api/sources` | Installed sources, versions, state, capabilities, permissions. |
+| `GET /api/sources` | Installed sources, versions, state, capabilities, permissions. `health` is the one word of `health/state` (`healthy`, `unknown` while nothing was asked of it, `rate_limited`, `reconnect_required`, `catalog_suspicious`, `degraded`, `unavailable`), read from what is on record: the list asks no site and writes nothing. |
 | `POST /api/sources/uploads` · `POST /api/sources/install` | Upload an `.osp`, review it, then install with approved permissions. |
 | `POST /api/sources/{id}/approve` · `/disable` · `/enable` · `/rollback` · `DELETE /api/sources/{id}` | Lifecycle, including rollback to the previous version. |
 | `GET|DELETE /api/sources/{id}/session` · `POST /api/sources/{id}/session/validate` | Source session state, disconnect, re-check. |

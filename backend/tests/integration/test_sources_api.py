@@ -3,6 +3,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from oneshelf.api.app import AppConfig, create_app
+from oneshelf.sources.health import record_signal
 from testsource.build import build_package
 
 TS = "oneshelf.test-source"
@@ -66,6 +67,20 @@ def test_management_actions_and_session_endpoints(api):
     assert client.get(f"/api/sources/{TS}/health").json() == {"source_id": TS, "signals": []}
     assert client.delete(f"/api/sources/{TS}").json()["state"] == "uninstalled"
     assert client.get("/api/sources").json()["sources"][0]["state"] == "uninstalled"
+
+
+def test_the_list_says_how_each_source_is_doing_in_the_word_of_its_details(api):
+    client, tmp_path = api
+    review = upload(client, tmp_path)
+    client.post("/api/sources/install", json={"upload_id": review["upload_id"], "approved_permissions": review["permissions"]})
+
+    def both():
+        return client.get("/api/sources").json()["sources"][0]["health"], client.get(f"/api/sources/{TS}/health/state").json()["overall"]
+
+    assert both() == ("unknown", "unknown")                          # nothing was asked of it yet
+    for _ in range(6):
+        record_signal(client.app.state.services.conn, TS, "search", "failure", "timeout", "1.0.0")
+    assert both() == ("unavailable", "unavailable")
 
 
 def test_unknown_upload_and_source_errors(api):

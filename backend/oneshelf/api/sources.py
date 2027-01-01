@@ -101,7 +101,8 @@ def _source_view(s, record) -> dict:
 @router.get("/sources")
 async def list_sources(request: Request):
     s = services(request)
-    return {"sources": [_source_view(s, r) for r in s.plugins.list()]}
+    health = s.health.overview()
+    return {"sources": [{**_source_view(s, r), "health": health.get(r.id, "unknown")} for r in s.plugins.list()]}
 
 
 @router.post("/sources/uploads")
