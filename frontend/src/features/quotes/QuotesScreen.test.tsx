@@ -63,7 +63,7 @@ describe("Quotes", () => {
     const first = (await screen.findAllByRole("article"))[0]!;
     await user.click(within(first).getByRole("button", { name: "Delete" }));
     const dialog = within(screen.getByRole("dialog", { name: "Delete this quote?" }));
-    expect(dialog.getByText(/the highlight goes from the book too/i)).toBeInTheDocument();
+    expect(dialog.getByText(/it goes from the book too/i)).toBeInTheDocument();
     expect(gone()).toEqual([]);
     await user.click(dialog.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(gone()).toEqual(["/api/reader/highlights/h2"]));
@@ -72,6 +72,6 @@ describe("Quotes", () => {
   it("says where quotes come from when there are none yet", async () => {
     mockApi([get("/api/highlights", { highlights: [] })]);
     renderWithProviders(<QuotesScreen />);
-    expect(await screen.findByText(/highlight a sentence while reading/i)).toBeInTheDocument();
+    expect(await screen.findByText(/quote a sentence while reading/i)).toBeInTheDocument();
   });
 });

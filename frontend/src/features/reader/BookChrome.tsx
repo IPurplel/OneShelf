@@ -8,12 +8,12 @@ import { Sheet } from "@/components/Sheet";
 import { TabPanel, Tabs } from "@/components/Tabs";
 import { toast } from "@/components/Toast";
 import { useI18n } from "@/i18n/i18n";
-import { HighlightPane } from "./HighlightPane";
+import { HighlightPane, type Selected } from "./HighlightPane";
 import { MarksList } from "./MarksList";
 import { BottomBar, ChapterStep, Step, TopBar } from "./ReaderBars";
 import { SearchSheet } from "./SearchSheet";
 import { workLink } from "./links";
-import { useBookMarks, type Locator } from "./useBookMarks";
+import type { useBookMarks, Locator } from "./useBookMarks";
 import { MarkSaveNotice, useMarkSave } from "./useMarkSave";
 
 /** What a book is, and what comes before and after it in its source. */
@@ -38,11 +38,14 @@ const WORDS = {
  *
  * `at` counts the parts from 1, and is null until it is known where the book was left.
  */
-export function BookChrome({ book, parts, at, section, onGo, onLeave, text, noText, theme, direction, colour, hidden = false, settings, actions, entries = [], children }: {
-  book: BookInfo; parts: BookParts; at: number | null;
+export function BookChrome({ book, marks, parts, at, section, onGo, onMarked, onLeave, text, noText, theme, direction, colour, hidden = false, settings, actions, entries = [], children }: {
+  book: BookInfo; marks: ReturnType<typeof useBookMarks>; parts: BookParts; at: number | null;
   /** Under the title: where in the book this is, by name. */
   section: string | null;
-  onGo: (at: number) => void; onLeave: () => void;
+  /** To a part, and to a place in its words where that is known. */
+  onGo: (at: number, start?: number) => void; onLeave: () => void;
+  /** A quote of this part was kept or taken away, at this place in its words. */
+  onMarked?: (start: number) => void;
   /** The words of this part, to highlight in; `noText` is said when it has none. */
   text: string; noText: string;
   theme: "light" | "dark"; direction?: "ltr" | "rtl"; colour?: string; hidden?: boolean;
@@ -53,18 +56,29 @@ export function BookChrome({ book, parts, at, section, onGo, onLeave, text, noTe
   const { t, errorText } = useI18n();
   const narrow = useMediaQuery(MOBILE_QUERY);
   const words = WORDS[parts.kind];
-  const marks = useBookMarks(book.unitId);
   const markSave = useMarkSave();
   const [panel, setPanel] = useState<null | "contents" | "search" | "highlight" | "settings">(null);
   const [more, setMore] = useState<HTMLElement | null>(null);
   const close = () => setPanel(null);
-  const go = (place: number) => { onGo(place); close(); };
+  const go = (place: number, start?: number) => { onGo(place, start); close(); };
   const placeOf = (locator: Locator) => parts.kind === "chapter" ? (locator.chapter ?? 0) + 1 : locator.page ?? 1;
   const here: Locator = parts.kind === "chapter" ? { chapter: (at ?? 1) - 1 } : { page: at ?? 1 };
 
   const marked = marks.bookmarks.find((bookmark) => at !== null && placeOf(bookmark.locator) === at);
   const remove = (asked: Promise<void>) => {
     void asked.then(() => toast.success(t("read.mark.removed")), (error: unknown) => toast.error(errorText(error)));
+  };
+  const removeQuote = (id: string) => {
+    const quote = marks.highlights.find((each) => each.id === id)!;
+    remove(marks.removeHighlight(id).then(() => { if (placeOf(quote.locator) === at) onMarked?.(quote.locator.start ?? 0); }));
+  };
+  const keepQuote = ({ text: words, start, end }: Selected) => {
+    close();
+    void markSave.save((operationId) => marks.addHighlight({ ...here, start, end }, words, operationId).then((made) => {
+      onMarked?.(start);
+      toast.success(t("read.highlighted"), { label: t("work.undo"), onSelect: () =>
+        remove(marks.removeHighlight(made.id).then(() => onMarked?.(start))) });
+    }));
   };
   const keep = (action: (operationId: string) => Promise<void>, done: string) =>
     void markSave.save((operationId) => action(operationId).then(() => toast.success(done)));
@@ -108,16 +122,15 @@ export function BookChrome({ book, parts, at, section, onGo, onLeave, text, noTe
         <IconButton icon="contents" label={t(parts.kind === "chapter" ? "reader.contents" : "pdf.marks")} onClick={() => setPanel("contents")} />
         {!narrow && <>
           <IconButton icon="search" label={searchLabel} disabled={parts.count === 0} onClick={() => setPanel("search")} />
-          <IconButton icon="quote" label={t("book.highlight")} disabled={at === null} onClick={() => setPanel("highlight")} />
           {actions}
         </>}
+        <IconButton icon="quote" label={t("book.highlight")} disabled={at === null} onClick={() => setPanel("highlight")} />
         <IconButton icon="following" label={t("book.bookmark")} aria-pressed={marked !== undefined} disabled={at === null} onClick={toggleBookmark} />
         {narrow && <IconButton icon="more" label={t("nav.more")} aria-haspopup="menu" aria-expanded={more !== null}
                                onClick={(event) => setMore(more === null ? event.currentTarget : null)} />}
       </TopBar>
       {more !== null && <Menu title={section ?? book.title} anchor={more} onClose={() => setMore(null)} entries={[
         { label: searchLabel, icon: "search", disabled: parts.count === 0, onSelect: () => setPanel("search") },
-        { label: t("book.highlight"), icon: "quote", disabled: at === null, onSelect: () => setPanel("highlight") },
         ...entries,
       ]} />}
 
@@ -131,24 +144,21 @@ export function BookChrome({ book, parts, at, section, onGo, onLeave, text, noTe
         <IconButton icon="sliders" label={t("read.settings")} onClick={() => setPanel("settings")} />
       </BottomBar>
 
-      {panel === "contents" && <BookContents parts={parts} at={at} marks={marks} placeOf={placeOf} onGo={go} onRemove={remove} onClose={close} />}
+      {panel === "contents" && <BookContents parts={parts} at={at} marks={marks} placeOf={placeOf} onGo={go} onRemove={remove} onRemoveQuote={removeQuote} onClose={close} />}
       {panel === "search" && <SearchSheet label={searchLabel} help={words.help && t(words.help)} none={t(words.none)} parts={parts.count}
                                           textOf={parts.textOf} nameOf={parts.nameOf} onGo={go} onClose={close} />}
       {panel === "highlight" && (text === ""
         ? <Sheet title={t("book.highlight")} onClose={close}><p>{noText}</p></Sheet>
-        : <HighlightPane text={text} direction={direction} onClose={close} onKeep={(selection) => {
-          keep((operationId) => marks.addHighlight({ ...here, start: selection.start, end: selection.end }, selection.text, operationId), t("read.highlighted"));
-          close();
-        }} />)}
+        : <HighlightPane text={text} direction={direction} onClose={close} onKeep={keepQuote} />)}
       {panel === "settings" && settings(close)}
     </div>
   );
 }
 
 /** What is in the book and what was marked in it. */
-function BookContents({ parts, at, marks, placeOf, onGo, onRemove, onClose }: {
+function BookContents({ parts, at, marks, placeOf, onGo, onRemove, onRemoveQuote, onClose }: {
   parts: BookParts; at: number | null; marks: ReturnType<typeof useBookMarks>; placeOf: (locator: Locator) => number;
-  onGo: (at: number) => void; onRemove: (asked: Promise<void>) => void; onClose: () => void;
+  onGo: (at: number, start?: number) => void; onRemove: (asked: Promise<void>) => void; onRemoveQuote: (id: string) => void; onClose: () => void;
 }) {
   const { t } = useI18n();
   // Pages have no names worth a list: the slider is the way through those.
@@ -156,7 +166,7 @@ function BookContents({ parts, at, marks, placeOf, onGo, onRemove, onClose }: {
   const [tab, setTab] = useState<(typeof tabs)[number]>(tabs[0]!);
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => { list.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "center" }); }, []);
-  const go = (locator: Locator) => onGo(placeOf(locator));
+  const go = (locator: Locator) => onGo(placeOf(locator), locator.start);
   return (
     <Sheet title={t(parts.kind === "chapter" ? "reader.contents" : "pdf.marks")} onClose={onClose}>
       <Tabs id="book-contents" label={t("reader.contents")} value={tab} onChange={setTab}
@@ -173,7 +183,7 @@ function BookContents({ parts, at, marks, placeOf, onGo, onRemove, onClose }: {
         </ul>}
         {tab === "bookmarks" && <MarksList none={t("book.noBookmarks")} onGo={go} onRemove={(id) => onRemove(marks.removeBookmark(id))}
           marks={marks.bookmarks.map(({ id, locator, label }) => ({ id, locator, words: label ?? parts.nameOf(placeOf(locator)) }))} />}
-        {tab === "highlights" && <MarksList none={t("book.noHighlights")} onGo={go} onRemove={(id) => onRemove(marks.removeHighlight(id))}
+        {tab === "highlights" && <MarksList none={t("book.noHighlights")} onGo={go} onRemove={onRemoveQuote}
           marks={marks.highlights.map(({ id, locator, text }) => ({ id, locator, words: text }))} />}
       </TabPanel>
     </Sheet>

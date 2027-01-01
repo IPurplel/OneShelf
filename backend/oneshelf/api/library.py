@@ -748,8 +748,10 @@ async def all_highlights(request: Request, who: CurrentProfile = Depends(require
 
     conn = services(request).conn
     rows = conn.execute(
-        "SELECT h.id, h.text, h.colour, h.created_at, h.reading_unit_id, coalesce(u.display_title, u.raw_title) AS unit_title,"
-        " w.id AS work_id, w.display_title AS work_title FROM reading_highlights h"
+        "SELECT h.id, h.text, h.colour, h.created_at, h.reading_unit_id, w.id AS work_id,"
+        # A book that is one file has no chapter to name: its source calls it "Full text", or "Complete book".
+        " CASE WHEN (SELECT count(*) FROM reading_units WHERE track_id = u.track_id) > 1 THEN coalesce(u.display_title, u.raw_title) END AS unit_title,"
+        " w.display_title AS work_title FROM reading_highlights h"
         " JOIN reading_units u ON u.id = h.reading_unit_id JOIN source_tracks t ON t.id = u.track_id"
         " JOIN works w ON w.id = t.work_id WHERE h.profile_id = ? ORDER BY h.created_at DESC, h.rowid DESC",
         (who.id,)).fetchall()

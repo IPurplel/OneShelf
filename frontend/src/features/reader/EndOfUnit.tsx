@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import type { Unit } from "@/api/types";
-import { Button, LinkButton } from "@/components/Button";
+import { Button } from "@/components/Button";
 import { useChapterName } from "@/features/work/chapterName";
 import { useI18n } from "@/i18n/i18n";
+import { BackToWork } from "./BackToWork";
 import { chapterIntent } from "./chapterIntent";
 import { readerLink, workLink } from "./links";
 
@@ -54,7 +55,7 @@ export function EndOfUnit({ unit, next, workId, trackId, onLeave, autoNext = fal
           <Button onClick={() => setStays(true)}>{t("read.end.stay")}</Button>
         </p>
       )}
-      <LinkButton variant={next === null ? "primary" : "ghost"} to={workLink(workId, trackId)} onClick={onLeave}>{t("reader.backToWork")}</LinkButton>
+      <BackToWork primary={next === null} to={workLink(workId, trackId)} onLeave={onLeave} />
     </section>
   );
 }

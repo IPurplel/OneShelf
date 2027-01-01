@@ -209,7 +209,11 @@ img.reader__page { background: #fff; }
 .book__pdf[data-night="on"][data-page-colors="inverted"] canvas { filter: invert(1) hue-rotate(180deg) sepia(0.35) saturate(0.85) brightness(0.9); }
 /* The text OneShelf took out of the book, to select in (§26.22). */
 .book__passage { padding: var(--space-4); border-radius: var(--radius-control); background: var(--ground); font: 16px/1.8 var(--font-book); white-space: pre-wrap; user-select: text; }
-.book__passage::selection { background: var(--mark); color: #1c1b18; }
+.book__sentence { border-radius: 3px; cursor: pointer; }
+.book__sentence:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.book__sentence:active { background: var(--mark); color: #1c1b18; }
+@media (hover: hover) { .book__sentence:hover { background: color-mix(in srgb, var(--mark), transparent 65%); } }
+.book__passage ::selection { background: var(--mark); color: #1c1b18; }
 .book__keeping { padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--mark); }
 
 /* Zoom and pan live on the stage, so the page itself is never rewritten (§26.10). */

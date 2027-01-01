@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { BOOK_TYPE } from "./settings";
 import type { ReaderSettings } from "./settings";
+import { paintQuotes, PLACE, type Passage } from "./quotes";
 
 export type BookLook = Pick<ReaderSettings, "bookFont" | "bookSize" | "bookSpacing" | "bookMargins" | "bookTheme">;
 
@@ -61,6 +62,15 @@ export function frameDocument(body: string, direction: "ltr" | "rtl", look: Book
       p, ul, ol, dl, pre, figure, blockquote, table, hr, h1, h2, h3, h4, h5, h6 { margin-block: 18px; }
       img { max-width: 100%; height: auto; }
       h1, h2, h3 { line-height: 1.3; }
+      mark { background: color-mix(in srgb, #f2b632 32%, var(--page)); color: inherit; }
+      #${PLACE} { scroll-margin-block-start: 30vh; }
+      button[popovertarget] { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; position: relative; }
+      button[popovertarget]::after { content: ""; position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; min-width: 44px; width: 100%; height: 44px; }
+      button[popovertarget]:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+      [popover] > :is(p, ul, ol, blockquote) { margin-block: 0; }
+      [popover] { box-sizing: border-box; inset: auto 0 0; margin: 0 auto; width: min(100%, 720px); max-height: 50vh; overflow: auto;
+                  padding: 16px 20px; border: 1px solid color-mix(in srgb, var(--ink) 25%, var(--page)); border-block-end: 0;
+                  border-radius: 12px 12px 0 0; background: color-mix(in srgb, var(--ink) 6%, var(--page)); color: var(--ink); overflow-wrap: anywhere; }
     </style></head><body class="${classesOf(look)}"><div hidden>${MARKERS}</div><main><article>${body}</article></main></body></html>`;
 }
 
@@ -69,13 +79,18 @@ export function frameDocument(body: string, direction: "ltr" | "rtl", look: Book
  *
  * Give it a `key` for each chapter. A frame whose document is replaced is sometimes never painted again by Chrome,
  * so a document gets a frame of its own and keeps it. The book's background is under it, so nothing flashes between
- * two of them. A change of look is told to the document that is there (see `frameDocument`).
+ * two of them. A change of look is told to the document that is there (see `frameDocument`). What was selected or
+ * pressed in there cannot be known out here, so quotes are taken in `HighlightPane` and come in as part of the markup.
  */
-export function BookFrame({ html, direction, look, title }: {
+export function BookFrame({ html, text, quotes, place, direction, look, title }: {
   html: string; direction: "ltr" | "rtl"; look: BookLook; title: string;
+  /** The plain words of the chapter, and what was kept of them: painted when the chapter is opened. */
+  text: string; quotes: readonly Passage[];
+  /** Where in `text` to open it; null is the beginning. */
+  place: number | null;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const [opened] = useState(() => ({ look: lookName(look), document: frameDocument(html, direction, look) }));
+  const [opened] = useState(() => ({ look: lookName(look), document: frameDocument(paintQuotes(html, text, quotes, place), direction, look) }));
   const shown = useRef(opened.look);
   const loaded = useRef(false);
   const wanted = lookName(look);
@@ -87,5 +102,9 @@ export function BookFrame({ html, direction, look, title }: {
   }, [wanted]);
   useLayoutEffect(tell, [tell]);
   return <iframe ref={frame} className="book__frame" title={title} sandbox="" srcDoc={opened.document}
-                 onLoad={() => { loaded.current = true; tell(); }} />;
+                 onLoad={() => {
+                   loaded.current = true;
+                   if (place !== null) frame.current?.contentWindow?.location.replace(`about:srcdoc#${PLACE}`);
+                   tell();
+                 }} />;
 }

@@ -8,6 +8,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { toast, Toasts } from "@/components/Toast";
 import { renderLive, renderWithProviders, type TestOptions } from "@/test/render";
 import { del, get, mockApi, post } from "@/test/http";
+import { setViewport } from "@/test/viewport";
 import { WorkScreen } from "./WorkScreen";
 
 const who = vi.hoisted(() => ({ manages: true }));
@@ -68,6 +69,25 @@ const pick = async (user: UserEvent, menu: RegExp, entry: RegExp) => {
   await user.click(await screen.findByRole("button", { name: menu }));
   await user.click(await screen.findByRole("menuitem", { name: entry }));
 };
+
+it.each([["mobile", 1], ["desktop", 0]] as const)("has a way back to the shelf at the top on a phone alone: %s", async (viewport, links) => {
+  setViewport(viewport);
+  mockApi([get("/api/works/w1", DETAILS)]);
+  renderWithProviders(<WorkScreen workId="w1" />);
+  await screen.findByRole("heading", { level: 1, name: DETAILS.work.title });
+  const back = screen.queryAllByRole("link", { name: "My Shelf" });
+  expect(back).toHaveLength(links);
+  if (links > 0) expect(back[0]).toHaveAttribute("href", "/shelf");
+  setViewport("desktop");
+});
+
+it("offers the chapters to download in words that are right for every count", async () => {
+  mockApi([get("/api/works/w1", series(14, 1)), place("c1")]);
+  renderWithProviders(<WorkScreen workId="w1" />, { language: "ar" });
+  await userEvent.click(await screen.findByRole("button", { name: "نزّل" }));
+  expect(await screen.findByText("نزّل كل الفصول (14)")).toBeInTheDocument();
+  expect(screen.getByText("نزّل الفصول التالية (10)")).toBeInTheDocument();
+});
 
 describe("Getting ready to read", () => {
   afterEach(() => vi.useRealTimers());
@@ -753,7 +773,7 @@ describe("The page itself", () => {
     show({ language: "ar" });
     expect(await screen.findByRole("heading", { level: 1, name: "The Irregular Chronicle" })).toHaveAttribute("title", "The Irregular Chronicle");
     expect(screen.getByText(/ بالعربية من /)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "المزيد عن هذا العمل" }));
+    await user.click(screen.getByRole("button", { name: "تفاصيل أكثر" }));
     const sheet = screen.getByRole("dialog");
     for (const words of ["المؤلف", "النوع", "Irregulars", "不規則"]) expect(within(sheet).getByText(words)).toBeInTheDocument();
   });

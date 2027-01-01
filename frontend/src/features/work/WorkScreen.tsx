@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 
+import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
 import { usePageTitle } from "@/app/pageTitle";
 import { useLive } from "@/app/live";
 import { ApiError, api } from "@/api/client";
@@ -8,6 +9,7 @@ import type { Track, Unit, WorkDetails } from "@/api/types";
 import { useResource } from "@/api/useApi";
 import { Button, LinkButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
+import { Icon } from "@/components/Icon";
 import { ExportWizard } from "@/features/export/ExportWizard";
 import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
@@ -180,6 +182,7 @@ function Work({ data, attempt, reload, refreshCatalog, onTrack }: {
   };
   return (
     <article className="work">
+      <BackToShelf />
       <WorkSide data={data} track={track} single={single} actions={actions} bulk={bulk} onChoose={choose}
                 onShelves={() => setOpen("shelves")} onExport={() => setOpen("export")} onMerge={() => setOpen("merge")} />
       <div className="work__main">
@@ -248,12 +251,21 @@ function Description({ text, children }: { text: string; children: ReactNode }) 
   </>;
 }
 
+/** On a phone there is no menu beside the page and, installed, no browser around it. */
+function BackToShelf() {
+  const { t } = useI18n();
+  const phone = useMediaQuery(MOBILE_QUERY);
+  if (!phone) return null;
+  return <div className="work__back"><Link className="screen__back" to="/shelf"><Icon name="back" size={20} />{t("shelf.title")}</Link></div>;
+}
+
 /** The page in its real measures, so that nothing moves when the work arrives. */
 function WorkSkeleton() {
   const { t } = useI18n();
   return (
     <div className="work is-loading" role="status">
       <span className="visually-hidden">{t("state.loading")}</span>
+      <BackToShelf />
       <div className="work__side" aria-hidden="true">
         <div className="work__cover"><span className="cover" /><span className="ledge" /></div>
         <div className="work__do"><span className="skeleton__row work__wait" /><div className="work__tiles"><span className="tile" /><span className="tile" /><span className="tile" /><span className="tile" /></div></div>
