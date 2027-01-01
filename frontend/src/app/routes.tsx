@@ -1,4 +1,4 @@
-import { lazy, type ReactElement } from "react";
+import { type ComponentType, lazy, type ReactElement } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
 import { HomeScreen } from "@/features/home/HomeScreen";
@@ -9,22 +9,27 @@ import { readerRoute } from "@/features/reader/preload";
 // The everyday screens load with the app; the rest arrive when first opened, so the first page a phone
 // downloads is not every screen at once (the single bundle was 780 kB).
 const PartsPage = import.meta.env.DEV ? lazy(() => import("@/dev/PartsPage").then(m => ({ default: m.PartsPage }))) : null;
-const DiscoverScreen = lazy(() => import("@/features/discover/DiscoverScreen").then(m => ({ default: m.DiscoverScreen })));
-const SearchScreen = lazy(() => import("@/features/search/SearchScreen").then(m => ({ default: m.SearchScreen })));
-const DownloadsScreen = lazy(() => import("@/features/downloads/DownloadsScreen").then(m => ({ default: m.DownloadsScreen })));
-const FirstRunScreen = lazy(() => import("@/features/firstrun/FirstRunScreen").then(m => ({ default: m.FirstRunScreen })));
-const SettingsScreen = lazy(() => import("@/features/settings/SettingsScreen").then(m => ({ default: m.SettingsScreen })));
-const SourcesScreen = lazy(() => import("@/features/sources/SourcesScreen").then(m => ({ default: m.SourcesScreen })));
-const AddSourcesScreen = lazy(() => import("@/features/sources/AddSourcesScreen").then(m => ({ default: m.AddSourcesScreen })));
-const ReadRoute = lazy(readerRoute);
-const MeScreen = lazy(() => import("@/features/me/MeScreen").then(m => ({ default: m.MeScreen })));
-const StatsScreen = lazy(() => import("@/features/stats/StatsScreen").then(m => ({ default: m.StatsScreen })));
-const CollectionScreen = lazy(() => import("@/features/shelf/CollectionScreen").then(m => ({ default: m.CollectionScreen })));
-const QuotesScreen = lazy(() => import("@/features/quotes/QuotesScreen").then(m => ({ default: m.QuotesScreen })));
-const HistoryScreen = lazy(() => import("@/features/history/HistoryScreen").then(m => ({ default: m.HistoryScreen })));
-
+/** The code of the page that was opened by its address is fetched at once, while OneShelf is still asked who is reading. */
+function screen(address: RegExp, load: () => Promise<{ default: ComponentType }>) {
+  if (address.test(window.location.pathname)) void load().catch(() => { /* asked for again when it is drawn */ });
+  return lazy(load);
+}
 /** One place to find something to read: the search field, and while it is empty what the sources have. */
-const Explore = () => <SearchScreen><DiscoverScreen /></SearchScreen>;
+const Explore = screen(/^\/discover/, async () => {
+  const [{ SearchScreen }, { DiscoverScreen }] = await Promise.all([import("@/features/search/SearchScreen"), import("@/features/discover/DiscoverScreen")]);
+  return { default: () => <SearchScreen><DiscoverScreen /></SearchScreen> };
+});
+const DownloadsScreen = screen(/^\/downloads/, () => import("@/features/downloads/DownloadsScreen").then(m => ({ default: m.DownloadsScreen })));
+const FirstRunScreen = screen(/^\/first-run/, () => import("@/features/firstrun/FirstRunScreen").then(m => ({ default: m.FirstRunScreen })));
+const SettingsScreen = screen(/^\/settings/, () => import("@/features/settings/SettingsScreen").then(m => ({ default: m.SettingsScreen })));
+const SourcesScreen = screen(/^\/sources\/?$/, () => import("@/features/sources/SourcesScreen").then(m => ({ default: m.SourcesScreen })));
+const AddSourcesScreen = screen(/^\/sources\/add/, () => import("@/features/sources/AddSourcesScreen").then(m => ({ default: m.AddSourcesScreen })));
+const ReadRoute = screen(/^\/read\//, readerRoute);
+const MeScreen = screen(/^\/me/, () => import("@/features/me/MeScreen").then(m => ({ default: m.MeScreen })));
+const StatsScreen = screen(/^\/stats/, () => import("@/features/stats/StatsScreen").then(m => ({ default: m.StatsScreen })));
+const CollectionScreen = screen(/^\/shelves\//, () => import("@/features/shelf/CollectionScreen").then(m => ({ default: m.CollectionScreen })));
+const QuotesScreen = screen(/^\/quotes/, () => import("@/features/quotes/QuotesScreen").then(m => ({ default: m.QuotesScreen })));
+const HistoryScreen = screen(/^\/history/, () => import("@/features/history/HistoryScreen").then(m => ({ default: m.HistoryScreen })));
 
 /** An old address keeps working, with everything that was after its question mark. */
 function Moved({ to }: { to: string }) {
