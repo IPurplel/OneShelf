@@ -74,7 +74,9 @@ and read with, but every route for managers, every change to another account and
 `409 MANAGER_PASSWORD_REQUIRED` until it has set its own password.
 
 `422 INVALID_PROFILE` and `422 INVALID_PASSWORD` say what to change. Five wrong passwords are free, then the account
-waits 30 seconds, doubling up to 15 minutes, also across a restart; each device has a budget of its own besides.
+waits 30 seconds, doubling up to 15 minutes, also across a restart; each device has a budget of its own besides. Each
+wait is 15 minutes at most, but every further wrong guess starts another, and the right password is refused meanwhile
+too: whoever keeps guessing can keep somebody from signing in for as long as they go on. Browsers already signed in stay.
 `429 TOO_MANY_ATTEMPTS` carries `retry_after` in seconds and the `Retry-After` header.
 
 ## Sources and sessions (§9–13)
