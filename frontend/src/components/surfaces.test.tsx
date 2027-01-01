@@ -13,6 +13,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { Dialog } from "./Dialog";
 import { Empty } from "./Empty";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { PasswordField, TextField } from "./Field";
 import { Ledge } from "./Ledge";
 import { MenuButton } from "./Menu";
 import { Notice } from "./Notice";
@@ -92,6 +93,13 @@ describe("Sheet and Dialog", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "open" })).toHaveFocus();
+  });
+
+  it.each([["text", TextField], ["password", PasswordField]] as const)("starts in its %s field when that asks for it", (_kind, Part) => {
+    show(<Dialog title="A new shelf" onClose={() => {}} actions={<Button>Cancel</Button>}>
+      <Part label="Name" value="" onChange={() => {}} autoComplete="new-password" autoFocus />
+    </Dialog>);
+    expect(screen.getByLabelText("Name")).toHaveFocus();
   });
 
   it("closes at a press beside it, but not when the press began inside", async () => {

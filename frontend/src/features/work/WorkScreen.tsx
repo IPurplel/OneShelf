@@ -281,7 +281,7 @@ export function WorkScreen({ workId }: { workId?: string }) {
       <header className="work__header">
         <WorkCover url={data.cover_url ?? null} title={work.title} />
         <div className="work__intro">
-          <h1 className="work__title" dir="auto">{work.title}</h1>
+          <h1 className="work__title"><bdi>{work.title}</bdi></h1>
           {work.original_title && <p className="work__original" dir="auto">{work.original_title}</p>}
           <p className="work__meta">
             {work.content_type && typeLabel(work.content_type, t) && <span>{typeLabel(work.content_type, t)}</span>}
