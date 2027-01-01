@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 
 import { ApiError, apiFetch } from "@/api/client";
@@ -7,12 +8,13 @@ import { Sheet } from "@/components/Sheet";
 import { directionFromText } from "@/lib/textDirection";
 import { openEpub } from "./epub";
 import type { Epub } from "./epub";
+import { BookFrame } from "./BookFrame";
 import { BookSettings } from "./BookSettings";
 import { HighlightPane } from "./HighlightPane";
 import { PdfView } from "./PdfView";
 import { readAhead } from "./readAhead";
 import { openTextUnit } from "./textUnit";
-import { BOOK_TYPE, DEFAULT_SETTINGS, loadSettings, saveSettings } from "./settings";
+import { BOOK_TYPE, loadSettings, saveSettings } from "./settings";
 import type { ReaderSettings } from "./settings";
 import { useBookMarks } from "./useBookMarks";
 import { MarkSaveNotice, useMarkSave } from "./useMarkSave";
@@ -41,17 +43,14 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [book, setBook] = useState<Epub | null>(null);
-  const [chapterIndex, setChapterIndex] = useState(0);
-  const [html, setHtml] = useState("");
+  /** The chapter gone to by hand; until then it is the one this book was left on (§26.15). */
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [chapter, setChapter] = useState<{ index: number; html: string; direction: "ltr" | "rtl"; text: string } | null>(null);
   const [panel, setPanel] = useState<null | "contents" | "search" | "highlight" | "comfort">(null);
-  const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS);
-  const [chapterText, setChapterText] = useState("");
+  const [settings, setSettings] = useState<ReaderSettings>(() => loadSettings(workId || null, null));
   const marks = useBookMarks(unitId);
   const markSave = useMarkSave();
-  const { record, flush, stored } = useProgress(unitId);
-  const resumed = useRef<string | null>(null);
-
-  useEffect(() => { setSettings(loadSettings(workId || null, null)); }, [workId]);
+  const { record, flush, stored, settled } = useProgress(unitId);
 
   const changeSettings = useCallback((update: Partial<ReaderSettings>) => {
     setSettings((current) => {
@@ -119,42 +118,40 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
 
   useEffect(() => () => book?.close(), [book]);
 
+  // No chapter is shown before it is known which one: another document right after the first is a flash at best.
+  const left = (stored?.locator as { chapter?: number } | null)?.chapter;
+  const chapterIndex = book === null || (chosen === null && !settled) ? null
+    : Math.min(Math.max(0, chosen ?? left ?? 0), book.spine.length - 1);
+
   useEffect(() => {
-    if (book === null) return;
+    if (book === null || chapterIndex === null) return;
     let live = true;
     void (async () => {
       try {
-        const chapter = await book.chapter(chapterIndex);
+        const { html, text, direction } = await book.chapter(chapterIndex);
         if (!live) return;
-        const direction = chapter.direction ?? book.direction ?? contentDirection
-          ?? directionFromText(chapter.text) ?? "ltr";
-        setHtml(frameDocument(chapter.html, direction, settings));
-        setChapterText(chapter.text);
-        const read = book.spine.slice(0, chapterIndex + 1).reduce((total, item) => total + item.characters, 0);
-        record(book.characters === 0 ? 0 : read / book.characters, { chapter: chapterIndex });
+        setChapter({ index: chapterIndex, html, text, direction: direction ?? book.direction ?? contentDirection
+          ?? directionFromText(text) ?? "ltr" });
       } catch (error) {
         if (live) setFailure(error instanceof Error ? error.message : t("state.offline"));
       }
     })();
     return () => { live = false; };
-  }, [book, chapterIndex, contentDirection, record, settings, t]);
+  }, [book, chapterIndex, contentDirection, t]);
 
-  /** Resume the chapter this book was left on (§26.15); reading the position writes nothing. */
+  // A place is only written over one that is known: without an answer from the library, opening a book writes nothing.
+  const placeKnown = chosen !== null || stored !== null;
   useEffect(() => {
-    if (book === null || stored === null || resumed.current === unitId) return;
-    resumed.current = unitId;
-    const locator = stored.locator as { chapter?: number } | null;
-    if (typeof locator?.chapter !== "number") return;
-    setChapterIndex(Math.min(Math.max(0, locator.chapter), book.spine.length - 1));
-  }, [book, stored, unitId]);
+    if (book === null || chapter === null || !placeKnown) return;
+    const read = book.spine.slice(0, chapter.index + 1).reduce((total, item) => total + item.characters, 0);
+    record(book.characters === 0 ? 0 : read / book.characters, { chapter: chapter.index });
+  }, [book, chapter, placeKnown, record]);
 
   const move = useCallback((delta: number) => {
-    setChapterIndex((current) => {
-      const target = current + delta;
-      if (book === null || target < 0 || target >= book.spine.length) return current;
-      return target;
-    });
-  }, [book]);
+    if (book === null || chapterIndex === null) return;
+    const target = chapterIndex + delta;
+    if (target >= 0 && target < book.spine.length) setChosen(target);
+  }, [book, chapterIndex]);
 
   if (failure !== null) {
     return (
@@ -181,7 +178,8 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
   }
 
   return (
-    <div className="reader reader--white book" data-resolved-theme="light">
+    <div className="reader reader--white book" data-resolved-theme="light"
+         style={{ "--book-page": BOOK_TYPE.theme[settings.bookTheme].background } as CSSProperties}>
       <div role="toolbar" aria-label={t("reader.controls")} className="reader__bar reader__bar--top">
         <Link className="reader__button" to={workLink(workId, trackId)} onClick={flush}>
           {t("reader.back")}
@@ -193,9 +191,9 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
         <button type="button" className="reader__button" onClick={() => setPanel("search")}>
           {t("book.search")}
         </button>
-        <button type="button" className="reader__button"
-                onClick={() => void markSave.save((operationId) => marks.addBookmark({ chapter: chapterIndex },
-                                                               chapterLabel(book, chapterIndex), operationId))}>
+        <button type="button" className="reader__button" disabled={chapterIndex === null}
+                onClick={() => chapterIndex !== null && void markSave.save((operationId) =>
+                  marks.addBookmark({ chapter: chapterIndex }, chapterLabel(book, chapterIndex), operationId))}>
           {t("book.bookmark")}
         </button>
         <button type="button" className="reader__button" onClick={() => setPanel("highlight")}>
@@ -208,33 +206,34 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
 
       <MarkSaveNotice {...markSave} />
 
-      <iframe className="book__frame" title={t("book.content")} sandbox="" srcDoc={html} />
+      {chapter === null ? <div className="book__frame" />
+        : <BookFrame key={chapter.index} html={chapter.html} direction={chapter.direction} look={settings} title={t("book.content")} />}
 
       <div role="toolbar" aria-label={t("reader.progressBar")} className="reader__bar reader__bar--bottom">
         <button type="button" className="reader__button" onClick={() => move(-1)}>{t("book.previous")}</button>
         <span role="status">
-          {book === null ? t("state.loading")
+          {book === null || chapterIndex === null ? t("state.loading")
             : t("book.position", { index: chapterIndex + 1, total: book.spine.length })}
         </span>
         <button type="button" className="reader__button" onClick={() => move(1)}>{t("book.next")}</button>
       </div>
 
       {panel === "contents" && (
-        <BookContents book={book} current={chapterIndex} marks={marks}
-                      onGo={(index) => { setChapterIndex(index); setPanel(null); }}
+        <BookContents book={book} current={chapterIndex ?? 0} marks={marks}
+                      onGo={(index) => { setChosen(index); setPanel(null); }}
                       onClose={() => setPanel(null)} />
       )}
       {panel === "search" && (
-        <BookSearch book={book} onGo={(index) => { setChapterIndex(index); setPanel(null); }}
+        <BookSearch book={book} onGo={(index) => { setChosen(index); setPanel(null); }}
                     onClose={() => setPanel(null)} />
       )}
       {panel === "comfort" && (
         <BookSettings settings={settings} onChange={changeSettings} onClose={() => setPanel(null)} />
       )}
       {panel === "highlight" && (
-        <HighlightPane text={chapterText} onClose={() => setPanel(null)}
+        <HighlightPane text={chapter?.text ?? ""} onClose={() => setPanel(null)}
                        onKeep={(selection) => {
-                         void markSave.save((operationId) => marks.addHighlight({ chapter: chapterIndex,
+                         void markSave.save((operationId) => marks.addHighlight({ chapter: chapter?.index ?? 0,
                            start: selection.start, end: selection.end }, selection.text, operationId));
                          setPanel(null);
                        }} />
@@ -245,30 +244,6 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
 
 function chapterLabel(book: Epub | null, index: number): string {
   return book?.spine[index]?.title ?? `Chapter ${index + 1}`;
-}
-
-/**
- * The document handed to the sandboxed frame. It carries its own CSP so that even if something survived
- * sanitisation it can neither execute nor fetch: only inline styles and the blob resources we made.
- */
-function frameDocument(body: string, direction: "ltr" | "rtl", settings: ReaderSettings): string {
-  const csp = "default-src 'none'; img-src blob: data:; style-src 'unsafe-inline'; font-src blob:;";
-  const size = BOOK_TYPE.size[settings.bookSize];
-  const spacing = BOOK_TYPE.spacing[settings.bookSpacing];
-  const theme = BOOK_TYPE.theme[settings.bookTheme];
-  // Every one of these is OneShelf's own: the book supplies the words, never the stylesheet, and the
-  // frame keeps the empty sandbox and the CSP it always had (§27, ledger K3).
-  return `<!doctype html><html dir="${direction}"><head>
-    <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="${csp}">
-    <style>
-      :root { color-scheme: ${settings.bookTheme === "dark" ? "dark" : "light"}; }
-      body { margin: 0 auto; padding: ${BOOK_TYPE.margins[settings.bookMargins]}; max-width: 42rem;
-             font-family: ${BOOK_TYPE.font[settings.bookFont]}; font-size: ${size}px; line-height: ${spacing};
-             color: ${theme.ink}; background: ${theme.background}; }
-      img { max-width: 100%; height: auto; }
-      h1, h2, h3 { line-height: 1.3; }
-    </style></head><body>${body}</body></html>`;
 }
 
 function BookContents({ book, current, marks, onGo, onClose }: {

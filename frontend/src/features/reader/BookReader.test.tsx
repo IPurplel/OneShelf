@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { lookName } from "./BookFrame";
 import { BookReader } from "./BookReader";
+import { DEFAULT_SETTINGS } from "./settings";
 import { renderWithProviders } from "@/test/render";
 
 function epubBytes(): Uint8Array {
@@ -96,7 +98,15 @@ function selectWithin(element: HTMLElement, start: number, end: number) {
   selection.addRange(range);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+/** What the frame is told after #: the one way a look reaches a document that is open already. */
+function watchFrameAddress(): string[] {
+  const told: string[] = [];
+  vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get")
+    .mockReturnValue({ location: { replace: (address: string) => { told.push(address); } } } as unknown as WindowProxy);
+  return told;
+}
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("Book Reader (EPUB)", () => {
   it("shows a recoverable localized error for an empty spine instead of 1 of 0", async () => {
@@ -307,6 +317,7 @@ describe("Book Reader (EPUB)", () => {
   // typography is OneShelf's own stylesheet inside the frame; the frame keeps its empty sandbox and its
   // own CSP (§27, ledger K3).
   it("lets the reader set type, spacing, margins and theme, without loosening the frame", async () => {
+    const told = watchFrameAddress();
     stubFile(epubBytes(), "application/epub+zip");
     const user = userEvent.setup();
     renderWithProviders(<BookReader unitId="u9" format="epub" workId="w1" />);
@@ -320,16 +331,20 @@ describe("Book Reader (EPUB)", () => {
     await user.click(within(panel).getByRole("radio", { name: /wide/i }));
     await user.keyboard("{Escape}");
 
+    const wanted = lookName({ ...DEFAULT_SETTINGS, bookSize: "larger", bookTheme: "sepia", bookMargins: "wide" });
+    expect(told.at(-1)).toBe(`about:srcdoc#${wanted}`);
     const html = screen.getByTitle(/book content/i).getAttribute("srcdoc") ?? "";
-    expect(html).toMatch(/font-size:\s*21px/);
-    expect(html).toMatch(/#f4ecd8/i);                       // the sepia page
-    expect(html).toMatch(/padding:\s*4vh 12vw/);
+    expect(html).toContain(`<i id="${wanted}" class="font-serif size-larger spacing-normal margins-wide theme-sepia">`);
+    expect(html).toMatch(/\.size-larger:target\) \{ --size: 21px; \}/);
+    expect(html).toMatch(/\.theme-sepia:target\) \{.*#f4ecd8/i);
+    expect(html).toMatch(/\.margins-wide:target\) \{ --side: 12vw/);
     expect(screen.getByTitle(/book content/i)).toHaveAttribute("sandbox", "");
     expect(html).toContain("Content-Security-Policy");
     expect(html).not.toMatch(/<script/i);
   });
 
   it("remembers the reading comfort for this book", async () => {
+    watchFrameAddress();
     stubFile(epubBytes(), "application/epub+zip");
     const user = userEvent.setup();
     const first = renderWithProviders(<BookReader unitId="u9" format="epub" workId="w1" />);
@@ -342,7 +357,65 @@ describe("Book Reader (EPUB)", () => {
     stubFile(epubBytes(), "application/epub+zip");
     renderWithProviders(<BookReader unitId="u9" format="epub" workId="w1" />);
     const frame = await screen.findByTitle(/book content/i);
-    await waitFor(() => expect(frame.getAttribute("srcdoc") ?? "").toMatch(/font-size:\s*21px/));
+    await waitFor(() => expect(frame.getAttribute("srcdoc") ?? "")
+      .toContain('<body class="font-serif size-larger spacing-normal margins-normal theme-paper">'));
+  });
+
+  // The frame tells nobody where in the chapter the reader is, so a document that is replaced is read from the top again.
+  it("keeps the document, and with it the place in the chapter, when the look changes", async () => {
+    const told = watchFrameAddress();
+    stubFile(epubBytes(), "application/epub+zip");
+    const user = userEvent.setup();
+    renderWithProviders(<BookReader unitId="u9" format="epub" workId="w1" />);
+    const frame = await screen.findByTitle(/book content/i);
+    const document_ = frame.getAttribute("srcdoc");
+    await user.click(screen.getByRole("button", { name: /reading comfort/i }));
+    const panel = await screen.findByRole("dialog", { name: /reading comfort/i });
+    for (const name of [/largest/i, /loose/i, /wide/i, /dark/i, /sans/i]) {
+      await user.click(within(panel).getByRole("radio", { name }));
+    }
+    expect(screen.getByTitle(/book content/i)).toBe(frame);
+    expect(frame.getAttribute("srcdoc")).toBe(document_);
+    expect(told).toHaveLength(5);
+    // A margin, padding or width that changes with the look makes the browser let go of the line being read.
+    expect(document_).not.toMatch(/(margin|padding|width)[a-z-]*:[^;]*(var\(|[\d.]em)/);
+  });
+
+  // Chrome sometimes never paints a document that replaces another in the same frame (one opening in ten was blank).
+  it("gives every chapter a frame of its own, and opens a book left in the middle with one document only", async () => {
+    const made: string[] = [];
+    const seen = new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach((node) => {
+      if (node instanceof Element) node.parentElement?.querySelectorAll("iframe").forEach((each) => {
+        const html = each.getAttribute("srcdoc") ?? "";
+        if (made.at(-1) !== html) made.push(html);
+      });
+    })));
+    seen.observe(document.body, { childList: true, subtree: true });
+    stubFile(epubBytes(), "application/epub+zip",
+             { read_state: "partial", fraction: 0.5, locator: { chapter: 1 }, revision: 3 });
+    const user = userEvent.setup();
+    renderWithProviders(<BookReader unitId="u9" format="epub" workId="w1" />);
+    const frame = await screen.findByTitle(/book content/i);
+    await user.click(screen.getByRole("button", { name: /previous chapter/i }));
+    await waitFor(() => expect(screen.getByTitle(/book content/i).getAttribute("srcdoc")).toContain("The quiet begins."));
+    seen.disconnect();
+    expect(screen.getByTitle(/book content/i)).not.toBe(frame);
+    expect(frame.isConnected).toBe(false);
+    expect(made).toHaveLength(2);
+    expect(made[0]).toContain("Rain on the window");
+  });
+
+  it("writes no place over the one the library has not told yet", async () => {
+    const calls = stubFile(epubBytes(), "application/epub+zip");
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const late = input.toString().endsWith("/progress") && (init?.method ?? "GET") === "GET";
+      return late ? new Promise<Response>(() => {}) : answer(input, init);
+    }));
+    renderWithProviders(<BookReader unitId="u9" format="epub" workId="w1" />);
+    expect(await screen.findByTitle(/book content/i, undefined, { timeout: 3000 })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    expect(calls.some((call) => call.url.endsWith("/progress") && call.method === "POST")).toBe(false);
   });
 });
 

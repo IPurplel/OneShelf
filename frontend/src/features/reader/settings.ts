@@ -80,12 +80,15 @@ export const BOOK_TYPE = {
   font: { serif: 'Georgia, "Noto Naskh Arabic", serif', sans: 'system-ui, "Noto Naskh Arabic", sans-serif' },
   size: { smaller: 16, normal: 18, larger: 21, largest: 24 },
   spacing: { tight: 1.45, normal: 1.7, loose: 2 },
-  margins: { narrow: "4vh 4vw", normal: "4vh 6vw", wide: "4vh 12vw" },
+  // The least room at each side, and the longest line: a wide screen has room enough, there the line gets shorter.
+  margins: {
+    narrow: { side: "4vw", measure: "50rem" }, normal: { side: "6vw", measure: "42rem" }, wide: { side: "12vw", measure: "34rem" },
+  },
   theme: {
-    paper: { background: "#fffdf8", ink: "#1c1b18" },
-    sepia: { background: "#f4ecd8", ink: "#3a2f21" },
-    dark: { background: "#16181a", ink: "#d9d6cf" },
+    paper: { background: "#fffdf8", ink: "#1c1b18", scheme: "light" },
+    sepia: { background: "#f4ecd8", ink: "#3a2f21", scheme: "light" },
+    dark: { background: "#16181a", ink: "#d9d6cf", scheme: "dark" },
     // Warm amber on dark brown: little blue light, for reading in the dark (chosen by the reader).
-    night: { background: "#1b1611", ink: "#e6c9a2" },
+    night: { background: "#1b1611", ink: "#e6c9a2", scheme: "dark" },
   },
 } as const;
