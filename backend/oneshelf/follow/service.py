@@ -6,7 +6,7 @@ and a unit disappearing and returning are not new releases. Nothing is downloade
 person turns that on for a Follow (ADR 0005); the runner then queues exactly the new releases it reported.
 
 A Follow is one person's (ADR 0006): its baseline, its releases and what they have seen are theirs. What the
-source's catalog says is the household's, so the runner asks for it once and compares everyone who follows it with the answer.
+source's catalog says is the household's, so the runner asks for it once and compares the answer with each Follow on it.
 """
 from __future__ import annotations
 
