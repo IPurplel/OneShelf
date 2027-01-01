@@ -3,6 +3,8 @@ import asyncio
 import json
 import threading
 
+import pytest
+
 from oneshelf.events.bus import EventBus, encode_sse, sse_stream
 
 from ..fixtures.people import FIRST
@@ -54,6 +56,48 @@ def test_publish_from_worker_thread_is_delivered():
 
     event = run(scenario())
     assert event.type == "job.progress" and event.data == {"p": 50}
+
+
+def test_a_personal_event_reaches_only_its_owner_and_a_household_event_everyone():
+    async def scenario():
+        bus = EventBus()
+        streams = {who: bus.subscribe(profile_id=who) for who in (FIRST, "sara")}
+        bus.publish("shelf.changed", {"n": 1}, profile_id="sara")
+        bus.publish("download.progress", {"n": 2}, profile_id=None)
+        bus.publish("progress.changed", {"n": 3}, profile_id=FIRST)
+        return {who: [sub.queue.get_nowait().data["n"] for _ in range(sub.queue.qsize())]
+                for who, sub in streams.items()}
+
+    assert run(scenario()) == {FIRST: [2, 3], "sara": [1, 2]}
+
+
+def test_a_stream_does_not_show_that_somebody_else_is_active():
+    """The numbers on the wire are the stream's own. The bus's would jump whenever another person reads."""
+    async def scenario():
+        bus = EventBus()
+
+        async def connected():
+            return False
+
+        stream = sse_stream(bus, connected, profile_id=FIRST)
+        await anext(stream)
+        frames = []
+        for n in (1, 2):
+            for _ in range(3):
+                bus.publish("progress.changed", {"whose": "sara"}, profile_id="sara")
+            bus.publish("progress.changed", {"n": n}, profile_id=FIRST)
+            frames.append(await anext(stream))
+        await stream.aclose()
+        return frames
+
+    frames = run(scenario())
+    assert [f.split("\n")[0] for f in frames] == ["id: 1", "id: 2"] and "sara" not in "".join(frames)
+
+
+def test_who_an_event_is_for_has_to_be_said():
+    bus = EventBus()
+    with pytest.raises(TypeError):
+        bus.publish("shelf.changed", {})
 
 
 def test_sse_encoding_is_single_line_json():
