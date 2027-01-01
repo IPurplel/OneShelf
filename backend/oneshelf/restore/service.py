@@ -5,6 +5,10 @@ is never modified). A newer backup is refused by an older application. Replace c
 Safety Snapshot first. Merge is deterministic: current manual edits, mappings and settings win, missing
 records are added, progress never regresses, healthy files are not replaced, and verified backup files
 may repair missing or corrupt local files.
+
+Everybody's rows come back to the account they belong to, and an archive from before accounts to the first one
+(ADR 0006). Who may come in is decided here and never by an archive: an account that exists keeps its password, its
+sessions and its role in both modes, even where Replace empties it.
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ from oneshelf.db.migrate import migrate
 from oneshelf.db.schema import MIGRATIONS
 from oneshelf.domain.clock import utcnow_iso
 from oneshelf.library.overrides import apply_all_overrides
+from oneshelf.profiles.service import NAME_LENGTH, same_name_key
 from oneshelf.storage.paths import resolve_within
 from oneshelf.storage.roots import get_root, check_availability, preflight as storage_preflight
 from oneshelf.storage.hashing import sha256_file
@@ -35,12 +40,17 @@ RESTORE_TABLES = ("storage_roots", "works", "tags", "collections", "work_tags", 
                   "work_aliases", "source_listings", "source_tracks", "reading_units",
                   "assets", "shelf_entries", "follows", "follow_baselines", "follow_baseline_units", "release_events",
                   "work_mappings", "user_overrides", "settings", "imports", "download_history",
-                  "reading_bookmarks", "reading_highlights", "reading_activity")
+                  "reading_bookmarks", "reading_highlights", "reading_activity", "profile_settings")
 DELETE_ORDER = ("work_notes", "work_tags", "collection_works", "reading_bookmarks", "reading_highlights",
                 "reading_state", "release_events", "follow_baseline_units", "follow_baselines", "follows",
-                "shelf_entries", "assets", "reading_units", "source_tracks", "source_listings", "work_aliases",
+                "shelf_entries", "assets", "reading_units", "snapshot_units", "catalog_snapshots",
+                "source_tracks", "source_listings", "work_aliases",
                 "work_mappings", "user_overrides", "settings", "imports", "download_history", "works",
-                "tags", "collections", "reading_activity")
+                "tags", "collections", "reading_activity", "profile_settings")
+
+# Household settings about accounts, such as who may make one. They stay as they are here.
+ACCOUNT_SETTINGS = "profiles.%"
+NAMELESS = "Restored library"
 
 
 class RestoreError(RuntimeError):
@@ -81,6 +91,8 @@ class RestoreReport:
     safety_snapshot: str | None = None
     plugins_missing: list[str] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
+    # Passwords never travel, so this says who cannot come in yet and what a manager has to do about it.
+    accounts: dict = field(default_factory=dict)
 
 
 class RestoreService:
@@ -154,6 +166,7 @@ class RestoreService:
                     asset_ids = self._merge(staged, report)
                 report.repaired_files = self._restore_content(archive, manifest, replace_all=(mode == "replace"),
                                                               report=report, asset_ids=asset_ids)
+        report.accounts = self._accounts_now()
         return report
 
     # -- table handling ---------------------------------------------------------------------------
@@ -165,7 +178,7 @@ class RestoreService:
             exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?", (table,)).fetchone()
             return conn.execute(f"SELECT * FROM {table}").fetchall() if exists else []
 
-    def _insert(self, table: str, rows: list[sqlite3.Row], *, ignore: bool = True) -> int:
+    def _insert(self, table: str, rows: list[sqlite3.Row]) -> int:
         inserted = 0
         for row in rows:
             row = dict(row)
@@ -183,19 +196,80 @@ class RestoreService:
                     pass
             columns = list(row.keys())
             placeholders = ",".join("?" * len(columns))
-            verb = "INSERT OR IGNORE" if ignore else "INSERT"
-            cursor = self.conn.execute(
-                f"{verb} INTO {table} ({','.join(columns)}) VALUES ({placeholders})", tuple(row.values()))
+            # Not `OR IGNORE`, which would also pass over a row that names no owner.
+            cursor = self.conn.execute(f"INSERT INTO {table} ({','.join(columns)}) VALUES ({placeholders})"
+                                       " ON CONFLICT DO NOTHING", tuple(row.values()))
             inserted += cursor.rowcount if cursor.rowcount > 0 else 0
         return inserted
 
+    def _restore_accounts(self, staged: Path) -> None:
+        """Add the accounts that are missing here, so that every restored row has its owner. Deleting and inserting
+        them instead would take passwords and sessions along (ON DELETE CASCADE) and leave accounts open.
+
+        An account that is added comes back locked, also one the archive knew without a password: its owner may have
+        set one later, or have deleted it. Only somebody who lives here alone goes on without a password."""
+        archived = self._rows(staged, "profiles")
+        people = {row["id"] for row in archived} | {
+            row["id"] for row in self.conn.execute("SELECT id FROM profiles WHERE name != ''")}
+        for saved in archived:
+            row = dict(saved)
+            here = self.conn.execute("SELECT name FROM profiles WHERE id = ?", (row["id"],)).fetchone()
+            if here is None:
+                # A library from before accounts has no name to come back under.
+                row["name"] = self._free_name(row["name"] or NAMELESS)
+                # Whoever managed OneShelf without a password does not come back with a manager's rights.
+                row["is_manager"] = int(row["is_manager"] and row["is_protected"])
+                row["is_protected"] = int(row["is_protected"] or len(people) > 1)
+                self._insert("profiles", [row])
+            elif not here["name"] and row["name"]:      # a new OneShelf that nobody has named yet
+                self.conn.execute("UPDATE profiles SET name = ?, icon = ?, color = ?, updated_at = ? WHERE id = ?",
+                                  (self._free_name(row["name"]), row["icon"], row["color"], utcnow_iso(), row["id"]))
+
+    def _accounts_now(self) -> dict:
+        rows = self.conn.execute(
+            "SELECT p.id, p.name, p.is_manager, p.is_protected, s.profile_id IS NOT NULL AS has_password FROM profiles p"
+            " LEFT JOIN profile_secrets s ON s.profile_id = p.id ORDER BY p.name").fetchall()
+        locked = [{"id": r["id"], "name": r["name"]} for r in rows if r["is_protected"] and not r["has_password"]]
+        open_manager = len(rows) > 1 and any(r["is_manager"] and not (r["is_protected"] or r["has_password"])
+                                             for r in rows)
+        steps = []
+        if open_manager:
+            steps.append("Set a password for your own account first: the manager's account has none, and anyone at"
+                         " home can open it.")
+        if locked:
+            steps.append("Backups never carry passwords. A manager has to set a new one before these accounts can be"
+                         f" opened: {', '.join(r['name'] for r in locked)}.")
+        return {"locked": locked, "manager_password_required": open_manager, "message": " ".join(steps) or None}
+
+    def _free_name(self, name: str) -> str:
+        """Two accounts that read the same on the sign-in screen could not be told apart."""
+        taken = {same_name_key(row[0]) for row in self.conn.execute("SELECT name FROM profiles")}
+        candidate, number = name, 2
+        while same_name_key(candidate) in taken:
+            suffix = f" ({number})"
+            candidate, number = name[:NAME_LENGTH - len(suffix)].rstrip() + suffix, number + 1
+        return candidate
+
     def _replace(self, staged: Path) -> None:
         with transaction(self.conn):
+            # Download jobs point at chapters and files that go and mostly come back; what is left decides.
+            self.conn.execute("PRAGMA defer_foreign_keys = ON")
+            self._restore_accounts(staged)
             for table in DELETE_ORDER:
-                self.conn.execute(f"DELETE FROM {table}")
+                if table == "settings":
+                    self.conn.execute("DELETE FROM settings WHERE key NOT LIKE ?", (ACCOUNT_SETTINGS,))
+                else:
+                    self.conn.execute(f"DELETE FROM {table}")
             for table in RESTORE_TABLES:
                 self._insert(table, self._rows(staged, table))
-            self._insert("reading_state", self._rows(staged, "reading_state"))
+            for table in ("catalog_snapshots", "snapshot_units", "reading_state"):
+                self._insert(table, self._rows(staged, table))
+            self._drop_jobs_without_a_chapter()
+
+    def _drop_jobs_without_a_chapter(self) -> None:
+        self.conn.execute("DELETE FROM download_jobs WHERE reading_unit_id NOT IN (SELECT id FROM reading_units)")
+        self.conn.execute("UPDATE download_jobs SET asset_id = NULL WHERE asset_id NOT IN (SELECT id FROM assets)")
+        self.conn.execute("DELETE FROM download_batches WHERE id NOT IN (SELECT batch_id FROM download_jobs)")
 
     def _merge(self, staged: Path, report: RestoreReport) -> dict[str, str]:
         ids: dict[str, dict[str, str]] = {table: {} for table in
@@ -203,6 +277,7 @@ class RestoreService:
                                              "follows", "follow_baselines", "tags")}
         skipped: dict[str, set[str]] = {"follows": set(), "follow_baselines": set()}
         with transaction(self.conn):
+            self._restore_accounts(staged)
             for table in RESTORE_TABLES:
                 added = kept = 0
                 for saved in self._rows(staged, table):
@@ -215,7 +290,8 @@ class RestoreService:
                     else:
                         existing = None
                     if table == "tags":
-                        existing = self.conn.execute("SELECT id FROM tags WHERE name = ?", (row["name"],)).fetchone()
+                        existing = self.conn.execute("SELECT id FROM tags WHERE profile_id = ? AND name = ?",
+                                                     (row["profile_id"], row["name"])).fetchone()
                     elif table == "work_tags":
                         row["tag_id"] = ids["tags"].get(row["tag_id"], row["tag_id"])
                     elif table == "source_tracks":
@@ -253,8 +329,9 @@ class RestoreService:
                             skipped["follows"].add(old_id)
                             kept += 1
                             continue
-                        existing = self.conn.execute("SELECT id FROM follows WHERE work_id = ? AND language = ?",
-                                                     (row["work_id"], row["language"])).fetchone()
+                        existing = self.conn.execute("SELECT id FROM follows WHERE profile_id = ? AND work_id = ?"
+                                                     " AND language = ?",
+                                                     (row["profile_id"], row["work_id"], row["language"])).fetchone()
                     elif table == "follow_baselines":
                         if row["follow_id"] in skipped["follows"]:
                             skipped["follow_baselines"].add(old_id)
@@ -341,8 +418,8 @@ class RestoreService:
         for saved in self._rows(staged, "reading_state"):
             row = dict(saved)
             row["reading_unit_id"] = unit_ids.get(row["reading_unit_id"], row["reading_unit_id"])
-            current = self.conn.execute("SELECT * FROM reading_state WHERE reading_unit_id = ?",
-                                        (row["reading_unit_id"],)).fetchone()
+            current = self.conn.execute("SELECT * FROM reading_state WHERE profile_id = ? AND reading_unit_id = ?",
+                                        (row["profile_id"], row["reading_unit_id"])).fetchone()
             if current is None:
                 self._insert("reading_state", [row])
                 report.added["reading_state"] = report.added.get("reading_state", 0) + 1
@@ -354,9 +431,9 @@ class RestoreService:
             if further:   # progress never regresses (§33.7)
                 self.conn.execute(
                     "UPDATE reading_state SET read_state = ?, fraction = ?, locator_json = ?, revision = ?,"
-                    " updated_at = ? WHERE reading_unit_id = ?",
+                    " updated_at = ? WHERE profile_id = ? AND reading_unit_id = ?",
                     (row["read_state"], row["fraction"], row["locator_json"], current["revision"] + 1, utcnow_iso(),
-                     row["reading_unit_id"]))
+                     row["profile_id"], row["reading_unit_id"]))
                 report.added["reading_state_advanced"] = report.added.get("reading_state_advanced", 0) + 1
             else:
                 report.kept["reading_state"] = report.kept.get("reading_state", 0) + 1

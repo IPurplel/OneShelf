@@ -18,7 +18,9 @@ from oneshelf.catalog.trust import TrustRejected
 from oneshelf.plugins.manager import PluginUnavailable
 from oneshelf.plugins.labels import CATEGORIES
 from oneshelf.plugins.runtime import AuthRequired, CapabilityError, RateLimited
+from oneshelf.library.places import readings_of
 from oneshelf.net.governor import Priority
+from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.search.grouping import LiveListing, persist_listing
 from oneshelf.search.presentation import cover_lookup_path, cover_path, raw_cover_url
 from oneshelf.search.mapping import MappingError, MappingService
@@ -74,8 +76,16 @@ def _result(result, can_preview: Callable[[str], bool], can_download: Callable[[
             "provenance": [_provenance(p, can_download) for p in result.provenance]}
 
 
-def _update(update, can_preview: Callable[[str], bool], can_download: Callable[[str], bool] = _no_download) -> dict:
-    return {"stage": update.stage, "results": [_result(r, can_preview, can_download) for r in update.results],
+def _marked(s, results, can_preview: Callable[[str], bool], can_download: Callable[[str], bool], who: CurrentProfile) -> list[dict]:
+    """Results that say which of them this person has on their shelf already, and how far they have read those."""
+    shelf = s.discover.shelf_ids(profile_id=who.id)
+    readings = readings_of(s.conn, [r.work_id for r in results if r.work_id in shelf], profile_id=who.id)
+    return [{**_result(r, can_preview, can_download), "on_shelf": r.work_id in shelf,
+             "read_fraction": readings[r.work_id].fraction if r.work_id in shelf else 0.0} for r in results]
+
+
+def _update(s, update, can_preview: Callable[[str], bool], can_download: Callable[[str], bool], who: CurrentProfile) -> dict:
+    return {"stage": update.stage, "results": _marked(s, update.results, can_preview, can_download, who),
             "source_status": update.source_status, "sources_total": update.sources_total,
             "sources_available": update.sources_available,
             "sources_done": update.sources_done, "sources_failed": update.sources_failed}
@@ -94,7 +104,8 @@ def _sse(payload: dict) -> str:
 @router.get("/search")
 async def search(request: Request, q: str, refresh: bool = False,
                  category: list[str] | None = Query(default=None),
-                 language: list[str] | None = Query(default=None)):
+                 language: list[str] | None = Query(default=None),
+                 who: CurrentProfile = Depends(require_profile)):
     """Local-first results stream in immediately; live sources enrich them progressively (§6.1)."""
     s = services(request)
     service = s.search
@@ -105,10 +116,10 @@ async def search(request: Request, q: str, refresh: bool = False,
         return error(422, "INVALID_SEARCH_SCOPE", "Unknown search category.")
 
     async def stream():
-        async with aclosing(service.search(q, refresh=refresh, categories=categories,
+        async with aclosing(service.search(q, profile_id=who.id, refresh=refresh, categories=categories,
                                            languages=set(language or ()))) as updates:
             async for update in updates:
-                yield _sse(_update(update, can_preview, can_download))
+                yield _sse(_update(s, update, can_preview, can_download, who))
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
@@ -122,17 +133,17 @@ class RetryBody(BaseModel):
 
 
 @router.post("/search/retry")
-async def retry_source(request: Request, body: RetryBody):
+async def retry_source(request: Request, body: RetryBody, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     service = s.search
     categories = _categories(body.categories)
     if categories is None:
         return error(422, "INVALID_SEARCH_SCOPE", "Unknown search category.")
     last = None
-    async for update in service.retry_source(body.query, body.source_id,
+    async for update in service.retry_source(body.query, body.source_id, profile_id=who.id,
                                              categories=categories, languages=set(body.languages)):
         last = update
-    return _update(last, _cover_previewer(s.plugins), _download_checker(s.source_service))
+    return _update(s, last, _cover_previewer(s.plugins), _download_checker(s.source_service), who)
 
 
 class UrlBody(BaseModel):
@@ -140,10 +151,10 @@ class UrlBody(BaseModel):
 
 
 @router.post("/resolve-url")
-async def resolve_url(request: Request, body: UrlBody):
+async def resolve_url(request: Request, body: UrlBody, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     try:
-        preview = await s.url_resolver.preview(body.url)
+        preview = await s.url_resolver.preview(body.url, profile_id=who.id)
     except UnsupportedUrl as exc:
         return error(422, "UNSUPPORTED_URL", str(exc))
     except AuthRequired:
@@ -159,14 +170,15 @@ async def resolve_url(request: Request, body: UrlBody):
 
 
 @router.get("/home", dependencies=[Depends(positions_saved)])
-async def home(request: Request):
+async def home(request: Request, feeds: bool = True, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
-    sections = await s.home.sections()
-    hero = await s.home.hero(sections.continue_reading)
+    sections = await s.home.sections(profile_id=who.id, feeds=feeds)
+    hero = await s.home.hero(sections.continue_reading, profile_id=who.id)
     can_preview = _cover_previewer(s.plugins)
     can_download = _download_checker(s.source_service)
     return {"hero": asdict(hero) if hero else None,
             "continue_reading": [asdict(i) for i in sections.continue_reading],
+            "new_chapters": [asdict(i) for i in sections.new_chapters],
             "trending": [_result(r, can_preview, can_download) for r in sections.trending],
             "latest": [_result(r, can_preview, can_download) for r in sections.latest],
             "recently_added": [asdict(i) for i in sections.recently_added]}
@@ -184,7 +196,9 @@ class BindBody(BaseModel):
     cover_url: str | None = Field(default=None, max_length=4096)     # a cover path this API issued, if any
 
 
-def _bind(s, body: BindBody):
+def _bind(s, body: BindBody, who: CurrentProfile):
+    """Bind a listing for whoever asked. The Work in the answer is where it is, which need not be the one named:
+    moving it elsewhere breaks the follows and unread chapters of everybody who has it, so only a manager may."""
     # The same classifier as search and URL entry, so how a listing was reached never changes what it is (I-92).
     defaults = defaults_for(s.plugins, body.source_id)
     classified = classify(language=body.language, content_type=body.content_type, defaults=defaults)
@@ -195,10 +209,10 @@ def _bind(s, body: BindBody):
     if type_source == "source" and defaults is not None and body.content_type == defaults.content_type:
         type_source = "plugin_default"   # the UI echoes what search showed; it is the plugin's default
     work_id = body.work_id
-    if work_id is None:
+    if work_id is None or not who.is_manager:
         existing = s.conn.execute("SELECT work_id FROM source_listings WHERE source_id = ? AND source_listing_key = ?",
                                   (body.source_id, body.listing_key)).fetchone()
-        work_id = existing["work_id"] if existing is not None else None
+        work_id = (existing["work_id"] if existing is not None else None) or work_id
     if work_id is None:  # a listing nobody has bound yet becomes its own Work
         from oneshelf.domain.clock import utcnow_iso
         from oneshelf.domain.ids import new_id
@@ -216,9 +230,9 @@ def _bind(s, body: BindBody):
 
 
 @router.post("/listings/bind")
-async def bind_listing(request: Request, body: BindBody):
+async def bind_listing(request: Request, body: BindBody, who: CurrentProfile = Depends(require_profile)):
     """Durable actions (Shelf, Follow, Download) bind a concrete listing and track (INV-03)."""
-    binding = _bind(services(request), body)
+    binding = _bind(services(request), body, who)
     return {"listing_id": binding.listing_id, "work_id": binding.work_id, "track_id": binding.track_id}
 
 
@@ -300,14 +314,15 @@ async def _open_catalog(s, package, track_id: str, body: OpenBody) -> tuple[str,
     return "refreshed", None
 
 
-async def _details_then_announce(s, package, work_id: str, body: OpenBody, bus, *,
+async def _details_then_announce(s, package, work_id: str, body: OpenBody, bus, *, profile_id: str,
                                  priority: Priority = Priority.INTERACTIVE) -> None:
+    """Only whoever opened it is told: to anybody else the event would say which work somebody just looked at."""
     if await _open_details(s, package, work_id, body, priority=priority) == "fetched":
-        bus.publish("work.changed", {"work_id": work_id})
+        bus.publish("work.changed", {"work_id": work_id}, profile_id=profile_id)
 
 
 @router.post("/listings/open")
-async def open_listing(request: Request, body: OpenBody):
+async def open_listing(request: Request, body: OpenBody, who: CurrentProfile = Depends(require_profile)):
     """Open one concrete search result: the person chose this listing, so it is bound — it alone, never the
     other listings it was shown with — and given its details and catalogue so the Work can be read at once.
     A source that cannot answer right now still leaves an openable Work; the response says what happened.
@@ -320,13 +335,13 @@ async def open_listing(request: Request, body: OpenBody):
         package = s.plugins.load_active(body.source_id)
     except PluginUnavailable as exc:
         return error(409, "SOURCE_UNAVAILABLE", str(exc))
-    binding = _bind(s, BindBody(**body.model_dump(exclude={"defer"}), decided_by="user"))
+    binding = _bind(s, BindBody(**body.model_dump(exclude={"defer"}), decided_by="user"), who)
     if body.defer:
         details = "unsupported"
         if "work" in package.manifest.capabilities:
             details = "pending"
             task = asyncio.create_task(_details_then_announce(s, package, binding.work_id, body,
-                                                              request.app.state.bus))
+                                                              request.app.state.bus, profile_id=who.id))
             _DEFERRED_DETAILS.add(task)
             task.add_done_callback(_DEFERRED_DETAILS.discard)
         return {"listing_id": binding.listing_id, "work_id": binding.work_id, "track_id": binding.track_id,
@@ -346,7 +361,7 @@ BATCH_UNITS = 2000
 
 
 @router.post("/listings/download")
-async def download_listing(request: Request, body: OpenBody):
+async def download_listing(request: Request, body: OpenBody, who: CurrentProfile = Depends(require_profile)):
     """Keep a search result in one tap: bind exactly this listing, bring its catalogue when the library has
     none yet, and queue every unit that is available and not already here. Its details follow in the
     background (announced with `work.changed`), as after a deferred open."""
@@ -364,12 +379,12 @@ async def download_listing(request: Request, body: OpenBody):
         return error(409, "DOWNLOAD_UNSUPPORTED", "This source can be read online, but not downloaded.")
     if not s.conn.execute("SELECT 1 FROM storage_roots LIMIT 1").fetchone():
         return error(409, "NO_STORAGE_LOCATION", "Choose where OneShelf keeps your library before downloading.")
-    binding = _bind(s, BindBody(**body.model_dump(exclude={"defer"}), decided_by="user"))
+    binding = _bind(s, BindBody(**body.model_dump(exclude={"defer"}), decided_by="user"), who)
     if "work" in package.manifest.capabilities:
         # In the background: the catalogue is what this request waits for, and on a slow source the details
         # asked first would hold it back a whole request gap (measured 12 s in the browser, 2026-11-09).
         task = asyncio.create_task(_details_then_announce(s, package, binding.work_id, body, request.app.state.bus,
-                                                          priority=Priority.READ_AHEAD))
+                                                          profile_id=who.id, priority=Priority.READ_AHEAD))
         _DEFERRED_DETAILS.add(task)
         task.add_done_callback(_DEFERRED_DETAILS.discard)
     catalog, catalog_reason = await _open_catalog(s, package, binding.track_id, body)
@@ -383,7 +398,7 @@ async def download_listing(request: Request, body: OpenBody):
     batch_ids, queued = [], 0
     try:
         for start in range(0, len(unit_ids), BATCH_UNITS):
-            batch_id = s.downloads.enqueue(unit_ids[start:start + BATCH_UNITS])
+            batch_id = s.downloads.enqueue(unit_ids[start:start + BATCH_UNITS], profile_id=who.id)
             jobs = s.downloads.batch(batch_id)["total"]
             if jobs:
                 batch_ids.append(batch_id)

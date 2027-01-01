@@ -14,7 +14,7 @@ import aiohttp
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 
-from oneshelf.generator.service import GeneratorError
+from oneshelf.generator.service import GeneratorError, SiteNotRead
 from oneshelf.plugins.manager import InstallRejected, PluginUnavailable
 
 router = APIRouter(prefix="/api/generator")
@@ -24,9 +24,13 @@ def services(request: Request):
     return request.app.state.services
 
 
-def error(status: int, code: str, message: str) -> Response:
-    return Response(content=json.dumps({"error": {"code": code, "message": message}}), status_code=status,
+def error(status: int, code: str, message: str, **extra) -> Response:
+    return Response(content=json.dumps({"error": {"code": code, "message": message, **extra}}), status_code=status,
                     media_type="application/json", headers={"Cache-Control": "no-store"})
+
+
+def site_not_read(exc: SiteNotRead) -> Response:
+    return error(422, "DISCOVERY_FAILED", str(exc), category=exc.category)
 
 
 class DraftBody(BaseModel):
@@ -56,6 +60,8 @@ async def create_draft(request: Request, body: DraftBody):
     s = services(request)
     try:
         draft_id, _draft = await s.generator.start(body.url, name=body.name)
+    except SiteNotRead as exc:
+        return site_not_read(exc)
     except GeneratorError as exc:
         return error(422, "DISCOVERY_FAILED", str(exc))
     return {"id": draft_id, **s.generator.preview(draft_id)}
@@ -140,7 +146,10 @@ async def diagnose(request: Request, plugin_id: str):
         package = s.plugins.load_active(plugin_id)
     except PluginUnavailable as exc:
         return error(404, "PLUGIN_NOT_FOUND", str(exc))
-    report = await s.generator.diagnose(package)
+    try:
+        report = await s.generator.diagnose(package)
+    except SiteNotRead as exc:
+        return site_not_read(exc)
     return {"plugin_id": plugin_id, "checked": report.checked, "broken": report.broken,
             "details": report.details, "healthy": report.healthy}
 
@@ -154,6 +163,8 @@ async def repair_plugin(request: Request, plugin_id: str):
         return error(404, "PLUGIN_NOT_FOUND", str(exc))
     try:
         outcome = await s.generator.repair(package)
+    except SiteNotRead as exc:
+        return site_not_read(exc)
     except GeneratorError as exc:
         return error(422, "REPAIR_REFUSED", str(exc))
     return {"plugin_id": outcome.plugin_id, "version": outcome.version, "path": str(outcome.path),

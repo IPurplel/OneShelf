@@ -13,6 +13,7 @@ from typing import Literal
 
 from oneshelf.db.connection import transaction
 from oneshelf.domain.clock import utcnow_iso
+from oneshelf.profiles.settings import is_personal
 from oneshelf.settings.defaults import DEFAULTS
 
 METHODS = ("direct", "html_api", "reader_media", "browser")
@@ -80,7 +81,7 @@ class FallbackDecision:
 
 
 class Settings:
-    """Scoped settings storage; §42 defaults stay in the defaults registry and are overridden here."""
+    """Scoped settings storage of the household; §42 defaults stay in the defaults registry and are overridden here."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
@@ -88,6 +89,8 @@ class Settings:
     def set(self, scope: str, scope_id: str | None, key: str, value) -> None:
         if scope not in SCOPES:
             raise ValueError(f"unknown settings scope {scope!r}")
+        if is_personal(key):
+            raise ValueError(f"{key!r} belongs to a person: see profiles/settings.py")
         if key == "extraction.method" and value not in METHODS:
             raise ValueError(f"unknown extraction method {value!r}")
         if key == "extraction.mode" and value not in MODES:

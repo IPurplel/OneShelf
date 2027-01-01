@@ -1,0 +1,9 @@
+.follows { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin-block-start: var(--space-6); }
+.follows > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.follows h3 { font-size: var(--text-m); color: var(--muted); font-weight: 500; }
+.follows__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.follows__row { display: flex; align-items: center; gap: var(--space-4); padding-block: var(--space-1) var(--space-3); border-block-end: 1px solid var(--line); content-visibility: auto; contain-intrinsic-block-size: auto 108px; }
+.follows__text { flex: 1; min-inline-size: 0; }
+.follows__work { display: flex; align-items: center; min-block-size: var(--target); max-inline-size: max-content; color: inherit; font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.follows__work:hover { text-decoration: underline; text-underline-offset: 3px; }
+.follows__from, .follows__when { color: var(--muted); font-size: var(--text-s); }

@@ -1,252 +1,141 @@
-import { useId, useState } from "react";
-
-import * as m from "motion/react-m";
+import { useEffect, useState } from "react";
 
 import { api } from "@/api/client";
-import { apiErrorText } from "@/i18n/apiErrors";
 import { useResource } from "@/api/useApi";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Drawer } from "@/components/Drawer";
-import { LoadingState } from "@/components/LoadingState";
-import { InstallPanel } from "./InstallPanel";
-import { LoginSession } from "./LoginSession";
-import { RegistryPanel } from "./RegistryPanel";
-import { useI18n } from "@/i18n/i18n";
-import type { StringKey } from "@/i18n/strings";
-import { capabilityLabel, channelLabel, trustLabel } from "@/i18n/sourceLabels";
+import { useAccounts } from "@/app/accounts";
 import { useLive } from "@/app/live";
-import { TRANSITION_EASE, useReducedMotion } from "@/lib/motion";
-import { CATEGORIES, categoryLabel, languageLabel } from "@/features/search/scopes";
+import { Button, LinkButton } from "@/components/Button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Empty } from "@/components/Empty";
+import { Icon } from "@/components/Icon";
+import { Notice } from "@/components/Notice";
+import { Skeleton } from "@/components/Skeleton";
+import { Switch } from "@/components/Switch";
+import { toast } from "@/components/Toast";
+import { BackToMe } from "@/features/me/BackToMe";
+import { useI18n } from "@/i18n/i18n";
+import { Filters, matches, NO_FILTER } from "./Filters";
+import { LoginSession } from "./LoginSession";
+import { plainName } from "@/lib/sourceName";
+import { kindWords, standing, type Source } from "./source";
+import { SourceDetails } from "./SourceDetails";
+import "./sources.css";
 
-type Source = {
-  id: string;
-  name: string;
-  state: "active" | "disabled" | "pending_review" | "failed" | "uninstalled";
-  version: string | null;
-  trust_label: string;
-  channel: string;
-  capabilities: string[];
-  auth_available: boolean;
-  session_state: string;
-  can_rollback: boolean;
-  category?: string | null;
-  languages?: string[];
-  /** Aggregate overall health-check success; null means checked never, omitted means legacy/unknown API. */
-  last_successful_check_at?: string | null;
-};
+/** Fewer than these are seen at a glance. */
+const MANY = 8;
 
-/** Where an installed source came from, and whether a trusted signature stands behind it. */
-function originKey(source: Source): StringKey | null {
-  if (source.channel === "bundled") return "sources.bundled";
-  if (source.channel === "registry") {
-    if (source.trust_label === "official") return "sources.origin.registry";
-    return source.trust_label === "verified_community" ? "sources.origin.registryVerified"
-      : "sources.origin.registryCommunity";
-  }
-  if (source.channel === "upload") return "sources.origin.upload";
-  return null;
-}
+type Doing = { what: "details" | "signin" | "remove"; id: string };
 
-/**
- * Sources (Master §21, §32.12): an elegant administrative list, loosely a library catalogue card.
- * What the source does and how it is doing belongs on the row; versions, channels and trust labels
- * belong behind More.
- */
+/** Where the works come from: one line and one switch for each source, and everything else inside. */
 export function SourcesScreen() {
-  const { t, language } = useI18n();
-  const installedHeading = useId();
-  const { data, error, loading, reload } = useResource<{ sources: Source[] }>("/api/sources");
-
-  // §21, §36: a session that connects or expires elsewhere shows here without a refresh.
+  const { t, number, language, errorText } = useI18n();
+  const { account } = useAccounts();
+  const { data, error, reload } = useResource<{ sources: Source[] }>("/api/sources", undefined, { skip: !account.is_manager });
+  const [filter, setFilter] = useState(NO_FILTER);
+  const [doing, setDoing] = useState<Doing | null>(null);
+  /** What was just switched, until the library has said the same. */
+  const [switching, setSwitching] = useState<Record<string, { on: boolean; done?: true }>>({});
+  useEffect(() => { setSwitching((all) => Object.fromEntries(Object.entries(all).filter(([, { done }]) => !done))); }, [data]);
+  const [busy, setBusy] = useState(false);
+  // A session that ends, or a source that stops answering, shows here without a refresh.
   useLive(["source.session", "source.health"], reload);
-  const [open, setOpen] = useState<Source | null>(null);
-  const [signingIn, setSigningIn] = useState<Source | null>(null);
-  const [removing, setRemoving] = useState<Source | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [category, setCategory] = useState<string | null>(null);
-  const [sourceLanguage, setSourceLanguage] = useState<string | null>(null);
-  // Anything that changes what is installed changes what the Registry section should say.
-  const [revision, setRevision] = useState(0);
-  const changed = () => { reload(); setRevision((n) => n + 1); };
-  const reduced = useReducedMotion();
 
-  // A removed source keeps its record (provenance), but it is not installed: the Registry section offers it.
-  const sources = (data?.sources ?? []).filter((source) => source.state !== "uninstalled");
-  const categories = Array.from(new Set(sources.map(source => source.category || ""))).sort((a, b) => {
-    const aIndex = CATEGORIES.findIndex(value => value === a);
-    const bIndex = CATEGORIES.findIndex(value => value === b);
-    return (aIndex < 0 ? CATEGORIES.length : aIndex) - (bIndex < 0 ? CATEGORIES.length : bIndex)
-      || categoryLabel(a, language).localeCompare(categoryLabel(b, language), language);
-  });
-  const languages = Array.from(new Set(sources.flatMap(source => source.languages ?? []).map(code => code.toUpperCase())));
-  if (sources.some(source => !source.languages?.length)) languages.push("");
-  languages.sort((a, b) => a === "AR" ? -1 : b === "AR" ? 1
-    : a === "" ? 1 : b === "" ? -1
-    : languageLabel(a, language).localeCompare(languageLabel(b, language), language));
-  const supportsLanguage = (source: Source, code: string) => code === ""
-    ? !source.languages?.length
-    : source.languages?.some(value => value.toUpperCase() === code || value.toUpperCase() === "MULTI") ?? false;
-  const filtered = sources.filter(source =>
-    (category === null || (source.category || "") === category)
-    && (sourceLanguage === null || supportsLanguage(source, sourceLanguage)));
+  // A removed source keeps its record, but it is not here any more: "Add sources" offers it again.
+  const sources = (data?.sources ?? []).filter((source) => source.state !== "uninstalled")
+    .sort((a, b) => plainName(a.name).localeCompare(plainName(b.name), language));
+  const shown = sources.filter((source) => matches(source, filter));
+  const chosen = doing && sources.find((source) => source.id === doing.id);
 
-  const act = async (call: Promise<unknown>) => {
-    setProblem(null);
+  const act = async (request: () => Promise<unknown>, said?: string) => {
+    setBusy(true);
     try {
-      await call;
-      setOpen(null);
-    } catch (error) {
-      setProblem(apiErrorText(error, language, t));
-      setOpen(null);
+      await request();
+      if (said) toast.success(said);
+      return true;
+    } catch (failure) {
+      toast.error(errorText(failure));
+      return false;
     } finally {
-      changed();
+      setBusy(false);
+      reload();
     }
   };
+  const turn = async (source: Source, on: boolean) => {
+    setSwitching((all) => ({ ...all, [source.id]: { on } }));
+    try {
+      await api.post(`/api/sources/${source.id}/${on ? "enable" : "disable"}`);
+      setSwitching((all) => ({ ...all, [source.id]: { on, done: true } }));
+      reload();
+    } catch (failure) {
+      toast.error(errorText(failure));
+      setSwitching(({ [source.id]: _, ...rest }) => rest);
+    }
+  };
+  const isOn = (source: Source) => switching[source.id]?.on ?? source.state === "active";
 
+  if (!account.is_manager) {
+    return <section className="screen screen--narrow"><BackToMe /><Empty level={1} title={t("sources.title")} action={<LinkButton to="/me">{t("me.title")}</LinkButton>}>{t("error.code.managerRequired")}</Empty></section>;
+  }
   return (
-    <section className="screen">
-      <h1 className="screen__title">{t("sources.title")}</h1>
-      {/* The page holds three jobs; these jump straight to the one wanted, adding a source above all. */}
-      <nav className="sources__nav" aria-label={t("sources.nav.label")}>
-        <a className="chip" href="#sources-installed">{t("sources.nav.installed")}{data !== null && ` · ${sources.length}`}</a>
-        <a className="chip chip--accent" href="#sources-add">{t("sources.nav.add")}</a>
-        <a className="chip" href="#sources-file">{t("sources.nav.file")}</a>
-      </nav>
-      <section className="sources__installed sources__section" aria-labelledby={installedHeading} id="sources-installed">
-      <h2 className="display" id={installedHeading}>{t("sources.installed")}</h2>
+    <section className="screen screen--narrow">
+      <BackToMe />
+      <div className="screen__head">
+        <h1 className="screen__title">{t("sources.title")}</h1>
+        <div className="screen__actions"><LinkButton variant="primary" icon="plus" to="/sources/add">{t("sources.add")}</LinkButton></div>
+      </div>
 
-      {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
-        <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {loading && data === null && <LoadingState variant="rows" />}
-
-      {data !== null && !loading && sources.length === 0 && <div className="empty"><p className="empty__body">{t("sources.empty")}</p></div>}
-      {data !== null && !loading && sources.length > 0 && <>
-        <div className="sources__filters">
-          <div className="sources__filter-group" role="group" aria-label={t("registry.categories")}>
-            <button type="button" className="chip" aria-pressed={category === null} onClick={() => setCategory(null)}>
-              {t("registry.allCategories")} · {sources.length}
-            </button>
-            {categories.map(value => <button type="button" className="chip" key={value || "unknown"}
-              aria-pressed={category === value} onClick={() => setCategory(category === value ? null : value)}>
-              {value ? categoryLabel(value, language) : t("sources.unknownCategory")} · {sources.filter(source => (source.category || "") === value).length}
-            </button>)}
-          </div>
-          <div className="sources__filter-group" role="group" aria-label={t("registry.languages")}>
-            <button type="button" className="chip" aria-pressed={sourceLanguage === null} onClick={() => setSourceLanguage(null)}>
-              {t("sources.allLanguages")}
-            </button>
-            {languages.map(value => <button type="button" className="chip" key={value || "unknown"}
-              aria-pressed={sourceLanguage === value} onClick={() => setSourceLanguage(sourceLanguage === value ? null : value)}>
-              {value ? languageLabel(value, language) : t("language.unknown")} · {sources.filter(source => supportsLanguage(source, value)).length}
-            </button>)}
-          </div>
-        </div>
-        <p className="cards__meta" role="status">{t("sources.count", { shown: filtered.length, total: sources.length })}</p>
-        {filtered.length === 0 && <div className="empty"><p className="empty__body">{t("sources.noMatch")}</p></div>}
-      </>}
-
-      <ul className="cards">
-        {filtered.map((source, i) => (
-          <m.li key={source.id} className="cards__row sources__row"
-            initial={reduced ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...TRANSITION_EASE, delay: Math.min(i * 0.04, 0.3) }}
-          >
-            {/* Name over capabilities, so every row has the same shape however long either is. */}
-            <span className="sources__identity">
-              <span className="cards__name display" dir="auto">{source.name}</span>
-              <span className="cards__meta">{source.capabilities.map(value => capabilityLabel(value, t)).join(" · ")}</span>
-            </span>
-            {/* Where it came from: bundled with OneShelf, the Registry, or a file the person chose. */}
-            {originKey(source) !== null && <span className="chip chip--static">{t(originKey(source)!)}</span>}
-            <span className={`cards__state cards__state--${source.state}`}>
-              {t(`sources.state.${source.state}` as const)}
-            </span>
-            <span className="cards__meta sources__lastCheck">
-              {t("sources.lastSuccess")}: {source.last_successful_check_at === undefined
-                ? t("sources.checkUnknown")
-                : source.last_successful_check_at === null
-                  ? t("sources.neverChecked")
-                  : !Number.isFinite(Date.parse(source.last_successful_check_at)) ? t("sources.checkUnknown")
-                  : <time dateTime={source.last_successful_check_at}>{new Intl.DateTimeFormat(language, {
-                    dateStyle: "medium", timeStyle: "short",
-                  }).format(new Date(source.last_successful_check_at))}</time>}
-            </span>
-            {source.session_state === "expired" && <span className="cards__warn">{t("sources.reconnect")}</span>}
-            {source.session_state === "connected" && <span className="cards__ok">{t("sources.connected")}</span>}
-            <button type="button" className="chip" aria-label={t("sources.moreFor", { name: source.name })}
-              onClick={() => setOpen(source)}>{t("sources.more")}</button>
-          </m.li>
-        ))}
-      </ul>
-      </section>
-
-      {open !== null && (
-        <Drawer title={open.name} onClose={() => setOpen(null)}>
-          <dl className="details">
-            <dt>{t("sources.version")}</dt><dd>{open.version ?? "—"}</dd>
-            <dt>{t("sources.channel")}</dt><dd>{channelLabel(open.channel, t)}</dd>
-            <dt>{t("sources.trust")}</dt><dd>{trustLabel(open.trust_label, t)}</dd>
-            <dt>{t("sources.capabilities")}</dt><dd>{open.capabilities.map(value => capabilityLabel(value, t)).join(", ")}</dd>
-          </dl>
-          <div className="drawer__actions">
-            {open.state === "active" ? (
-              <button type="button" className="button"
-                      onClick={() => void act(api.post(`/api/sources/${open.id}/disable`))}>
-                {t("sources.disable")}
-              </button>
-            ) : (
-              <button type="button" className="button"
-                      onClick={() => void act(api.post(`/api/sources/${open.id}/enable`))}>
-                {t("sources.enable")}
-              </button>
-            )}
-            {open.can_rollback && (
-              <button type="button" className="button"
-                      onClick={() => void act(api.post(`/api/sources/${open.id}/rollback`))}>
-                {t("sources.rollback")}
-              </button>
-            )}
-            {open.state === "active" && open.auth_available && (
-              <button type="button" className="button"
-                      onClick={() => { setSigningIn(open); setOpen(null); }}>
-                {t("sources.useMySession")}
-              </button>
-            )}
-            {open.auth_available && open.session_state !== "none" && (
-              <button type="button" className="button"
-                      onClick={() => void act(api.delete(`/api/sources/${open.id}/session`))}>
-                {t("sources.disconnect")}
-              </button>
-            )}
-            <button type="button" className="button" onClick={() => { setRemoving(open); setOpen(null); }}>
-              {t("sources.remove")}
-            </button>
-          </div>
-        </Drawer>
+      {data === null && error === null && <Skeleton shape="rows" />}
+      {error !== null && <Notice kind="problem" action={<Button onClick={reload}>{t("offline.retry")}</Button>}>{error}</Notice>}
+      {data !== null && sources.length === 0 && (
+        <Empty title={t("sources.empty.title")} action={<LinkButton to="/sources/add">{t("sources.add")}</LinkButton>}>{t("sources.empty")}</Empty>
+      )}
+      {sources.length > MANY && <Filters items={sources} filter={filter} onChange={setFilter} />}
+      {sources.length > MANY && <p className="visually-hidden" role="status">{t("sources.count", { shown: number(shown.length), total: number(sources.length) })}</p>}
+      {sources.length > 0 && shown.length === 0 && (
+        <Empty title={t("sources.noMatch")} action={<Button onClick={() => setFilter(NO_FILTER)}>{t("sources.filter.clear")}</Button>} />
       )}
 
-      {signingIn !== null && (
-        <LoginSession sourceId={signingIn.id} sourceName={signingIn.name}
-                      onClose={() => { setSigningIn(null); reload(); }} />
+      {shown.length > 0 && (
+        <ul className="sourcelist">
+          {shown.map((source) => {
+            const name = plainName(source.name);
+            const on = isOn(source);
+            // The switch itself says that a source is off.
+            const state = on ? (source.state === "active" ? standing(source) : null) : source.state === "disabled" || source.state === "active" ? null : standing(source);
+            return (
+              <li key={source.id} className="sourcelist__row">
+                <button type="button" className="sourcelist__open" aria-haspopup="dialog" onClick={() => setDoing({ what: "details", id: source.id })}>
+                  <span className="sourcelist__words">
+                    <span className="sourcelist__name"><bdi>{name}</bdi></span>
+                    <span className="sourcelist__facts">
+                      {kindWords(source, language) && <span>{kindWords(source, language)}</span>}
+                      {state && <span className="sourcelist__state" data-state={state}>{t(`sources.is.${state}`)}</span>}
+                    </span>
+                  </span>
+                  <Icon name="chevronEnd" size={18} />
+                </button>
+                {source.state === "pending_review" ? <LinkButton to="/sources/add">{t("sources.review")}</LinkButton>
+                  : <Switch hideLabel label={name} on={on} onChange={(next) => void turn(source, next)} />}
+              </li>
+            );
+          })}
+        </ul>
       )}
 
-      {removing !== null && (
-        <ConfirmDialog title={t("sources.removeConfirm.title", { name: removing.name })}
-                       body={t("sources.removeConfirm.body")}
-                       confirmLabel={t("sources.removeConfirm.action")}
-                       onCancel={() => setRemoving(null)}
-                       onConfirm={() => {
-                         const target = removing;
-                         setRemoving(null);
-                         void act(api.delete(`/api/sources/${target.id}`));
-                       }} />
+      {chosen && doing.what === "details" && (
+        <SourceDetails source={chosen} on={isOn(chosen)} busy={busy} onClose={() => setDoing(null)} onTurn={(on) => void turn(chosen, on)}
+                       onSignIn={() => setDoing({ what: "signin", id: chosen.id })} onRemove={() => setDoing({ what: "remove", id: chosen.id })} onChanged={reload}
+                       onSignOut={() => void act(() => api.delete(`/api/sources/${chosen.id}/session`), t("sources.signedOut"))}
+                       onRollback={() => void act(() => api.post(`/api/sources/${chosen.id}/rollback`), t("sources.rolledBack"))} />
       )}
-
-      <RegistryPanel revision={revision} onChanged={changed} id="sources-add" />
-
-      <InstallPanel onInstalled={changed} id="sources-file" />
+      {chosen && doing.what === "signin" && (
+        <LoginSession sourceId={chosen.id} sourceName={plainName(chosen.name)} onClose={() => { setDoing({ what: "details", id: chosen.id }); reload(); }} />
+      )}
+      {chosen && doing.what === "remove" && (
+        <ConfirmDialog title={t("sources.remove.title", { name: plainName(chosen.name) })} body={t("sources.remove.body")} confirmLabel={t("sources.remove")} danger busy={busy}
+                       onCancel={() => setDoing({ what: "details", id: chosen.id })}
+                       onConfirm={() => void act(() => api.delete(`/api/sources/${chosen.id}`), t("sources.removed", { name: plainName(chosen.name) })).then((done) => { if (done) setDoing(null); })} />
+      )}
     </section>
   );
 }

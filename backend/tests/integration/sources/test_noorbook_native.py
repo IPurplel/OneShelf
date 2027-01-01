@@ -7,6 +7,7 @@ from oneshelf.api.app import AppConfig, create_app
 from oneshelf.net.ech import EchClient
 from oneshelf.plugins.native.noorbook import NoorBookProvider, image_url
 from oneshelf.plugins.results import ListResult, ResourceDescriptor, Evidence
+from oneshelf.profiles.settings import ProfileSettings
 from tests.unit.plugins.native.test_noorbook import HASH
 from oneshelf.net.http import HttpResponse
 from tests.fixtures.builders import png_bytes
@@ -51,7 +52,7 @@ def test_noor_url_open_catalog_cover_and_disabled_lifecycle(tmp_path, monkeypatc
         unit_id=work['units'][0]['id']
         refused=client.post('/api/downloads',json={'unit_ids':[unit_id]})
         assert refused.status_code==422 and 'online reading' in refused.text
-        s.settings.set('global',None,'reader.auto_download.enabled',True)
+        ProfileSettings(s.conn,profile_id='first').set('reader.auto_download.enabled',True)
         engagement=client.post(f'/api/reader/units/{unit_id}/engagement',json={'fraction':1,'interacted':True})
         assert engagement.status_code==200,engagement.text
         assert s.conn.execute('SELECT count(*) FROM download_batches').fetchone()[0]==0

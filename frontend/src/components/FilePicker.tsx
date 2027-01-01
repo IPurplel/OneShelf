@@ -12,7 +12,7 @@ export function FilePicker({ label, accept, disabled = false, onChoose }: {
     {label}
     <span className="filepicker__control">
       <span className="button filepicker__button" aria-hidden="true">{t("file.choose")}</span>
-      <bdi className="filepicker__name" dir="auto" aria-live="polite">{filename ?? t("file.none")}</bdi>
+      <bdi className="filepicker__name" aria-live="polite">{filename ?? t("file.none")}</bdi>
     </span>
     <input type="file" accept={accept} className="visually-hidden" disabled={disabled}
            aria-label={label} onChange={(event) => {

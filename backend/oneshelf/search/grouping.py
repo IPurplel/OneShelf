@@ -103,7 +103,7 @@ def _library_match(conn: sqlite3.Connection, listing: LiveListing, blocked: set[
     return None
 
 
-def group_results(conn: sqlite3.Connection, listings: list[LiveListing]) -> list[ResultWork]:
+def group_results(conn: sqlite3.Connection, listings: list[LiveListing], *, profile_id: str) -> list[ResultWork]:
     blocked = _blocked_pairs(conn)
     groups: dict[tuple, ResultWork] = {}
     for listing in listings:
@@ -139,7 +139,7 @@ def group_results(conn: sqlite3.Connection, listings: list[LiveListing]) -> list
             group.cover_url = cover_path(listing.source_id, listing.cover_url)
     for group in groups.values():
         if group.cover_url is None and group.work_id:
-            group.cover_url = work_cover(conn, group.work_id)
+            group.cover_url = work_cover(conn, group.work_id, profile_id=profile_id)
     # A listing whose source offers no reading language at all (an empty `available_languages`) gives the
     # person nothing to open; unless the library already has the Work, it is not a result.
     return [group for group in groups.values() if group.provenance or group.work_id]
@@ -201,7 +201,8 @@ def persist_listing(conn: sqlite3.Connection, listing: LiveListing, *, work_id: 
             if language != "und" and len(unknown) == 1:
                 conn.execute("UPDATE source_tracks SET language = ? WHERE id = ?", (language, unknown[0]["id"]))
                 conn.execute("UPDATE follows SET language = ? WHERE track_id = ? AND NOT EXISTS (SELECT 1 FROM follows"
-                             " f WHERE f.work_id = follows.work_id AND f.language = ?)",
+                             " f WHERE f.profile_id = follows.profile_id AND f.work_id = follows.work_id"
+                             " AND f.language = ?)",
                              (language, unknown[0]["id"], language))
                 track = conn.execute("SELECT * FROM source_tracks WHERE id = ?", (unknown[0]["id"],)).fetchone()
             elif language == "und" and len(siblings) == 1:

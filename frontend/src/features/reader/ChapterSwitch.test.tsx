@@ -11,7 +11,7 @@ const UNITS = [1, 2, 3].map((n) => ({
   availability: "available", url: null, downloaded: false, formats: [], read_state: "unread", fraction: 0, read_at: null,
   integrity: "none", is_new: false }));
 const DETAILS = {
-  work: { id: "w", title: "A Work", original_title: null, creator: null, description: null, content_type: "manga",
+  work: { id: "w", title: "A Work", original_title: null, creator: null, description: null, content_type: "manhwa",
           content_type_source: "source", aliases: [] },
   shelf: { on_shelf: true, favorite: false, pinned: false, completed: false },
   follow: { following: false, preferred_source_id: null, track_id: null, language: null, last_successful_at: null },
@@ -92,7 +92,7 @@ it("shows the frame, the new title and a place for the page while a chapter has 
   fireEvent.load(await image(1));
   go(/chapter 3/i);
   expect(screen.queryByRole("img", { name: /page/i })).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("Opening the chapter");
+  expect(screen.getByText("Opening", { exact: false }).closest('[role="status"]')).not.toBeNull();
   expect(document.querySelector(".reader__unit")).toHaveTextContent("Chapter 3");
   expect(screen.getByRole("link", { name: /back/i })).toBeInTheDocument();
   open(Response.json({ reading_unit_id: "u3", pages: [{ index: 1, label: null, url: null }] }));
@@ -118,8 +118,8 @@ it("does not carry a finished chapter's end card, page or failure into the next"
   fireEvent.keyDown(window, { key: "ArrowRight" });
   expect(await screen.findByRole("region", { name: /end of chapter 1/i })).toBeInTheDocument();
   await wait(50);
-  fireEvent.click(screen.getByRole("link", { name: /read next/i }));
-  expect(screen.queryByRole("region", { name: /end of/i })).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: /^next chapter$|^next chapter(?!:)/i }));
+  expect(screen.queryByRole("region", { name: /end of chapter 1/i })).toBeNull();
   expect(screen.getByText("1 / 9")).toBeInTheDocument();
   await wait(50);
   // The card that had the focus is gone: the keyboard goes on in the pages, not at the top of the document.

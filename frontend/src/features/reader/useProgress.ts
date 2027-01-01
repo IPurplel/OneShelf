@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ApiError, api } from "@/api/client";
+import { connection } from "@/api/connection";
+import { forgetUnsaved, keepUnsaved, opened, unheard } from "./unsaved";
 
 export type ProgressState = { read_state: string; fraction: number | null; locator: unknown; revision: number };
 type Position = { fraction: number; locator: unknown };
@@ -32,7 +34,7 @@ function progressSession(unitId: string, memory?: Memory) {
     try {
       const state = await api.post<ProgressState>(path, { ...payload, revision });
       revision = state.revision;
-      if (pending === null) memory?.remember(state);
+      if (pending === null) { memory?.remember(state); forgetUnsaved(unitId); }
     } catch (error) {
       if (error instanceof ApiError && error.code === "STALE_PROGRESS") {
         // Another tab wins. Never replay a position recorded against the superseded revision.
@@ -47,9 +49,11 @@ function progressSession(unitId: string, memory?: Memory) {
         pending = null;
         due = false;
         clearTimer();
+        forgetUnsaved(unitId);
       } else {
-        // Keep the latest position for a later explicit flush; do not spin on an offline library.
+        // Keep the latest position until the library answers again; do not spin while it is away.
         pending ??= payload;
+        if (unheard(error)) keepUnsaved(unitId, { ...pending, revision });
         due = false;
       }
     } finally {
@@ -75,7 +79,9 @@ function progressSession(unitId: string, memory?: Memory) {
   const flush = () => {
     clearTimer();
     due = true;
-    if (!ready && pending !== null) void load().catch(() => {});
+    if (!ready && pending !== null) void load().catch((error) => {
+      if (pending !== null && unheard(error)) keepUnsaved(unitId, { ...pending, revision: recalled?.revision ?? null });
+    });
     else void send();
   };
   return {
@@ -111,14 +117,18 @@ export function useProgress(unitId: string, memoryOf?: (unitId: string) => Memor
     const onHidden = () => { if (document.visibilityState === "hidden") session.flush(); };
     document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", session.flush);
+    const close = opened(unitId);
+    const unsubscribe = connection.subscribe(() => { if (connection.reachable()) session.flush(); });
     return () => {
       live = false;
+      close();
+      unsubscribe();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onHidden);
       window.removeEventListener("pagehide", session.flush);
       session.flush();
     };
-  }, [session]);
+  }, [session, unitId]);
   const record = useCallback((fraction: number, locator: unknown) => session.record(fraction, locator), [session]);
   const answered = loaded?.session === session ? loaded : null;
   return { record, flush: session.flush, setRevision: session.setRevision,

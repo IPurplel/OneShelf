@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { withAccount } from "@/api/account";
+import { connection } from "@/api/connection";
+
 /** Every event the library publishes, plus the two the stream itself sends. */
 export type LiveEvent =
   | "hello" | "resync"
@@ -58,7 +61,8 @@ export function LiveProvider({ children, pollMs = POLL_MS }: { children: ReactNo
 
     const open = () => {
       if (!live) return;
-      source = new EventSource("/api/events");
+      retry = null;
+      source = new EventSource(withAccount("/api/events"));
       source.addEventListener("hello", () => setConnected(true));
       for (const type of ["download.batch", "download.job", "notifications.changed", "reader.progress",
                           "follow.changed", "follow.releases", "shelf.changed",
@@ -77,13 +81,21 @@ export function LiveProvider({ children, pollMs = POLL_MS }: { children: ReactNo
       source.onerror = () => {
         setConnected(false);
         source?.close();
+        connection.failed();                     // it may be only the stream: this asks
         retry = setTimeout(open, RECONNECT_MS);
       };
     };
 
     open();
+    // OneShelf is back after a silence: what is on the screen may be old, so read it again now, not at the next poll.
+    const forget = connection.subscribe(() => {
+      if (!connection.reachable()) return;
+      for (const [type, set] of listeners.current) for (const listener of set) listener({ polled: true, type });
+      if (retry !== null) { clearTimeout(retry); open(); }
+    });
     return () => {
       live = false;
+      forget();
       if (retry !== null) clearTimeout(retry);
       source?.close();
     };

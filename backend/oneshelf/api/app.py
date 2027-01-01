@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -31,9 +31,13 @@ from oneshelf.api.goals import router as goals_router
 from oneshelf.api.tags import router as tags_router
 from oneshelf.api.history import router as history_router
 from oneshelf.api.works import router as works_router
+from oneshelf.api.profiles import router as profiles_router
 from oneshelf.auth.policy import AccessPolicy
 from oneshelf.auth.service import RemoteAuth
 from oneshelf.auth.sessions import COOKIE_NAME
+from oneshelf.profiles.boundary import ProfileBoundaryMiddleware
+from oneshelf.profiles.service import ProfileService
+from oneshelf.profiles.sessions import ProfileSessions
 from oneshelf.backup.runner import BackupRunner
 from oneshelf.backup.service import BackupService
 from oneshelf.export.service import ExportService
@@ -66,6 +70,7 @@ from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.net.lazy_browser import LazyBrowser
 from oneshelf.plugins.bundled import sync_bundled
 from oneshelf.plugins.manager import PluginManager
+from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.plugins.registry import (RegistryError, UnavailableRegistry, parse_trusted_keys,
                                        registry_from_config)
 from oneshelf.sessions.login import LoginController
@@ -115,6 +120,8 @@ class Services:
     diagnostics: DiagnosticsStore | None = None
     discover: DiscoverService | None = None
     covers: CoverService | None = None
+    profiles: ProfileService | None = None
+    profile_sessions: ProfileSessions | None = None
 
 
 @dataclass(frozen=True)
@@ -209,6 +216,11 @@ def _remote_session_authenticator(scope) -> bool:
     return True
 
 
+def _accounts(scope) -> tuple[ProfileService, ProfileSessions] | None:
+    services = _services_of(scope)
+    return (services.profiles, services.profile_sessions) if services and services.profiles else None
+
+
 def _bundled_summary(outcomes) -> dict:
     return {
         "installed": sorted(o.plugin_id for o in outcomes if o.result in ("installed", "updated", "unchanged")),
@@ -293,7 +305,7 @@ def create_app(config: AppConfig) -> FastAPI:
         logging.getLogger("oneshelf").addHandler(diagnostics_handler)
         engine = DownloadEngine(conn, source_service, plugins, governor, settings=settings, events=app.state.bus)
         reader_cache = ReaderCache(Path(config.data_dir) / "reader-cache", Path(config.data_dir) / "cache.db")
-        reader = ReaderService(conn, source_service, reader_cache, engine, settings=settings, events=app.state.bus)
+        reader = ReaderService(conn, source_service, reader_cache, engine, events=app.state.bus)
         covers = CoverService(source_service, governor, CoverCache(Path(config.data_dir) / "cover-cache"))
         catalog = CatalogTrust(conn)
         backups = BackupService(conn, config.db_path, backup_dir=Path(config.data_dir) / "backups")
@@ -319,7 +331,9 @@ def create_app(config: AppConfig) -> FastAPI:
             settings,
             diagnostics,
             DiscoverService(conn, source_service, plugins, cache),
-            covers)
+            covers,
+            ProfileService(conn),
+            ProfileSessions(conn))
         runner = DownloadRunner(engine)
         await runner.start()
         await follow_runner.start()
@@ -388,12 +402,12 @@ def create_app(config: AppConfig) -> FastAPI:
         }
 
     @app.get("/api/events")
-    async def events(request: Request) -> StreamingResponse:
+    async def events(request: Request, who: CurrentProfile = Depends(require_profile)) -> StreamingResponse:
         bus: EventBus = app.state.bus
         if bus.subscriber_count >= EventBus.MAX_SUBSCRIBERS:
             return Response(status_code=503, content="Too many concurrent connections")
         return StreamingResponse(
-            sse_stream(bus, request.is_disconnected),
+            sse_stream(bus, request.is_disconnected, profile_id=who.id),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
@@ -413,7 +427,10 @@ def create_app(config: AppConfig) -> FastAPI:
     app.include_router(goals_router)
     app.include_router(tags_router)
     app.include_router(history_router)
+    app.include_router(profiles_router)
     _mount_web_interface(app, config.web_root)
+    # The last one added runs first: an allowed address, then the passkey for remote devices, then the account.
+    app.add_middleware(ProfileBoundaryMiddleware, accounts=_accounts)
     app.add_middleware(AccessBoundaryMiddleware, config=config.access,
                        remote_authenticator=_remote_session_authenticator,
                        config_provider=_effective_access_config, observer=_observe_client)

@@ -1,93 +1,83 @@
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
+import { usePageTitle } from "@/app/pageTitle";
+import { Button, LinkButton } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Empty } from "@/components/Empty";
 import { Icon } from "@/components/Icon";
-import { LoadingState } from "@/components/LoadingState";
+import { MenuButton } from "@/components/Menu";
+import { Notice } from "@/components/Notice";
+import { toast } from "@/components/Toast";
 import { WorkCard } from "@/components/WorkCard";
+import { ViewPicker, WorkGrid, WorkGridSkeleton } from "@/components/WorkGrid";
 import { useI18n } from "@/i18n/i18n";
+import { useWorkView } from "@/lib/workView";
+import { NameDialog } from "./MyShelves";
 import type { ShelfWork } from "./shelves";
+import "./shelf.css";
 
 /** One of your own shelves: everything on it, its name to change, and works to take off (never out of the library). */
 export function CollectionScreen() {
   const { collectionId = "" } = useParams();
-  const { t, tn, errorText, direction } = useI18n();
+  const { t, tn, errorText } = useI18n();
   const navigate = useNavigate();
-  const { data, error, reload } = useResource<{ id: string; name: string; works: ShelfWork[] }>(
-    `/api/collections/${collectionId}`);
-  const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState("");
-  const [deleting, setDeleting] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { data, error, reload } = useResource<{ id: string; name: string; works: ShelfWork[] }>(`/api/collections/${collectionId}`);
+  usePageTitle(data?.name);
+  const [view, setView] = useWorkView();
+  const [asking, setAsking] = useState<"name" | "delete" | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const act = async (call: Promise<unknown>, after?: () => void) => {
-    setProblem(null);
-    try {
-      await call;
-      after?.();
-    } catch (failure) {
-      setProblem(errorText(failure));
-    } finally {
+  const takeOff = (work: ShelfWork) => {
+    const place = `/api/collections/${collectionId}/works/${work.work_id}`;
+    const tell = (failure: unknown) => toast.error(errorText(failure));
+    api.delete(place).then(() => {
       reload();
+      toast.success(t("shelves.takenOff"), { label: t("shelves.undo"), onSelect: () => void api.post(place).then(reload, tell) });
+    }, tell);
+  };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api.delete(`/api/collections/${collectionId}`);
+      navigate("/shelf?view=shelves", { replace: true });
+    } catch (failure) {
+      toast.error(errorText(failure));
+      setBusy(false);
+      setAsking(null);
     }
   };
-  const rename = (event: FormEvent) => {
-    event.preventDefault();
-    if (!name.trim()) return;
-    void act(api.patch(`/api/collections/${collectionId}`, { name: name.trim() }), () => setRenaming(false));
-  };
 
+  const back = <Link className="screen__back" to="/shelf?view=shelves"><Icon name="back" size={20} />{t("shelves.title")}</Link>;
   if (error !== null) {
-    return <section className="screen"><p className="notice notice--problem" role="alert">{error}</p></section>;
+    return <section className="screen">{back}<Notice kind="problem" action={<Button onClick={reload}>{t("reader.retry")}</Button>}>{error === "offline" ? t("state.offline") : error}</Notice></section>;
   }
-  if (data === null) return <section className="screen"><LoadingState /></section>;
+  if (data === null) return <section className="screen">{back}<WorkGridSkeleton view={view} /></section>;
   return (
-    <section className="screen collection">
-      <Link className="collection__back" to="/shelf">
-        <span aria-hidden="true">{direction === "rtl" ? "→" : "←"}</span> {t("shelves.back")}
-      </Link>
-      {renaming ? (
-        <form className="myshelves__new" onSubmit={rename}>
-          <input className="field" aria-label={t("shelves.name")} value={name} maxLength={120}
-                 onChange={(event) => setName(event.target.value)} autoFocus />
-          <button type="submit" className="button button--primary">{t("shelves.save")}</button>
-          <button type="button" className="button" onClick={() => setRenaming(false)}>{t("common.cancel")}</button>
-        </form>
-      ) : (
-        <div className="collection__head">
-          <h1 className="screen__title" dir="auto">{data.name}</h1>
-          <button type="button" className="chip" onClick={() => { setName(data.name); setRenaming(true); }}>
-            {t("shelves.rename")}
-          </button>
-          <button type="button" className="chip chip--danger" onClick={() => setDeleting(true)}>{t("shelves.delete")}</button>
-        </div>
-      )}
-      <p className="screen__subtitle">{tn("shelves.count", data.works.length)}</p>
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
+    <section className="screen shelf">
+      {back}
+      <header className="shelf__head">
+        <h1 className="screen__title"><bdi>{data.name}</bdi></h1>
+        {data.works.length > 0 && <ViewPicker view={view} onChange={setView} />}
+        <MenuButton label={t("shelves.more", { name: data.name })} title={data.name} entries={[
+          { label: t("shelves.rename"), onSelect: () => setAsking("name") },
+          { label: t("shelves.delete"), danger: true, onSelect: () => setAsking("delete") },
+        ]} />
+      </header>
       {data.works.length === 0
-        ? <p className="cards__meta">{t("shelves.emptyShelf")}</p>
-        : <ul className="collection__works">
-            {data.works.map((work) => (
-              <li key={work.work_id} className="collection__item">
-                <WorkCard work={{ work_id: work.work_id, title: work.title, cover_url: work.cover_url,
-                                  content_type: work.content_type }} />
-                <button type="button" className="resultcard__download collection__remove"
-                        aria-label={t("shelves.remove", { title: work.title })}
-                        title={t("shelves.remove", { title: work.title })}
-                        onClick={() => void act(api.delete(`/api/collections/${collectionId}/works/${work.work_id}`))}>
-                  <Icon name="close" size={18} />
-                </button>
-              </li>
-            ))}
-          </ul>}
-      {deleting && (
-        <ConfirmDialog title={t("shelves.deleteTitle", { name: data.name })} body={t("shelves.deleteBody")}
-                       confirmLabel={t("shelves.delete")} danger onCancel={() => setDeleting(false)}
-                       onConfirm={() => void act(api.delete(`/api/collections/${collectionId}`),
-                                                 () => navigate("/shelf"))} />
-      )}
+        ? <Empty title={t("shelf.empty")} action={<LinkButton to="/shelf">{t("shelves.toShelf")}</LinkButton>}>{t("shelves.emptyShelf")}</Empty>
+        : <>
+          <p className="shelf__count">{tn("shelves.count", data.works.length)}</p>
+          <WorkGrid view={view} label={data.name}>
+            {data.works.map((work) => <WorkCard key={work.work_id} work={work} menu={[{ label: t("shelves.takeOff"), icon: "close", onSelect: () => takeOff(work) }]} />)}
+          </WorkGrid>
+        </>}
+      {asking === "name" && <NameDialog title={t("shelves.rename")} action={t("shelves.save")} was={data.name} onClose={() => setAsking(null)}
+                                        save={(name) => api.patch(`/api/collections/${collectionId}`, { name })} onSaved={reload} />}
+      {asking === "delete" && <ConfirmDialog danger busy={busy} title={t("shelves.deleteTitle", { name: data.name })} body={t("shelves.deleteBody")}
+                                             confirmLabel={t("shelves.delete")} onCancel={() => setAsking(null)} onConfirm={() => void remove()} />}
     </section>
   );
 }

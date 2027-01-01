@@ -1,0 +1,14 @@
+.quotes__book { min-inline-size: 0; max-inline-size: min(100%, 340px); }
+.quotes__book > .field { inline-size: 100%; }
+/* A marked sentence looks marked, in the colour it was given. */
+.quote { --quote: 217 191 134; }
+.quote[data-colour="green"] { --quote: 143 184 120; }
+.quote[data-colour="blue"] { --quote: 127 167 201; }
+.quote[data-colour="pink"] { --quote: 217 154 168; }
+.quote__text { margin: 0; font-family: var(--font-book); font-size: var(--text-l); line-height: 1.9; }
+.quote__text > mark { padding-block: 3px; border-radius: 3px; background: rgb(var(--quote) / 34%); color: inherit; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+[data-resolved-theme="dark"] .quote__text > mark { background: rgb(var(--quote) / 22%); }
+.quote__foot { display: flex; align-items: center; margin-block: var(--space-3) calc(-1 * var(--space-2)); margin-inline-end: calc(-1 * var(--space-2)); }
+.quote__source { display: grid; flex: 1; min-inline-size: 0; padding-inline-end: var(--space-3); }
+.quote__source > a { font-weight: 500; }
+.quote__where { display: flex; flex-wrap: wrap; column-gap: var(--space-4); color: var(--muted); font-size: var(--text-s); }

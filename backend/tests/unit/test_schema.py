@@ -140,9 +140,9 @@ def test_shelf_and_follow_are_independent(conn):
     w = add_work(conn)
     t = add_track(conn, w, "mangadex", "en", "source")
     with transaction(conn):
-        conn.execute("INSERT INTO shelf_entries (work_id, added_at) VALUES (?, ?)", (w, NOW))
+        conn.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES ('first', ?, ?)", (w, NOW))
         conn.execute(
-            "INSERT INTO follows (id, work_id, language, preferred_source_id, track_id, created_at) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO follows (profile_id, id, work_id, language, preferred_source_id, track_id, created_at) VALUES ('first', ?,?,?,?,?,?)",
             (new_id(), w, "en", "mangadex", t, NOW),
         )
     conn.execute("DELETE FROM shelf_entries WHERE work_id = ?", (w,))

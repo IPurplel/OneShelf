@@ -1,0 +1,9 @@
+.suggest, .browse { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.suggest + .browse { margin-block-start: var(--space-4); }
+/* The pick stands where the eye is already; it is one work, not a list of the page's width. */
+.suggest__one { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); justify-items: start; max-inline-size: 560px; }
+.suggest__one > .workgrid { inline-size: 100%; }
+.suggest__one .workgrid[data-view="list"] .workgrid__cell { border-block-end: 0; }
+.suggest__why, .browse__end { color: var(--muted); }
+.browse__more, .browse__end { justify-self: center; }
+.browse > .field { max-inline-size: 360px; }

@@ -1,218 +1,149 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import * as m from "motion/react-m";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
+import { useAccounts } from "@/app/accounts";
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
-import { FolderPicker } from "@/components/FolderPicker";
+import { Button, LinkButton } from "@/components/Button";
+import { Empty } from "@/components/Empty";
+import { Field, TextField } from "@/components/Field";
+import { Notice } from "@/components/Notice";
+import { Advanced } from "@/features/settings/Advanced";
+import { Choice } from "@/features/settings/Choice";
+import { Panel, Waiting } from "@/features/settings/Panel";
+import { FolderField } from "@/features/storage/StoragePanel";
 import { useI18n } from "@/i18n/i18n";
-import { TRANSITION_SLOW, useReducedMotion } from "@/lib/motion";
+import { isolate } from "@/lib/format";
 
-type Step = "welcome" | "storage" | "access_mode" | "sources" | "finish";
 type Mode = "local" | "lan" | "remote";
-
 type FirstRunState = {
   state: "pending" | "completed";
   access_mode: Mode | null;
   storage: { id: string; name: string; path: string; default: boolean }[];
   remote: { canonical_hostname: string | null; passkey_registered: boolean };
+  /** `home_networks`: where this computer and its router are, as far as it knows. Trusted only once a manager says so. */
+  network?: { trusted_networks: string[]; home_networks?: string[] };
   sources_installed: number;
 };
+/** What is being sent, so that a refusal stands beside what was refused. */
+type Part = "storage" | "access" | "finish";
+
+/** `remote` is offered only where it was chosen before: nobody can sign in from outside yet (see RemotePanel). */
+const MODES = ["local", "lan", "remote"] as const;
+const onThisDevice = () => /^(localhost|127\.|\[::1\])/.test(window.location.hostname);
+const lines = (written: string) => written.split("\n").map((line) => line.trim()).filter(Boolean);
 
 /**
- * First Run (Master §29, §32.17).
- *
- * Short on purpose, and never a gate: the library is reachable from the first moment, so every step
- * offers a way straight to it. Only the Remote path asks for a hostname, and sources are plainly
- * optional — files you already have need none.
+ * The setting up of a new OneShelf (Master §29): where it keeps books and who can reach it, on one page. What the library
+ * can find out by itself is filled in, so that an ordinary installation is one look and one press. It is never a gate. The library works from the first moment, and everything here can be changed later in the settings.
  */
-export function FirstRunScreen({ initialStep = "welcome" }: { initialStep?: Step }) {
-  const { t, tn, errorText } = useI18n();
+export function FirstRunScreen() {
+  const { t } = useI18n();
+  const { account } = useAccounts();
+  const { data, error, reload } = useResource<FirstRunState>("/api/first-run", undefined, { skip: !account.is_manager });
+  if (!account.is_manager) {
+    return <section className="screen screen--narrow"><Empty level={1} title={t("first.title")} action={<LinkButton to="/">{t("nav.home")}</LinkButton>}>{t("error.code.managerRequired")}</Empty></section>;
+  }
+  return (
+    <section className="screen screen--narrow">
+      <div><h1 className="screen__title">{t("first.title")}</h1><p className="panel__help">{t("first.help")}</p></div>
+      {data === null ? <Waiting error={error} retry={reload} height={480} /> : <Setup known={data} />}
+    </section>
+  );
+}
+
+function Setup({ known }: { known: FirstRunState }) {
+  const { t, tn, language, errorText } = useI18n();
   const navigate = useNavigate();
-  const { data, reload } = useResource<FirstRunState>("/api/first-run");
-  const [step, setStep] = useState<Step>(initialStep);
-  const [mode, setMode] = useState<Mode>("local");
-  const [path, setPath] = useState("");
-  const [name, setName] = useState("Library");
-  const [networks, setNetworks] = useState("");
-  const [hostname, setHostname] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [browsing, setBrowsing] = useState(false);
+  const [roots, setRoots] = useState(known.storage);
   const [adding, setAdding] = useState(false);
-  const existing = data?.storage ?? [];
+  const [path, setPath] = useState("");
+  const homes = known.network?.trusted_networks.length ? known.network.trusted_networks : known.network?.home_networks ?? [];
+  // The phone is what OneShelf is for, so that comes first wherever home is known.
+  const [mode, setMode] = useState<Mode>(known.access_mode ?? (onThisDevice() && homes.length === 0 ? "local" : "lan"));
+  const [networks, setNetworks] = useState(homes.join("\n"));
+  /** Numbers are asked for only where the library could not find them, or would not take them. */
+  const [asksNumbers, setAsksNumbers] = useState(homes.length === 0);
+  const [hostname, setHostname] = useState(known.remote.canonical_hostname ?? "");
+  const [refused, setRefused] = useState<{ part: Part; text: string } | null>(null);
+  const [needsPasskey, setNeedsPasskey] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (data?.access_mode) setMode(data.access_mode);
-  }, [data?.access_mode]);
+  const asksFolder = roots.length === 0 || adding;
+  const missing = [asksFolder && path.trim() === "" && t("first.missing.folder"), mode === "lan" && lines(networks).length === 0 && t("first.missing.networks"),
+    mode === "remote" && hostname.trim() === "" && t("first.missing.hostname")].filter((each) => each !== false);
+  const problem = (part: Part) => (refused?.part === part ? refused.text : null);
+  const home = roots.find((root) => root.default) ?? roots[0];
 
-  const run = async (call: Promise<unknown>, next: Step) => {
-    setProblem(null);
+  const finish = async () => {
+    if (busy || missing.length > 0) return;
+    setBusy(true);
+    setRefused(null);
+    setNeedsPasskey(false);
+    let part: Part = "storage";
     try {
-      await call;
-      reload();
-      setStep(next);
-      return true;
-    } catch (error) {
-      setProblem(errorText(error));
-      return false;
+      if (asksFolder) {
+        // The first is called "Library", and another what its folder is called.
+        const name = (roots.length > 0 && path.trim().split(/[\\/]/).filter(Boolean).at(-1)) || t("first.storage.default");
+        const added = await api.post<FirstRunState["storage"][number]>("/api/first-run/storage", { name: name.slice(0, 100), path: path.trim() });
+        // Kept, so that a refusal further on does not add the same folder twice.
+        setRoots([...roots, added]);
+        setAdding(false);
+      }
+      part = "access";
+      const state = await api.post<FirstRunState>("/api/first-run/access-mode", {
+        mode, trusted_networks: mode === "lan" ? lines(networks) : undefined, canonical_hostname: mode === "remote" ? hostname.trim() : undefined,
+      });
+      part = "finish";
+      // From outside, OneShelf opens to a passkey only, so there has to be one before this is done.
+      if (mode === "remote" && !state.remote.passkey_registered) setNeedsPasskey(true);
+      else {
+        await api.post("/api/first-run/finish");
+        navigate("/");
+      }
+    } catch (failure) {
+      setRefused({ part, text: errorText(failure) });
+      if (part === "access") setAsksNumbers(true);
     }
+    setBusy(false);
   };
 
-  const reduced = useReducedMotion();
+  const numbers = (
+    <Field label={t("first.access.networks")} hint={t("first.access.networksHint")} problem={problem("access")}>
+      {(wiring) => <textarea {...wiring} className="field field--area" dir="ltr" rows={2} spellCheck={false} value={networks} onChange={(event) => setNetworks(event.target.value)} />}
+    </Field>
+  );
   return (
-    <section className="firstrun">
-      <m.div className="firstrun__panel paper"
-        initial={reduced ? false : { opacity: 0, scale: 0.97 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={TRANSITION_SLOW}
-      >
-        {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
+    <form className="stack" noValidate onSubmit={(event) => { event.preventDefault(); void finish(); }}>
+      <Panel title={t("first.storage.title")} help={asksFolder ? t("first.storage.help") : undefined}>
+        {asksFolder ? <>
+          <FolderField label={t("storage.folder")} value={path} onChange={setPath} problem={problem("storage")} />
+          {adding && <div className="panel__actions"><Button onClick={() => setAdding(false)}>{t("first.storage.keep")}</Button></div>}
+        </> : <>
+          <p>{t("first.storage.ready", { name: isolate(home?.name ?? "") })}</p>
+          <p className="panel__help"><bdi className="literal-path" dir="ltr">{home?.path}</bdi></p>
+          <div className="panel__actions"><Button onClick={() => setAdding(true)}>{t("first.storage.another")}</Button></div>
+        </>}
+      </Panel>
 
-        {step === "welcome" && (
-          <>
-            <h1 className="firstrun__title display">{t("first.welcome")}</h1>
-            <p className="firstrun__lede">{t("first.tagline")}</p>
-            <div className="firstrun__actions">
-              <button type="button" className="button button--primary" onClick={() => setStep("storage")}>
-                {t("first.continue")}
-              </button>
-              <Link className="button" to="/">{t("first.skip")}</Link>
-            </div>
-          </>
-        )}
+      <Panel title={t("first.access.title")}>
+        <Choice label={t("first.access.choose")} value={mode} onChange={setMode}
+                options={MODES.filter((each) => each !== "remote" || known.access_mode === "remote").map((each) => ({ value: each, label: t(`first.access.${each}`), hint: t(`first.access.${each}Help`) }))} />
+        {mode === "local" && !onThisDevice() && <Notice kind="problem">{t("first.access.localWarning")}</Notice>}
+        {mode === "lan" && (asksNumbers ? <>{homes.length === 0 && <p className="panel__help">{t("first.access.networksNone")}</p>}{numbers}</>
+          : <Advanced label={t("first.access.networks")}>{numbers}</Advanced>)}
+        {mode === "remote" && <TextField label={t("remote.host")} hint={t("remote.hostHelp")} problem={problem("access")} dir="ltr" inputMode="url" autoCapitalize="none" spellCheck={false} value={hostname} onChange={setHostname} />}
+        {mode === "local" && problem("access") && <Notice kind="problem">{problem("access")}</Notice>}
+      </Panel>
 
-        {step === "storage" && existing.length > 0 && !adding && (
-          <>
-            <h1 className="firstrun__title display">{t("first.storage.title")}</h1>
-            <p className="firstrun__lede">{t("first.storage.ready", { path: existing.find((r) => r.default)?.path ?? existing[0]!.path })}</p>
-            <div className="firstrun__actions">
-              <button type="button" className="button" onClick={() => setStep("welcome")}>{t("first.back")}</button>
-              <button type="button" className="button button--primary" onClick={() => setStep("access_mode")}>
-                {t("first.continue")}
-              </button>
-              <button type="button" className="button" onClick={() => setAdding(true)}>{t("first.storage.another")}</button>
-            </div>
-          </>
-        )}
-
-        {step === "storage" && (existing.length === 0 || adding) && (
-          <>
-            <h1 className="firstrun__title display">{t("first.storage.title")}</h1>
-            <p className="firstrun__lede">{t("first.storage.help")}</p>
-            <label className="field__label">
-              {t("first.storage.field")}
-              <input type="text" className="field" value={path} onChange={(event) => setPath(event.target.value)} />
-            </label>
-            {/* The location must already exist on the server: choosing it beats typing a path from memory. */}
-            <button type="button" className="button" onClick={() => setBrowsing(true)}>{t("storage.browse")}</button>
-            {browsing && <FolderPicker onSelect={(selected) => { setPath(selected); setBrowsing(false); }}
-                                       onClose={() => setBrowsing(false)} />}
-            <label className="field__label">
-              {t("first.storage.name")}
-              <input type="text" className="field" value={name} onChange={(event) => setName(event.target.value)} />
-            </label>
-            <div className="firstrun__actions">
-              <button type="button" className="button" onClick={() => setStep("welcome")}>{t("first.back")}</button>
-              <button type="button" className="button button--primary"
-                      onClick={() => void run(api.post("/api/first-run/storage", { name, path }), "access_mode")}>
-                {t("first.continue")}
-              </button>
-              <Link className="button" to="/">{t("first.skip")}</Link>
-            </div>
-          </>
-        )}
-
-        {step === "access_mode" && (
-          <>
-            <h1 className="firstrun__title display">{t("first.access.title")}</h1>
-            <fieldset className="panel__group" role="radiogroup" aria-label={t("first.access.title")}>
-              {(["local", "lan", "remote"] as Mode[]).map((candidate) => (
-                <label key={candidate} className="panel__choice">
-                  <input type="radio" name="mode" value={candidate} checked={mode === candidate}
-                         onChange={() => setMode(candidate)} />
-                  <span>
-                    <span className="panel__choiceTitle">{t(`first.access.${candidate}` as const)}</span>
-                    <span className="panel__choiceHelp">{t(`first.access.${candidate}Help` as const)}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-
-            {mode === "lan" && (
-              <label className="field__label">
-                {t("first.access.networks")}
-                <textarea className="field field--area" value={networks} rows={3}
-                          onChange={(event) => setNetworks(event.target.value)} />
-              </label>
-            )}
-
-            {mode === "remote" && (
-              <label className="field__label">
-                {t("first.access.hostname")}
-                <input type="text" className="field" value={hostname}
-                       onChange={(event) => setHostname(event.target.value)} />
-              </label>
-            )}
-
-            <div className="firstrun__actions">
-              <button type="button" className="button" onClick={() => setStep("storage")}>{t("first.back")}</button>
-              <button type="button" className="button button--primary"
-                      onClick={() => void run(api.post("/api/first-run/access-mode", {
-                        mode,
-                        trusted_networks: mode === "lan"
-                          ? networks.split("\n").map((line) => line.trim()).filter(Boolean) : undefined,
-                        canonical_hostname: mode === "remote" ? hostname.trim() : undefined,
-                      }), "sources")}>
-                {t("first.continue")}
-              </button>
-            </div>
-          </>
-        )}
-
-        {step === "sources" && (
-          <>
-            <h1 className="firstrun__title display">{t("first.sources.title")}</h1>
-            <p className="firstrun__lede">
-              {data !== null && data.sources_installed > 0
-                ? tn("first.sources.included", data.sources_installed)
-                : t("first.sources.body")}
-            </p>
-            <div className="firstrun__actions">
-              <Link className="button" to="/sources">{t("nav.sources")}</Link>
-              <button type="button" className="button button--primary" onClick={() => setStep("finish")}>
-                {t("first.continue")}
-              </button>
-            </div>
-          </>
-        )}
-
-        {step === "finish" && data?.access_mode === "remote" && !data.remote.passkey_registered && (
-          <>
-            {/* Remote setup cannot finish without a passkey, and a passkey is registered from Remote access:
-                send the person there instead of offering a Finish button that can only be refused. */}
-            <h1 className="firstrun__title display">{t("first.remote.title")}</h1>
-            <p className="firstrun__lede">{t("first.remote.body")}</p>
-            <div className="firstrun__actions">
-              <Link className="button button--primary" to="/settings/remote">{t("first.remote.go")}</Link>
-              <button type="button" className="button" onClick={() => setStep("access_mode")}>{t("first.back")}</button>
-            </div>
-          </>
-        )}
-
-        {step === "finish" && !(data?.access_mode === "remote" && !data.remote.passkey_registered) && (
-          <>
-            <h1 className="firstrun__title display">{t("first.finish.title")}</h1>
-            <p className="firstrun__lede">{t("first.finish.body")}</p>
-            <div className="firstrun__actions">
-              <button type="button" className="button button--primary"
-                      onClick={() => void run(api.post("/api/first-run/finish"), "finish")
-                        .then((ok) => { if (ok) navigate("/"); })}>
-                {t("first.finish.go")}
-              </button>
-            </div>
-          </>
-        )}
-      </m.div>
-    </section>
+      <p className="panel__help">{known.sources_installed > 0 ? tn("first.sources.included", known.sources_installed) : t("first.sources.none")}</p>
+      {needsPasskey && <Notice title={t("first.passkey.title")} action={<LinkButton variant="primary" to="/settings/advanced#remote">{t("first.passkey.go")}</LinkButton>}>{t("first.passkey.body")}</Notice>}
+      {problem("finish") && <Notice kind="problem">{problem("finish")}</Notice>}
+      <div className="panel__actions panel__actions--last">
+        {missing.length > 0 && <p id="first-missing">{t("first.missing", { what: new Intl.ListFormat(language).format(missing) })}</p>}
+        <LinkButton to="/">{t("first.skip")}</LinkButton>
+        <Button type="submit" variant="primary" busy={busy} disabled={missing.length > 0} aria-describedby={missing.length > 0 ? "first-missing" : undefined}>{t("first.finish")}</Button>
+      </div>
+    </form>
   );
 }

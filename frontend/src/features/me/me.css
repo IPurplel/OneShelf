@@ -1,0 +1,48 @@
+/* Who you are, and everything that is yours. On a desk your book stands beside it all. */
+.me { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; inline-size: min(100%, 1120px); margin-inline: auto; }
+.me--plain { inline-size: min(100%, 760px); }
+.me__rest { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); min-inline-size: 0; }
+.me__who { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-inline-size: 0; }
+.me__book { display: grid; justify-items: center; }
+.me__book > .ledge { inline-size: 100%; }
+.me__words { text-align: center; min-inline-size: 0; }
+.me__role { color: var(--muted); font-size: var(--text-s); }
+@media (min-width: 900px) {
+  .me:not(.me--plain) { grid-template-columns: 300px minmax(0, 1fr); gap: var(--space-6); }
+  .me__who { position: sticky; inset-block-start: calc(var(--topbar) + var(--space-5)); }
+}
+/* In the hand the book and the name share a line, so the reading below is in sight. */
+@media (max-width: 899px) {
+  .me__who { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-5); }
+  .me__book { inline-size: 120px; }
+  .me__book .accountbook { inline-size: 84px; block-size: 112px; }
+  .me__words { text-align: start; }
+  .me__actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); }
+  .me__actions > li { background: var(--surface); }
+  .me__actions > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .me__actions > * + * > .links__link { border: 0; }
+  .me__actions .links__link { block-size: 100%; gap: var(--space-3); padding-inline: var(--space-4); }
+}
+
+.me__reading { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding-block-end: var(--space-2); }
+.me__reading > .links { margin-inline: calc(-1 * var(--space-5)); border-radius: 0; border-block-start: 1px solid var(--line); }
+@media (max-width: 599px) { .me__reading > .links { margin-inline: calc(-1 * var(--space-4)); } .me__reading .links__link { padding-inline: var(--space-4); } }
+
+.reading { display: grid; gap: var(--space-5) var(--space-6); grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
+.reading--waiting { min-block-size: 190px; }
+@media (max-width: 623px) { .reading--waiting { min-block-size: 350px; } }
+.reading__part { display: grid; gap: var(--space-2); align-content: start; min-inline-size: 0; }
+.reading__figure { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-l); font-weight: 600; font-variant-numeric: tabular-nums; }
+.reading__figure > svg { flex: none; color: var(--mark); }
+.reading__note { color: var(--muted); max-inline-size: 46ch; }
+.reading__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-1); }
+
+/* The ledge runs under all seven days; a day with reading has its book on it. */
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); max-inline-size: 340px; }
+.week__day { display: grid; justify-items: center; }
+.week__book { display: block; inline-size: 60%; max-inline-size: 26px; block-size: 46px; }
+.week__day[data-read] > .week__book { border-radius: 3px 3px 0 0; background: var(--pine); box-shadow: inset 4px 0 0 -2px rgb(255 255 255 / 30%); }
+.week__day[data-read]:nth-child(2n) > .week__book { block-size: 38px; margin-block-start: 8px; }
+.week__day[data-read]:nth-child(3n) > .week__book { block-size: 42px; margin-block-start: 4px; }
+.week__name { inline-size: 100%; padding-block-start: 6px; border-block-start: var(--ledge-size) solid var(--ledge); color: var(--muted); font-size: var(--text-s); text-align: center; }
+.week__day[data-today] > .week__name { border-block-start-color: var(--mark); color: var(--ink); font-weight: 600; }

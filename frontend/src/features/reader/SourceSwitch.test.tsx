@@ -19,7 +19,7 @@ const READER_SETTINGS = {
 
 const WORK = {
   work: { id: "w1", title: "The Irregular Chronicle", original_title: null, creator: null, description: null,
-          content_type: "manga", content_type_source: "source", aliases: [] },
+          content_type: "manhwa", content_type_source: "source", aliases: [] },
   shelf: { on_shelf: true, favorite: false, pinned: false, completed: false },
   follow: { following: false, preferred_source_id: null, track_id: null, language: null, last_successful_at: null },
   tracks: [{ id: "t1", source_id: "source-a", language: "en", kind: "source", availability: "available",
@@ -74,7 +74,8 @@ it("says which source and language this unit is being read from", async () => {
   renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
   await screen.findAllByRole("img", { name: /page \d/i });
 
-  expect(await screen.findByTestId("reader-source")).toHaveTextContent(/English · source-a/);
+  await user().click(screen.getByRole("button", { name: /^more$/i }));
+  expect(screen.getByRole("menuitem", { name: /change source/i })).toHaveTextContent(/In English from source-a/);
 });
 
 it("offers another source's copy of this unit without ever claiming the same page", async () => {
@@ -84,15 +85,14 @@ it("offers another source's copy of this unit without ever claiming the same pag
   await screen.findAllByRole("img", { name: /page \d/i });
 
   await u.click(screen.getByRole("button", { name: /more/i }));
-  await u.click(screen.getByRole("button", { name: /change source/i }));
+  await u.click(screen.getByRole("menuitem", { name: /change source/i }));
 
   const panel = screen.getByRole("dialog", { name: /change source/i });
-  expect(panel).toHaveTextContent(/page layouts may differ/i);
+  expect(await within(panel).findByText(/may have cut its pages differently/i)).toBeInTheDocument();
   expect(within(panel).getByRole("button", { name: /start this chapter/i })).toBeInTheDocument();
 
-  const approximate = within(panel).getByRole("button", { name: /try approximate position/i });
+  const approximate = within(panel).getByRole("button", { name: /about where i am/i });
   expect(approximate).toBeInTheDocument();
-  expect(panel).toHaveTextContent(/approximate/i);
   expect(panel).not.toHaveTextContent(/same page|exact/i);
 });
 
@@ -103,11 +103,11 @@ it("says so plainly when the other source's copy cannot be found, and offers its
   await screen.findAllByRole("img", { name: /page \d/i });
 
   await u.click(screen.getByRole("button", { name: /more/i }));
-  await u.click(screen.getByRole("button", { name: /change source/i }));
+  await u.click(screen.getByRole("menuitem", { name: /change source/i }));
 
   const panel = screen.getByRole("dialog", { name: /change source/i });
-  expect(panel).toHaveTextContent(/could not find this chapter/i);
-  expect(within(panel).queryByRole("button", { name: /try approximate position/i })).toBeNull();
+  expect(await within(panel).findByText(/could not find this chapter/i)).toBeInTheDocument();
+  expect(within(panel).queryByRole("button", { name: /about where i am/i })).toBeNull();
   expect(within(panel).getByRole("link", { name: /open on source-b/i }))
     .toHaveAttribute("href", "/works/w1?track=t2");
 });
@@ -118,9 +118,9 @@ it("hides the bars until they are summoned, in the minimal control mode", async 
   renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
   await screen.findAllByRole("img", { name: /page \d/i });
 
-  await u.click(screen.getByRole("button", { name: /reader settings/i }));
-  const settings = screen.getByRole("dialog", { name: /reader settings/i });
-  await u.click(within(settings).getByRole("radio", { name: /minimal/i }));
+  await u.click(screen.getByRole("button", { name: /reading settings/i }));
+  const settings = screen.getByRole("dialog", { name: /reading settings/i });
+  await u.click(within(settings).getByRole("switch", { name: /keep the bars away/i }));
   await u.keyboard("{Escape}");
 
   const bar = screen.getByRole("toolbar", { name: /reading controls/i });
@@ -140,17 +140,17 @@ it("shows the centre-tap hint once, and never again", async () => {
   const first = renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
   await screen.findAllByRole("img", { name: /page \d/i });
 
-  await u.click(screen.getByRole("button", { name: /reader settings/i }));
-  await u.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-    .getByRole("radio", { name: /minimal/i }));
+  await u.click(screen.getByRole("button", { name: /reading settings/i }));
+  await u.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+    .getByRole("switch", { name: /keep the bars away/i }));
   await u.keyboard("{Escape}");
-  expect(screen.getByText(/tap.*center.*to show the controls/i)).toBeInTheDocument();
+  expect(screen.getByText(/press the middle to show the controls/i)).toBeInTheDocument();
 
   first.unmount();
   stub();
   renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
   await screen.findAllByRole("img", { name: /page \d/i });
-  expect(screen.queryByText(/tap.*center.*to show the controls/i)).toBeNull();
+  expect(screen.queryByText(/press the middle to show the controls/i)).toBeNull();
 });
 
 it("holds each page's place while it loads, rather than collapsing the strip", async () => {

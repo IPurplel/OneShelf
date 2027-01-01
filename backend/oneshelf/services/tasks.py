@@ -61,7 +61,8 @@ class TaskRegistry:
             task.result = {"error": {"code": "TASK_FAILED", "message": f"{type(exc).__name__}: {exc}"}}
         task.finished_at = utcnow_iso()
         if self.events is not None:
-            self.events.publish("task.finished", {"task_id": task.id, "kind": task.kind, "state": task.state})
+            self.events.publish("task.finished", {"task_id": task.id, "kind": task.kind, "state": task.state},
+                                profile_id=None)
 
     def get(self, task_id: str) -> Task | None:
         return self._tasks.get(task_id)

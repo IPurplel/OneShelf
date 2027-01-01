@@ -41,9 +41,12 @@ def lan(app):
 
 
 @pytest.fixture
-def remote(app):
-    with TestClient(app, client=REMOTE_PEER) as client:
-        yield client
+def remote(app, lan):
+    """Another device on the same running application. Entering a second client would start the application twice,
+    with two event loops writing through one connection."""
+    client = TestClient(app, client=REMOTE_PEER)
+    client.portal = lan.portal
+    return client
 
 
 @pytest.fixture
@@ -78,6 +81,23 @@ def test_sign_in_options_retains_the_per_peer_request_limit(lan, remote, authent
     refused = remote.post("/api/auth/sign-in/options")
     assert refused.status_code == 429
     assert int(refused.headers["Retry-After"]) > 0
+
+
+def test_behind_the_lan_proxy_each_device_has_its_own_budget(tmp_path, monkeypatch):
+    """The bundled nginx connects from one address. One guessing device must not lock the household out."""
+    monkeypatch.setattr("oneshelf.api.rate_limit._recovery_limiter", RateLimiter(window_seconds=60, max_requests=3))
+    app = create_app(AppConfig.from_env({
+        "ONESHELF_DATA_DIR": str(tmp_path / "data"), "ONESHELF_ALLOWED_HOSTS": "testserver",
+        "ONESHELF_TRUSTED_NETWORKS": "192.168.1.0/24", "ONESHELF_TRUSTED_PROXIES": "127.0.0.2/32"}))
+
+    def recover(address):
+        return client.post("/api/auth/lan-recovery", headers={"X-Forwarded-For": address}).status_code
+
+    with TestClient(app, client=("127.0.0.2", 51000)) as client:
+        assert [recover("192.168.1.66") for _ in range(4)] == [200, 200, 200, 429]
+        assert recover("192.168.1.10") == 200
+    with TestClient(app, client=("192.168.1.77", 51000)) as client:       # not a proxy: what it claims is ignored
+        assert [recover(f"192.168.1.{n}") for n in range(4)] == [200, 200, 200, 429]
 
 
 def test_i70_network_update_is_atomic_when_one_field_is_invalid(lan, app):
@@ -162,6 +182,22 @@ def test_sign_out_only_ends_the_current_session(lan, remote, authenticator):
     assert remote.get("/api/health").status_code == 401
 
 
+def test_a_new_sign_in_closes_the_account_of_whoever_came_in_before(lan, remote, authenticator):
+    """One passkey for the family, one browser away from home: the next person chooses their own account."""
+    enrol(lan, authenticator)
+    account = {"name": "Mona", "icon": "cat", "color": "rose", "password": "mona reads 1"}
+    assert lan.post("/api/profiles/setup", json=account).status_code == 200
+    sign_in(remote, authenticator)
+    assert remote.post("/api/profiles/first/select", json={"password": "mona reads 1"}).status_code == 200
+    hers = remote.cookies["oneshelf_profile"]
+    assert remote.get("/api/profiles").json()["current"] == "first"
+
+    assert sign_in(remote, authenticator).status_code == 200
+    assert remote.get("/api/profiles").json()["current"] is None and "oneshelf_profile" not in remote.cookies
+    remote.cookies.set("oneshelf_profile", hers)
+    assert remote.get("/api/shelf").status_code == 401            # ended here too, not only forgotten by the browser
+
+
 def test_lan_recovery_resets_remote_auth_and_says_so(lan, remote, authenticator):
     enrol(lan, authenticator)
     sign_in(remote, authenticator)
@@ -188,10 +224,14 @@ def test_cross_site_requests_are_refused(lan, authenticator):
     assert blocked.status_code == 403 and blocked.json()["error"]["code"] == "CROSS_ORIGIN_REQUEST"
 
 
-def test_first_run_is_short_and_never_blocks_home(lan, tmp_path):
+def test_first_run_is_short_and_never_blocks_home(lan, tmp_path, monkeypatch):
+    monkeypatch.setattr("oneshelf.auth.policy.home_networks", lambda: ["192.168.5.0/24"])
     assert lan.get("/api/health").status_code == 200                  # nothing is gated on first run
     state = lan.get("/api/first-run").json()
     assert state["state"] == "pending" and state["steps"][0]["id"] == "welcome"
+    # Proposed to whoever sets this up, and trusted only once they say so.
+    assert state["network"]["home_networks"] == ["192.168.5.0/24"]
+    assert state["network"]["trusted_networks"] == ["192.168.1.0/24"]
 
     (tmp_path / "library").mkdir()
     storage = lan.post("/api/first-run/storage", json={"name": "Library", "path": str(tmp_path / "library")})

@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 
+import { usePageTitle } from "@/app/pageTitle";
 import { useResource } from "@/api/useApi";
+import { Empty } from "@/components/Empty";
+import { useChapterName } from "@/features/work/chapterName";
+import { useSeen } from "@/features/work/useSeen";
 import { useI18n } from "@/i18n/i18n";
+import { BackToWork, KindOfWork } from "./BackToWork";
 import { BookReader } from "./BookReader";
 import { chapters } from "./chapterMemory";
 import { DownloadToRead } from "./DownloadToRead";
 import { ReaderScreen } from "./ReaderScreen";
-import { ReaderWaiting } from "./ReaderWaiting";
+import { CannotRead, ReaderSays, ReaderWaiting } from "./ReaderWaiting";
 import { workLink } from "./links";
+import { neighbours } from "./neighbours";
 import { knownContext, type UnitContext } from "./unitContext";
 import { useWorkDetails } from "./useWorkDetails";
+import "@/styles/reading-fonts.css";
+import "./reader.css";
 
 /**
  * Resolve old unit-only links as well as explicit work/track links before selecting a reader.
@@ -28,6 +36,7 @@ function ResolveUnit({ unitId, workId: linkedWork, trackId: linkedTrack }: {
   unitId: string; workId: string | null; trackId: string | null;
 }) {
   const { t } = useI18n();
+  const names = useChapterName();
   const [search] = useSearchParams();
   const requestedFormat = search.get("format");
   // A link that names its Work (every link the app makes) lets the Work be read alongside the unit's context
@@ -42,67 +51,67 @@ function ResolveUnit({ unitId, workId: linkedWork, trackId: linkedTrack }: {
   const workId = linkedWork ?? context?.work_id ?? null;
   const trackId = linkedTrack ?? context?.track_id ?? null;
   const work = useWorkDetails(workId, trackId, unitId);
+  useSeen(work.data);
   useLayoutEffect(() => (workId === null ? undefined : chapters.hold(workId)), [workId]);
   useEffect(() => { if (asked.data !== null) chapters.learn(asked.data); }, [asked.data]);
   // What was worked out turned out not to open: from here on the library's own answer about this chapter counts.
   const doubt = useCallback(() => setDoubted(unitId), [unitId]);
 
-  const back = workLink(workId ?? "", trackId);
-  if (context === null && asked.error !== null) return <Unavailable message={asked.error} back={back} retry={asked.reload} />;
-  // The source lists this book but lets OneShelf neither show nor download it: its own page is the offer.
-  if (context?.kind === "external") return <ExternalOnly url={context.url ?? null} back={back} />;
   const unit = work.data?.units.find((candidate) => candidate.id === unitId);
-  if (unit === undefined && work.error !== null) return <Unavailable message={work.error} back={back} retry={work.reload} />;
-  if (unit === undefined && work.data !== null && work.settled) {
-    return <Unavailable message={t("reader.unitUnavailable")} back={back} retry={work.reload} />;
-  }
-  if (context === null || work.data === null || unit === undefined || workId === null || trackId === null) {
-    return <ReaderWaiting title={work.data?.work.title} unit={unit?.title} back={back} />;
-  }
-  const { formats } = context;
-  if (formats.length === 0 && work.data.tracks?.some(track => track.id === trackId && track.kind === "source"
-      && track.listing_id === null && track.availability === "unavailable")) {
-    return <section className="screen">
-      <p className="notice notice--problem" role="alert">{t("work.track.archived")}</p>
-      <Link className="button" to={back}>{t("reader.backToWork")}</Link>
-    </section>;
-  }
-  const book = (format: "epub" | "pdf" | "text") =>
-    <BookReader key={unitId} unitId={unitId} format={format} workId={workId} trackId={trackId} />;
-  const pages = <ReaderScreen unitId={unitId} workId={workId} trackId={trackId} details={work.data}
-                              onPagesFailed={doubt} onRefreshWork={work.reload} />;
-  if (requestedFormat && formats.includes(requestedFormat)) {
-    if (requestedFormat === "epub" || requestedFormat === "pdf" || requestedFormat === "text") return book(requestedFormat);
-    if (requestedFormat === "cbz") return pages;
-  }
-  if (formats.includes("epub")) return book("epub");
-  if (formats.includes("pdf")) return book("pdf");
-  // A text unit is read in the Book Reader, downloaded or not: it has no pages to show (plugin API 1.2).
-  if (context.kind === "text" || formats.includes("text")) return book("text");
-  // A download-only source has no pages to show: the book is read from its file (plugin without `reader`).
-  if (context.kind === "download") {
-    return <DownloadToRead key={unitId} unitId={unitId} workId={workId} trackId={trackId}
-                           download={context.download ?? { state: null, error: null }} onChange={asked.reload} />;
-  }
-  return pages;
+  const workTitle = work.data?.work.title;
+  usePageTitle(unit?.title && unit.title !== workTitle ? `${unit.title} | ${workTitle}` : workTitle);
+
+  // A book that is one file is named by its work alone.
+  const unitName = unit === undefined || unit.title === workTitle ? null : names.full(unit);
+  const back = workLink(workId ?? "", trackId);
+  const about = { title: workTitle, unit: unitName, back };
+  const content = () => {
+    if (context === null && asked.error !== null) return <CannotRead {...about} message={asked.error} retry={asked.reload} />;
+    // The source lists this book but lets OneShelf neither show nor download it: its own page is the offer.
+    if (context?.kind === "external") return <ExternalOnly url={context.url ?? null} about={about} />;
+    if (unit === undefined && work.error !== null) return <CannotRead {...about} message={work.error} retry={work.reload} />;
+    if (unit === undefined && work.data !== null && work.settled) {
+      return <CannotRead {...about} message={t("reader.unitUnavailable")} retry={work.reload} />;
+    }
+    if (context === null || work.data === null || unit === undefined || workId === null || trackId === null) {
+      return <ReaderWaiting {...about} />;
+    }
+    const { formats } = context;
+    if (formats.length === 0 && work.data.tracks?.some(track => track.id === trackId && track.kind === "source"
+        && track.listing_id === null && track.availability === "unavailable")) {
+      return <ReaderSays {...about}><div role="alert">
+        <Empty title={t("work.track.archived")} action={<BackToWork primary to={back} />} />
+      </div></ReaderSays>;
+    }
+    const book = (format: "epub" | "pdf" | "text") =>
+      <BookReader key={unitId} unitId={unitId} format={format} workId={workId} trackId={trackId}
+                  title={work.data!.work.title} chapter={unitName} {...neighbours(work.data!.units, unitId)} />;
+    const pages = <ReaderScreen unitId={unitId} workId={workId} trackId={trackId} details={work.data}
+                                onPagesFailed={doubt} onRefreshWork={work.reload} />;
+    if (requestedFormat && formats.includes(requestedFormat)) {
+      if (requestedFormat === "epub" || requestedFormat === "pdf" || requestedFormat === "text") return book(requestedFormat);
+      if (requestedFormat === "cbz") return pages;
+    }
+    if (formats.includes("epub")) return book("epub");
+    if (formats.includes("pdf")) return book("pdf");
+    // A text unit is read in the Book Reader, downloaded or not: it has no pages to show (plugin API 1.2).
+    if (context.kind === "text" || formats.includes("text")) return book("text");
+    // A download-only source has no pages to show: the book is read from its file (plugin without `reader`).
+    if (context.kind === "download") {
+      return <DownloadToRead key={unitId} title={workTitle ?? ""} unitId={unitId} workId={workId} trackId={trackId}
+                             download={context.download ?? { state: null, error: null }} onChange={asked.reload} />;
+    }
+    return pages;
+  };
+  return <KindOfWork.Provider value={work.data?.work.content_type ?? null}>{content()}</KindOfWork.Provider>;
 }
-function ExternalOnly({ url, back }: { url: string | null; back: string }) {
+type About = { title?: string; unit: string | null; back: string };
+function ExternalOnly({ url, about }: { url: string | null; about: About }) {
   const { t } = useI18n();
-  return <section className="screen">
-    <h1 className="screen__title">{t("reader.external.title")}</h1>
-    <p className="screen__subtitle">{t("reader.external.body")}</p>
-    <div className="firstrun__actions">
-      {url && <a className="button button--primary" href={url} target="_blank" rel="noopener noreferrer">
-        {t("reader.external.open")}</a>}
-      <Link className="button" to={back}>{t("reader.backToWork")}</Link>
-    </div>
-  </section>;
-}
-function Unavailable({ message, back, retry }: { message: string; back: string; retry: () => void }) {
-  const { t } = useI18n();
-  return <section className="screen">
-    <p className="notice notice--problem" role="alert">{message === "offline" ? t("state.offline") : message}</p>
-    <button className="button" type="button" onClick={retry}>{t("reader.retry")}</button>
-    <Link className="button" to={back}>{t("reader.backToWork")}</Link>
-  </section>;
+  return <ReaderSays {...about}>
+    <Empty title={t("reader.external.title")} action={<>
+      {url && <a className="button button--primary button--large" href={url} target="_blank" rel="noopener noreferrer">{t("reader.external.open")}</a>}
+      <BackToWork to={about.back} />
+    </>}>{t("reader.external.body")}</Empty>
+  </ReaderSays>;
 }

@@ -1,0 +1,260 @@
+/* The page is everything: around it black, grey or white, and two slim bars that come and go. */
+.reader { position: fixed; inset: 0; display: flex; flex-direction: column; background: #000; color: var(--ink); --bar: 56px; }
+.reader--dark { background: #1d1d1d; }
+.reader--white { background: #fff; }
+.reader--plain { background: var(--ground); }
+
+.reader__bar { position: absolute; inset-inline: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-1);
+  padding-inline: max(var(--space-2), env(safe-area-inset-left, 0px)) max(var(--space-2), env(safe-area-inset-right, 0px));
+  background: var(--surface); color: var(--ink); transition: transform 160ms ease-out, visibility 160ms; }
+.reader__bar--top { top: 0; min-block-size: calc(var(--bar) + env(safe-area-inset-top, 0px)); padding-block-start: env(safe-area-inset-top, 0px);
+  border-block-end: 1px solid var(--line); }
+.reader__bar--bottom { bottom: 0; min-block-size: calc(var(--bar) + env(safe-area-inset-bottom, 0px)); padding-block-end: env(safe-area-inset-bottom, 0px);
+  border-block-start: 1px solid var(--line); }
+.reader__bar[data-hidden="true"] { visibility: hidden; transform: translateY(-100%); }
+.reader__bar--bottom[data-hidden="true"] { transform: translateY(100%); }
+.reader__bar .iconbutton { flex: none; }
+.reader__bar .iconbutton[aria-pressed="true"] { color: var(--mark-ink); }
+.reader__bar .iconbutton[aria-pressed="true"] svg { fill: currentColor; }
+
+/* Title over chapter, both cut short rather than wrapped: the bar stays one row on every screen. */
+.reader__heading { flex: 1; min-inline-size: 0; display: grid; padding-inline: var(--space-1); line-height: 1.35; }
+.reader__title, .reader__unit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader__title { font-size: var(--text-m); font-weight: 600; }
+.reader__unit { color: var(--muted); font-size: var(--text-s); }
+
+/* Back, where you are, on: laid in the direction the pages lie. */
+.reader__way { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--space-1); max-inline-size: 880px; margin-inline: auto; }
+.reader__way[dir="ltr"] .icon--flip { transform: none; }
+.reader__way[dir="rtl"] .icon--flip { transform: scaleX(-1); }
+.reader__step { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); flex: none; min-inline-size: 44px; block-size: 44px;
+  padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; font-size: var(--text-m); text-decoration: none; cursor: pointer; }
+.reader__step:hover:not(:disabled) { background: var(--hover); }
+.reader__step:disabled { opacity: 0.4; cursor: default; }
+.reader__stepWord { display: none; }
+@media (min-width: 900px) { .reader__stepWord { display: inline; } .reader__step { padding-inline: var(--space-2); } }
+.reader__counter { flex: none; min-inline-size: 6ch; text-align: center; color: var(--muted); font-size: var(--text-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reader__slider { flex: 1; min-inline-size: 0; block-size: 44px; margin: 0; background: none; appearance: none; cursor: pointer; --track: 4px; }
+.reader__slider::-webkit-slider-runnable-track { block-size: var(--track); border-radius: 2px;
+  background: linear-gradient(to right, var(--mark) calc(var(--at) * 100%), var(--edge) 0); }
+.reader__slider[dir="rtl"]::-webkit-slider-runnable-track, [dir="rtl"] .reader__slider:not([dir])::-webkit-slider-runnable-track {
+  background: linear-gradient(to left, var(--mark) calc(var(--at) * 100%), var(--edge) 0); }
+.reader__slider::-webkit-slider-thumb { appearance: none; inline-size: 18px; block-size: 18px; margin-block-start: -7px; border: 0; border-radius: 50%; background: var(--ink); }
+.reader__slider::-moz-range-track { block-size: var(--track); border-radius: 2px; background: var(--edge); }
+.reader__slider::-moz-range-progress { block-size: var(--track); border-radius: 2px; background: var(--mark); }
+.reader__slider::-moz-range-thumb { inline-size: 18px; block-size: 18px; border: 0; border-radius: 50%; background: var(--ink); }
+
+/* How far into the chapter: the ledge under the page, in sight when the bars are away. */
+.reader__ledge { position: absolute; inset-block-end: 0; inset-inline: 0; z-index: 2; block-size: 3px; pointer-events: none; }
+.reader__ledge::before { content: ""; display: block; block-size: 100%; inline-size: calc(var(--at) * 100%); background: var(--mark); }
+
+.reader__stage {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: calc(56px + env(safe-area-inset-top, 0px)) 0 calc(56px + env(safe-area-inset-bottom, 0px));
+  scroll-behavior: smooth;
+}
+.reader__stage[data-mode="single"], .reader__stage[data-mode="double"] {
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+/* The pair lies as the book reads, in either language of the interface: a row begins where the language does. */
+[dir="ltr"] .reader__stage[data-mode="double"][data-direction="rtl"],
+[dir="rtl"] .reader__stage[data-mode="double"][data-direction="ltr"] { flex-direction: row-reverse; }
+.reader__stage[data-direction="vertical"] { flex-direction: column; }
+
+.reader__page { display: block; max-inline-size: 100%; }
+/* A page with no background of its own (Noor Book's SVG pages arrive transparent) lies on paper: only the
+   margins take the reader's background, so black text never disappears into a black reader. */
+img.reader__page { background: #fff; }
+/* Inverted: light text on black, for reading in the dark. Hue is turned back so colours keep their hue. */
+.reader__stage[data-page-colors="inverted"] img.reader__page { filter: invert(1) hue-rotate(180deg); }
+/* Night light (the reader's choice, never the clock's): warmer and dimmer, with less blue in the light. */
+.reader__stage[data-night="on"] img.reader__page { filter: sepia(0.35) saturate(0.85) brightness(0.82); }
+.reader__stage[data-night="on"][data-page-colors="inverted"] img.reader__page {
+  filter: invert(1) hue-rotate(180deg) sepia(0.35) saturate(0.85) brightness(0.9); }
+/* Smart fit is one rule for every page, so it cannot oscillate from page to page (§26.9). */
+.reader__stage[data-fit="smart"] .reader__page { inline-size: min(100%, 900px); block-size: auto; }
+.reader__stage[data-mode="single"][data-fit="smart"] .reader__page,
+.reader__stage[data-mode="double"][data-fit="smart"] .reader__page {
+  inline-size: auto; block-size: auto; max-inline-size: 100%; max-block-size: calc(100vh - 112px);
+}
+.reader__stage[data-fit="width"] .reader__page { inline-size: 100%; block-size: auto; }
+.reader__stage[data-fit="height"] .reader__page { block-size: calc(100vh - 112px); inline-size: auto; }
+.reader__stage[data-fit="original"] .reader__page { max-inline-size: none; }
+
+/* §26.24: the page holds its own place while it loads — a calm placeholder, never a blank spinner. */
+.reader__frame { display: block; position: relative; }
+/*
+ * The frame carries the fit. It shrinks to its image otherwise, and an image sized in percent of a frame
+ * that is sized by that image only ever shows at its natural size — tiny scans stay tiny, Fit Width does nothing.
+ */
+.reader__stage[data-fit="smart"] > .reader__frame { inline-size: min(100%, 900px); }
+.reader__stage[data-fit="width"] > .reader__frame { inline-size: 100%; }
+.reader__stage[data-mode="single"][data-fit="smart"] > .reader__frame,
+.reader__stage[data-mode="double"][data-fit="smart"] > .reader__frame { inline-size: auto; }
+.reader__stage[data-mode="double"][data-fit="width"] > .reader__frame { inline-size: calc(50% - var(--space-1)); }
+.reader__page--skeleton {
+  background: linear-gradient(105deg, rgba(255, 255, 255, 0.04) 30%, rgba(255, 255, 255, 0.09) 50%,
+              rgba(255, 255, 255, 0.04) 70%);
+  border-radius: var(--radius-cover);
+  inline-size: min(100%, 900px);
+}
+.reader--white .reader__page--skeleton {
+  background: linear-gradient(105deg, rgba(28, 27, 24, 0.05) 30%, rgba(28, 27, 24, 0.1) 50%,
+              rgba(28, 27, 24, 0.05) 70%);
+}
+
+/* A page still on its way keeps a page's place, in every mode and before its chapter's list is known, so nothing
+   moves when it comes; that it is coming is said only when the wait can be felt. What has arrived of the picture is
+   drawn where the whole of it will be. */
+.reader__waiting { display: grid; place-items: center; }
+.reader__waiting > * { grid-area: 1 / 1; }
+.reader__stage:not([data-mode="long_strip"]) > .reader__waiting { min-block-size: calc(100vh - 112px); }
+.reader__stage > .reader__waiting, .reader__stage[data-mode="double"][data-fit="smart"] > .reader__waiting {
+  inline-size: min(100%, 900px); }
+/* One page at a time keeps one frame, as large as the stage, before and after its picture is here: only the picture
+   appears. The placeholder is painted in its middle. */
+.reader__stage[data-mode="single"][data-fit="smart"] > .reader__frame {
+  display: grid; place-items: center; inline-size: 100%; min-block-size: calc(100vh - 112px); }
+.reader__stage[data-mode="single"][data-fit="smart"] > .reader__page--skeleton {
+  background-size: min(100%, 900px) 100%; background-position: center; background-repeat: no-repeat; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) { place-items: start center; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) .reader__waitingNote { margin-block-start: 35vh; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting[role="status"] { min-block-size: calc(100vh - 112px); }
+.reader__waitingNote { color: var(--muted); animation: reader-waiting-note 200ms 500ms both; }
+@keyframes reader-waiting-note { from { opacity: 0; } to { opacity: 1; } }
+
+/* With the bars kept away, the way back to them is the middle of the page: a real button, for the keyboard too. */
+.reader__summon { position: absolute; inset: 25%; z-index: 2; display: grid; place-items: center; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.reader__hint, .reader__approximate { padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--surface); color: var(--ink);
+  font-size: var(--text-m); box-shadow: var(--float); }
+.reader__approximate { position: absolute; inset-block-start: calc(var(--bar) + var(--space-3)); inset-inline: var(--space-4); z-index: 2; margin-inline: auto; inline-size: fit-content; }
+
+/* What is said instead of a page. */
+.reader__say { flex: 1; min-block-size: 0; overflow: auto; display: grid; align-content: safe center; gap: var(--space-4); inline-size: min(100%, 560px); margin-inline: auto;
+  padding: calc(var(--bar) + var(--space-4)) var(--space-4); }
+.reader__coming { color: var(--muted); }
+.reader__failed { display: grid; justify-items: center; gap: var(--space-2); max-inline-size: 46ch; margin: auto; padding: var(--space-6) var(--space-4); text-align: center; }
+.reader__failedTitle { font-size: var(--text-l); }
+.reader__failed p { color: var(--muted); }
+.reader__failed .reader__failedAgain { color: var(--danger); }
+.reader__failedActions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-block-start: var(--space-2); }
+
+/* The end of a chapter: its name, and the next one as the one thing to press. */
+.reader__end { display: grid; gap: var(--space-3); justify-items: center; inline-size: min(100%, 520px); margin-inline: auto; padding: var(--space-6) var(--space-4); text-align: center; }
+.reader__stage[data-end="true"]:not([data-mode="long_strip"]) > :not(.reader__end) { display: none; }
+.reader__endNote { color: var(--muted); }
+.reader__endTitle { margin-block-end: var(--space-3); font-size: var(--text-xl); line-height: 1.3; overflow-wrap: anywhere; }
+.reader__endNext { display: grid; inline-size: 100%; padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control); background: var(--pine); color: var(--on-pine); text-decoration: none; }
+.reader__endNext:hover { filter: brightness(1.06); }
+.reader__endNext strong { font-size: var(--text-l); overflow-wrap: anywhere; }
+.reader__endCount { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* The page's thirds, shown once to a finger. */
+.reader__zones { position: absolute; inset: var(--bar) 0; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1fr; pointer-events: none; }
+.reader__zone--middle { display: grid; place-items: center; padding: var(--space-1); border-inline: 2px dashed var(--mark); text-align: center; }
+
+/* Lists in the reader's sheets: chapters, bookmarks, highlights, finds. */
+.rlist { display: grid; grid-template-columns: minmax(0, 1fr); }
+.rlist > li { border-block-end: 1px solid var(--line); content-visibility: auto; contain-intrinsic-block-size: auto 52px; }
+/* A long list opens at the chapter being read: looking for another one stays at hand above it. */
+.rlist__tools { position: sticky; inset-block-start: calc(-1 * var(--space-4)); z-index: 1; display: grid; gap: var(--space-2); padding-block: var(--space-2); background: var(--surface); }
+.rlist__pair { display: flex; align-items: center; }
+.rlist__row { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--space-2); inline-size: 100%; min-block-size: 52px; padding: var(--space-2) var(--space-1);
+  border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
+.rlist__row:hover { background: var(--hover); }
+.rlist__row[aria-current="true"] { background: var(--pine-soft); font-weight: 600; box-shadow: inset 3px 0 var(--mark); }
+[dir="rtl"] .rlist__row[aria-current="true"] { box-shadow: inset -3px 0 var(--mark); }
+.rlist__row[data-read="true"] .rlist__words { color: var(--muted); }
+.rlist__row:focus-visible { outline-offset: -2px; }
+.rlist__words { flex: 1; min-inline-size: 0; display: grid; overflow-wrap: anywhere; }
+.rlist__words--passage { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.rlist__more, .rlist__note { color: var(--muted); font-size: var(--text-s); font-weight: 400; }
+.rlist__more mark { background: var(--mark-soft); color: var(--ink); }
+.rlist__new { flex: none; color: var(--mark-ink); font-size: var(--text-s); font-weight: 600; }
+.rlist__mark { flex: none; display: inline-grid; color: var(--muted); }
+.rlist__none { padding-block: var(--space-4); color: var(--muted); }
+
+/* The same chapter at other sources. */
+.others { display: grid; gap: var(--space-3); }
+.other { display: grid; gap: var(--space-2); justify-items: start; padding-block: var(--space-3); border-block-start: 1px solid var(--line); }
+.other__name { font-size: var(--text-m); font-weight: 600; }
+.other__more { color: var(--muted); }
+.other__ways { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* A book. Its text lives in a frame that answers to nobody, so its bars stay, and have a place of their own. */
+.book { background: var(--book-page, #1d1d1d); }
+.book .reader__bar { position: relative; flex: none; }
+.book__frame { flex: 1; min-block-size: 0; display: block; inline-size: 100%; border: 0; background: var(--book-page); overflow: hidden; }
+.book__frame > .reader__frame { inline-size: 100%; block-size: 100%; }
+.book__markProblem { padding: var(--space-2) var(--space-4); }
+/* A document is a picture of ours: there the bars do go away, and the page keeps its place under them. */
+.book:has(> .book__pdf) .reader__bar { position: absolute; }
+.book__pdf { position: relative; flex: 1; min-block-size: 0; display: grid; place-content: safe center; overflow: auto; scrollbar-gutter: stable; touch-action: pan-x pan-y;
+  padding-block: calc(var(--bar) + env(safe-area-inset-top, 0px)) calc(var(--bar) + env(safe-area-inset-bottom, 0px)); }
+.book__pdf:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* Out of the way of the page that takes its place, so nothing moves when it comes. */
+.book__pdf > .reader__frame { position: absolute; inset: var(--bar) 0; margin-inline: auto; inline-size: min(100%, 900px); }
+.book__sheet canvas { display: block; background: #fff; }
+.book__pdf[data-page-colors="inverted"] canvas { filter: invert(1) hue-rotate(180deg); }
+.book__pdf[data-night="on"] canvas { filter: sepia(0.35) saturate(0.85) brightness(0.82); }
+.book__pdf[data-night="on"][data-page-colors="inverted"] canvas { filter: invert(1) hue-rotate(180deg) sepia(0.35) saturate(0.85) brightness(0.9); }
+/* The text OneShelf took out of the book, to select in (§26.22). */
+.book__passage { padding: var(--space-4); border-radius: var(--radius-control); background: var(--ground); font: 16px/1.8 var(--font-book); white-space: pre-wrap; user-select: text; }
+.book__sentence { border-radius: 3px; cursor: pointer; }
+.book__sentence:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.book__sentence:active { background: var(--mark); color: #1c1b18; }
+@media (hover: hover) { .book__sentence:hover { background: color-mix(in srgb, var(--mark), transparent 65%); } }
+.book__passage ::selection { background: var(--mark); color: #1c1b18; }
+.book__keeping { padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--mark); }
+
+/* Zoom and pan live on the stage, so the page itself is never rewritten (§26.10). */
+.reader__stage .reader__page {
+  transform: translate(var(--reader-pan-x, 0), var(--reader-pan-y, 0)) scale(var(--reader-zoom, 1));
+  transform-origin: center center;
+  transition: transform var(--quick, 120ms) ease-out;
+}
+.reader__stage[data-zoom="1"] .reader__page { transform: none; }
+.reader__stage:not([data-zoom="1"]) { overflow: hidden; touch-action: none; cursor: grab; }
+
+/* Page turn animations for single/double mode. */
+@keyframes reader-slide-forward {
+  from { transform: translateX(6%); opacity: 0.5; }
+  to   { transform: translateX(0); opacity: 1; }
+}
+@keyframes reader-slide-backward {
+  from { transform: translateX(-6%); opacity: 0.5; }
+  to   { transform: translateX(0); opacity: 1; }
+}
+@keyframes reader-fade-forward {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes reader-fade-backward {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+/* Right-to-left books turn the other way, so the new page arrives from the other side. */
+.reader__stage[data-direction="rtl"].reader__stage--slide-forward { animation-name: reader-slide-backward; }
+.reader__stage[data-direction="rtl"].reader__stage--slide-backward { animation-name: reader-slide-forward; }
+.reader__stage--slide-forward  { animation: reader-slide-forward 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.reader__stage--slide-backward { animation: reader-slide-backward 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.reader__stage--fade-forward   { animation: reader-fade-forward 180ms cubic-bezier(0.23, 1, 0.32, 1); }
+.reader__stage--fade-backward  { animation: reader-fade-backward 180ms cubic-bezier(0.23, 1, 0.32, 1); }
+/* Less motion keeps the page change legible as a soft fade, without anything sliding. */
+@media (prefers-reduced-motion: reduce) {
+  .reader__stage--slide-forward, .reader__stage--slide-backward { animation: reader-fade-forward 120ms ease; }
+  .reader__stage { scroll-behavior: auto; }
+  .reader__bar { transition: none; }
+}
+
+/* The preload band and the spacers are structure, not content: no space, no sound, no interaction. */
+.reader__spacer { inline-size: 100%; flex: none; pointer-events: none; }

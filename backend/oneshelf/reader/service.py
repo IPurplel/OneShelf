@@ -20,7 +20,6 @@ from pathlib import Path
 from oneshelf.db.connection import transaction
 from oneshelf.domain.clock import utcnow_iso
 from oneshelf.domain.ids import new_id
-from oneshelf.downloads.contract import Settings
 from oneshelf.downloads.engine import NoStorageLocation
 from oneshelf.integrity.validators import _is_image_entry, _natural_key, validate_image_off_loop
 from oneshelf.library.copies import local_copy
@@ -30,6 +29,7 @@ from oneshelf.plugins.runtime import (
     AuthRequired, CapabilityError, PageTemporarilyRefused, PublicReaderExpired, RateLimited, TrafficDeferred,
 )
 from oneshelf.goals.service import record_reading
+from oneshelf.profiles.settings import ProfileSettings
 from oneshelf.reader.cache import ReaderCache, content_etag
 from oneshelf.reader.page_image import normalize_page_image
 from oneshelf.reader.read_ahead import MAX_WORKS, ReadAhead
@@ -54,6 +54,9 @@ REVALIDATE_AFTER_SECONDS = 1.5
 SAVE_WAIT_SECONDS = 1.0
 
 logger = logging.getLogger(__name__)
+
+
+Reading = tuple[str, str]      # a person and the Work they read
 
 
 class StaleProgress(RuntimeError):
@@ -153,16 +156,16 @@ def _pages_in(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
 
 class ReaderService:
     def __init__(self, conn: sqlite3.Connection, sources, cache: ReaderCache, downloads=None, *,
-                 settings: Settings | None = None, events=None) -> None:
+                 events=None) -> None:
         self.conn = conn
         self.sources = sources
         self.cache = cache
         self.downloads = downloads
-        self.settings = settings or Settings(conn)
         self.events = events
-        self._reading: dict[str, str] = {}   # work_id -> unit currently being read
-        # work_id -> the unit open in the Reader, and the units whose cached pages are kept for it
-        self._open: OrderedDict[str, tuple[str, frozenset[tuple[str, str]]]] = OrderedDict()
+        # Who reads which Work -> the unit they are in. Two people can read one Work, each at their own place.
+        self._reading: dict[Reading, str] = {}
+        # The same, with the units whose cached pages are kept for it
+        self._open: OrderedDict[Reading, tuple[str, frozenset[tuple[str, str]]]] = OrderedDict()
         self._descriptors: OrderedDict[str, tuple[float, list]] = OrderedDict()
         self._descriptor_gates: dict[str, _DescriptorGate] = {}
         self._renewals: dict[str, asyncio.Task] = {}         # units shown from an old page list -> its renewal
@@ -303,23 +306,23 @@ class ReaderService:
             f" ORDER BY {order} LIMIT 1", (unit["track_id"], unit["source_order"])).fetchone()
         return row["id"] if row is not None else None
 
-    def resume_page(self, unit_id: str) -> int:
-        """The page the unit opens at (§26.15): where it was left, else its first."""
-        locator = self.progress(unit_id).locator
+    def resume_page(self, unit_id: str, *, profile_id: str) -> int:
+        """The page the unit opens at for this person (§26.15): where they left it, else its first."""
+        locator = self.progress(unit_id, profile_id=profile_id).locator
         stored = locator.get("page") if isinstance(locator, dict) else None
         return stored if isinstance(stored, int) and stored > 0 else 1
 
-    def keep_open(self, unit: sqlite3.Row) -> None:
+    def keep_open(self, unit: sqlite3.Row, *, profile_id: str) -> None:
         """The unit being read, and those before and after it, stay in the Reader Cache (§42)."""
-        work_id = unit["work_id"]
+        reading = (profile_id, unit["work_id"])
         if self.cache is None:
             return
-        if self._open.get(work_id, (None,))[0] == unit["unit_id"]:
-            self._open.move_to_end(work_id)
+        if self._open.get(reading, (None,))[0] == unit["unit_id"]:
+            self._open.move_to_end(reading)
             return
         near = [unit] + [self._unit(u) for u in (self.previous_unit(unit), self.next_unit(unit)) if u is not None]
-        self._open[work_id] = (unit["unit_id"], frozenset((u["source_id"], u["source_unit_key"]) for u in near))
-        self._open.move_to_end(work_id)
+        self._open[reading] = (unit["unit_id"], frozenset((u["source_id"], u["source_unit_key"]) for u in near))
+        self._open.move_to_end(reading)
         while len(self._open) > MAX_WORKS:
             self._open.popitem(last=False)
         self._protect_open()
@@ -593,8 +596,9 @@ class ReaderService:
         return entries, 0.0, None not in urls and not self.cache.missing(source_id, unit_key, urls)
 
     async def page(self, unit_id: str, index: int, *, timeout: float | None = None,
-                   prefetch: bool = False, known: Iterable[str] = ()) -> PageData:
-        """One page's bytes. `known`: the etags of what the caller already has; a match is answered without them."""
+                   prefetch: bool = False, known: Iterable[str] = (), opened_by: str | None = None) -> PageData:
+        """One page's bytes. `known`: the etags of what the caller already has; a match is answered without them.
+        `opened_by`: the person who has it on their screen, so what is around it stays cached for them."""
         if index < 1:
             raise IndexError("page index must be at least 1")
         asset = self._local_asset(unit_id, "cbz")
@@ -605,8 +609,8 @@ class ReaderService:
         unit = self._unit(unit_id)
         if unit["source_id"] == "local":
             raise FileNotFoundError("this local reading unit has no image pages; open its file instead")
-        if not prefetch:
-            self.keep_open(unit)
+        if opened_by is not None and not prefetch:
+            self.keep_open(unit, profile_id=opened_by)
         descriptors = await self._online_descriptors(
             unit_id, priority=Priority.READ_AHEAD if prefetch else Priority.READER)
         if index > len(descriptors):
@@ -757,47 +761,49 @@ class ReaderService:
 
     # -- progress ----------------------------------------------------------------------------------
 
-    def progress(self, unit_id: str) -> ProgressState:
+    def progress(self, unit_id: str, *, profile_id: str) -> ProgressState:
         self._unit(unit_id)          # a unit that does not exist has no progress, rather than empty progress
-        row = self.conn.execute("SELECT * FROM reading_state WHERE reading_unit_id = ?", (unit_id,)).fetchone()
+        row = self.conn.execute("SELECT * FROM reading_state WHERE profile_id = ? AND reading_unit_id = ?",
+                                (profile_id, unit_id)).fetchone()
         if row is None:
             return ProgressState("unread", None, None, 0)
         return ProgressState(row["read_state"], row["fraction"], json.loads(row["locator_json"] or "null"), row["revision"])
 
     def _write(self, unit_id: str, read_state: str, fraction: float | None, locator: dict | None,
-               revision: int | None) -> ProgressState:
+               revision: int | None, profile_id: str) -> ProgressState:
         with transaction(self.conn):
             # Read under the write lock: two tabs that write at once must not both be right (§26.23).
-            current = self.progress(unit_id)
+            current = self.progress(unit_id, profile_id=profile_id)
             if revision is not None and revision != current.revision:
                 raise StaleProgress(f"progress revision {revision} does not match the stored revision "
                                     f"{current.revision}; reload before writing")
             new_revision = current.revision + 1
             self.conn.execute(
-                "INSERT INTO reading_state (reading_unit_id, read_state, locator_json, fraction, revision, updated_at)"
-                " VALUES (?,?,?,?,?,?) ON CONFLICT(reading_unit_id) DO UPDATE SET read_state=excluded.read_state,"
-                " locator_json=excluded.locator_json, fraction=excluded.fraction, revision=excluded.revision,"
-                " updated_at=excluded.updated_at",
-                (unit_id, read_state, json.dumps(locator) if locator is not None else None, fraction, new_revision,
+                "INSERT INTO reading_state (profile_id, reading_unit_id, read_state, locator_json, fraction, revision,"
+                " updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT (profile_id, reading_unit_id) DO UPDATE SET"
+                " read_state=excluded.read_state, locator_json=excluded.locator_json, fraction=excluded.fraction,"
+                " revision=excluded.revision, updated_at=excluded.updated_at",
+                (profile_id, unit_id, read_state, json.dumps(locator) if locator is not None else None, fraction, new_revision,
                  utcnow_iso()))
             if read_state in ("partial", "read"):
-                record_reading(self.conn)          # a reading day for the streak (goals)
+                record_reading(self.conn, profile_id=profile_id)          # a reading day for the streak (goals)
         if self.events is not None:
             self.events.publish("reader.progress", {"reading_unit_id": unit_id, "read_state": read_state,
-                                                    "fraction": fraction, "revision": new_revision})
+                                                    "fraction": fraction, "revision": new_revision},
+                                profile_id=profile_id)
         return ProgressState(read_state, fraction, locator, new_revision)
 
-    def set_progress(self, unit_id: str, *, locator: dict | None = None, fraction: float | None = None,
-                     revision: int | None = None) -> ProgressState:
-        return self._write(unit_id, self._read_state(fraction), fraction, locator, revision)
+    def set_progress(self, unit_id: str, *, profile_id: str, locator: dict | None = None,
+                     fraction: float | None = None, revision: int | None = None) -> ProgressState:
+        return self._write(unit_id, self._read_state(fraction, profile_id), fraction, locator, revision, profile_id)
 
-    async def save_progress(self, unit_id: str, *, locator: dict | None = None, fraction: float | None = None,
-                            revision: int | None = None) -> ProgressState:
+    async def save_progress(self, unit_id: str, *, profile_id: str, locator: dict | None = None,
+                            fraction: float | None = None, revision: int | None = None) -> ProgressState:
         """`set_progress` off the loop. It is written while pages are turned and flushed to the disk before it is
         confirmed; on a busy disk that takes a tenth of a second, in which no page could be answered."""
-        read_state = self._read_state(fraction)
+        read_state = self._read_state(fraction, profile_id)
         saving = asyncio.create_task(in_worker(self.conn, lambda conn: rebound(self, conn)._write(
-            unit_id, read_state, fraction, locator, revision)))
+            unit_id, read_state, fraction, locator, revision, profile_id)))
         self._saving.add(saving)
         saving.add_done_callback(self._saving.discard)
         return await asyncio.shield(saving)
@@ -808,16 +814,17 @@ class ReaderService:
         if self._saving:
             await asyncio.wait(set(self._saving), timeout=SAVE_WAIT_SECONDS)
 
-    def _read_state(self, fraction: float | None) -> str:
-        threshold = self.settings.get("global", None, "reader.auto_read_threshold",
-                                      DEFAULTS.reader.auto_mark_read_threshold)
+    def _read_state(self, fraction: float | None, profile_id: str) -> str:
+        threshold = ProfileSettings(self.conn, profile_id=profile_id).get(
+            "reader.auto_read_threshold", DEFAULTS.reader.auto_mark_read_threshold)
         return "read" if fraction is not None and fraction >= threshold else "partial"
 
-    def mark_read(self, unit_id: str, *, revision: int | None = None) -> ProgressState:
-        return self._write(unit_id, "read", 1.0, self.progress(unit_id).locator, revision)
+    def mark_read(self, unit_id: str, *, profile_id: str, revision: int | None = None) -> ProgressState:
+        locator = self.progress(unit_id, profile_id=profile_id).locator
+        return self._write(unit_id, "read", 1.0, locator, revision, profile_id)
 
-    def mark_unread(self, unit_id: str, *, revision: int | None = None) -> ProgressState:
-        return self._write(unit_id, "unread", None, None, revision)
+    def mark_unread(self, unit_id: str, *, profile_id: str, revision: int | None = None) -> ProgressState:
+        return self._write(unit_id, "unread", None, None, revision, profile_id)
 
     # -- bookmarks and highlights (§26.22) ---------------------------------------------------------
 
@@ -826,26 +833,27 @@ class ReaderService:
         """Two bookmarks are the same place when their locator is the same, however it was written."""
         return json.dumps(locator, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
-    def marks(self, unit_id: str) -> Marks:
+    def marks(self, unit_id: str, *, profile_id: str) -> Marks:
         self._unit(unit_id)
         bookmarks = [Bookmark(r["id"], json.loads(r["locator_json"]), r["label"], r["created_at"])
                      for r in self.conn.execute(
-                         "SELECT * FROM reading_bookmarks WHERE reading_unit_id = ? ORDER BY created_at, id",
-                         (unit_id,))]
+                         "SELECT * FROM reading_bookmarks WHERE profile_id = ? AND reading_unit_id = ?"
+                         " ORDER BY created_at, id", (profile_id, unit_id))]
         highlights = [Highlight(r["id"], json.loads(r["locator_json"]), r["text"], r["colour"], r["created_at"])
                       for r in self.conn.execute(
-                          "SELECT * FROM reading_highlights WHERE reading_unit_id = ? ORDER BY created_at, id",
-                          (unit_id,))]
+                          "SELECT * FROM reading_highlights WHERE profile_id = ? AND reading_unit_id = ?"
+                          " ORDER BY created_at, id", (profile_id, unit_id))]
         return Marks(bookmarks, highlights)
 
-    def add_bookmark(self, unit_id: str, *, locator: dict, label: str | None = None,
+    def add_bookmark(self, unit_id: str, *, profile_id: str, locator: dict, label: str | None = None,
                      operation_id: str | None = None) -> Bookmark:
         self._unit(unit_id)
         key = self._locator_key(locator)
         with transaction(self.conn):
             if operation_id is not None:
                 prior = self.conn.execute(
-                    "SELECT * FROM reading_bookmarks WHERE operation_id = ?", (operation_id,)).fetchone()
+                    "SELECT * FROM reading_bookmarks WHERE profile_id = ? AND operation_id = ?",
+                    (profile_id, operation_id)).fetchone()
                 if prior is not None:
                     if (prior["reading_unit_id"] != unit_id or prior["locator_key"] != key
                             or prior["label"] != label):
@@ -853,25 +861,26 @@ class ReaderService:
                     return Bookmark(prior["id"], json.loads(prior["locator_json"]), prior["label"],
                                     prior["created_at"])
             existing = self.conn.execute(
-                "SELECT * FROM reading_bookmarks WHERE reading_unit_id = ? AND locator_key = ?",
-                (unit_id, key)).fetchone()
+                "SELECT * FROM reading_bookmarks WHERE profile_id = ? AND reading_unit_id = ? AND locator_key = ?",
+                (profile_id, unit_id, key)).fetchone()
             if existing is not None:  # the same place is never bookmarked twice
                 return Bookmark(existing["id"], json.loads(existing["locator_json"]), existing["label"],
                                 existing["created_at"])
             record = Bookmark(new_id(), locator, label, utcnow_iso())
             self.conn.execute(
-                "INSERT INTO reading_bookmarks (id, reading_unit_id, locator_json, locator_key, label, created_at, operation_id)"
-                " VALUES (?,?,?,?,?,?,?)",
-                (record.id, unit_id, json.dumps(locator), key, label, record.created_at, operation_id))
+                "INSERT INTO reading_bookmarks (id, profile_id, reading_unit_id, locator_json, locator_key, label,"
+                " created_at, operation_id) VALUES (?,?,?,?,?,?,?,?)",
+                (record.id, profile_id, unit_id, json.dumps(locator), key, label, record.created_at, operation_id))
         return record
 
-    def add_highlight(self, unit_id: str, *, locator: dict, text: str, colour: str = "yellow",
+    def add_highlight(self, unit_id: str, *, profile_id: str, locator: dict, text: str, colour: str = "yellow",
                       operation_id: str | None = None) -> Highlight:
         self._unit(unit_id)
         with transaction(self.conn):
             if operation_id is not None:
                 prior = self.conn.execute(
-                    "SELECT * FROM reading_highlights WHERE operation_id = ?", (operation_id,)).fetchone()
+                    "SELECT * FROM reading_highlights WHERE profile_id = ? AND operation_id = ?",
+                    (profile_id, operation_id)).fetchone()
                 if prior is not None:
                     if (prior["reading_unit_id"] != unit_id
                             or self._locator_key(json.loads(prior["locator_json"])) != self._locator_key(locator)
@@ -881,26 +890,25 @@ class ReaderService:
                                      prior["colour"], prior["created_at"])
             record = Highlight(new_id(), locator, text, colour, utcnow_iso())
             self.conn.execute(
-                "INSERT INTO reading_highlights (id, reading_unit_id, locator_json, text, colour, created_at, operation_id)"
-                " VALUES (?,?,?,?,?,?,?)",
-                (record.id, unit_id, json.dumps(locator), text, colour, record.created_at, operation_id))
+                "INSERT INTO reading_highlights (id, profile_id, reading_unit_id, locator_json, text, colour,"
+                " created_at, operation_id) VALUES (?,?,?,?,?,?,?,?)",
+                (record.id, profile_id, unit_id, json.dumps(locator), text, colour, record.created_at, operation_id))
         return record
 
-    def remove_mark(self, kind: str, mark_id: str) -> bool:
+    def remove_mark(self, kind: str, mark_id: str, *, profile_id: str) -> bool:
         table = "reading_bookmarks" if kind == "bookmark" else "reading_highlights"
         with transaction(self.conn):
-            cursor = self.conn.execute(f"DELETE FROM {table} WHERE id = ?", (mark_id,))
+            cursor = self.conn.execute(f"DELETE FROM {table} WHERE id = ? AND profile_id = ?", (mark_id, profile_id))
         return cursor.rowcount > 0
 
     # -- auto-download while reading (§19) ---------------------------------------------------------
 
-    def _auto_download_settings(self) -> tuple[bool, str, int, float]:
-        enabled = self.settings.get("global", None, "reader.auto_download.enabled", DEFAULTS.auto_download.enabled)
-        mode = self.settings.get("global", None, "reader.auto_download.mode", "current")
-        read_ahead = self.settings.get("global", None, "reader.auto_download.read_ahead",
-                                       DEFAULTS.auto_download.read_ahead_units)
-        threshold = self.settings.get("global", None, "reader.auto_download.threshold",
-                                      DEFAULTS.auto_download.engagement_threshold)
+    def _auto_download_settings(self, profile_id: str) -> tuple[bool, str, int, float]:
+        settings = ProfileSettings(self.conn, profile_id=profile_id)
+        enabled = settings.get("reader.auto_download.enabled", DEFAULTS.auto_download.enabled)
+        mode = settings.get("reader.auto_download.mode", "current")
+        read_ahead = settings.get("reader.auto_download.read_ahead", DEFAULTS.auto_download.read_ahead_units)
+        threshold = settings.get("reader.auto_download.threshold", DEFAULTS.auto_download.engagement_threshold)
         return bool(enabled), mode, int(read_ahead), float(threshold)
 
     def _needs_download(self, unit_id: str) -> bool:
@@ -911,11 +919,12 @@ class ReaderService:
             "SELECT 1 FROM download_jobs WHERE reading_unit_id = ? AND state NOT IN ('FAILED','CANCELED')",
             (unit_id,)).fetchone() is None
 
-    async def record_engagement(self, unit_id: str, *, fraction: float, interacted: bool) -> list[str]:
+    async def record_engagement(self, unit_id: str, *, profile_id: str, fraction: float,
+                                interacted: bool) -> list[str]:
         """Genuine engagement may start a permanent download when the user enabled it (§19)."""
-        enabled, mode, read_ahead, threshold = self._auto_download_settings()
+        enabled, mode, read_ahead, threshold = self._auto_download_settings(profile_id)
         unit = self._unit(unit_id)
-        self._reading[unit["work_id"]] = unit_id
+        self._reading[profile_id, unit["work_id"]] = unit_id
         if not enabled or not interacted or fraction < threshold or self.downloads is None:
             return []
         if not self.sources.supports_download(unit["source_id"]):
@@ -929,27 +938,28 @@ class ReaderService:
         if not units:
             return []
         try:
-            self.downloads.enqueue(units, label="auto-download while reading",
+            self.downloads.enqueue(units, profile_id=profile_id, label="auto-download while reading",
                                    reader_read_ahead=[u for u in units if u != unit_id])
         except NoStorageLocation:
             return []          # reading goes on; the Downloads screen says what is missing (I-95)
         return units
 
-    async def leaving_work(self, work_id: str) -> int:
-        """Not-yet-started read-ahead jobs are cancelled; the current unit may finish (§19)."""
-        self.read_ahead.leave(work_id)
-        if self._open.pop(work_id, None) is not None:
+    async def leaving_work(self, work_id: str, *, profile_id: str) -> int:
+        """Not-yet-started read-ahead jobs are cancelled; the current unit may finish (§19). Only this person's:
+        somebody else may still be reading the same Work."""
+        self.read_ahead.leave(work_id, profile_id=profile_id)
+        if self._open.pop((profile_id, work_id), None) is not None:
             self._protect_open()
         if self.downloads is None:
             return 0
-        current = self._reading.pop(work_id, None)
+        current = self._reading.pop((profile_id, work_id), None)
         placeholders = ",".join("?" * len(READ_AHEAD_STATES))
         rows = self.conn.execute(
             f"SELECT j.id FROM download_jobs j JOIN reading_units u ON u.id = j.reading_unit_id"
             f" JOIN source_tracks t ON t.id = u.track_id JOIN download_batches b ON b.id = j.batch_id"
-            f" WHERE t.work_id = ? AND j.state IN ({placeholders})"
+            f" WHERE t.work_id = ? AND b.profile_id = ? AND j.state IN ({placeholders})"
             f" AND j.reading_unit_id IN (SELECT value FROM json_each(b.selection_json, '$.reader_read_ahead'))"
-            f" AND j.reading_unit_id IS NOT ?", (work_id, *READ_AHEAD_STATES, current)).fetchall()
+            f" AND j.reading_unit_id IS NOT ?", (work_id, profile_id, *READ_AHEAD_STATES, current)).fetchall()
         for row in rows:
             self.downloads.cancel_job(row["id"])
         return len(rows)

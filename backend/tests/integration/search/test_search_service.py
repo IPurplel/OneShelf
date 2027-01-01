@@ -13,6 +13,8 @@ from oneshelf.search.cache import DiscoveryCache
 from oneshelf.search.index import index_work
 from oneshelf.search.service import SearchService
 
+from ...fixtures.people import FIRST
+
 NOW = utcnow_iso()
 
 
@@ -52,7 +54,7 @@ def add_local_work(db, title):
     work_id = new_id()
     db.execute("INSERT INTO works (id, display_title, content_type, created_at, updated_at) VALUES (?,?,?,?,?)",
                (work_id, title, "manga", NOW, NOW))
-    db.execute("INSERT INTO shelf_entries (work_id, added_at) VALUES (?, ?)", (work_id, NOW))
+    db.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES ('first', ?, ?)", (work_id, NOW))
     index_work(db, work_id)
     return work_id
 
@@ -75,7 +77,7 @@ def labelled_sources(behaviours, labels):
 
 
 async def collect(service, query, **kw):
-    return [update async for update in service.search(query, **kw)]
+    return [update async for update in service.search(query, **kw, profile_id=FIRST)]
 
 
 def test_local_results_come_first_and_live_sources_enrich_them(db, cache):
@@ -104,7 +106,7 @@ def test_a_slow_source_does_not_block_results(db, cache):
     async def scenario():
         started = time.monotonic()
         seen = []
-        async for update in SearchService(db, sources, cache).search("result"):
+        async for update in SearchService(db, sources, cache).search("result", profile_id=FIRST):
             seen.append((update.stage, time.monotonic() - started, {r.title for r in update.results}))
         return seen
 
@@ -205,7 +207,7 @@ def test_retry_source_returns_its_results(db, cache):
 
     async def scenario():
         await collect(service, "recovered")
-        return [u async for u in service.retry_source("recovered", "flaky")]
+        return [u async for u in service.retry_source("recovered", "flaky", profile_id=FIRST)]
 
     updates = asyncio.run(scenario())
     assert {r.title for r in updates[-1].results} == {"Recovered"}
@@ -218,7 +220,7 @@ def test_cached_results_are_reused_and_invalidated_by_plugin_version(db, cache):
     asyncio.run(collect(service, "cached work"))
     assert len(sources.calls) == 1
     final = asyncio.run(collect(service, "cached work"))[-1]
-    assert len(sources.calls) == 1 and final.source_status["mangadex"]["state"] == "cached"
+    assert len(sources.calls) == 1 and final.source_status["mangadex"] == {"state": "done", "complete": True}
     assert {r.title for r in final.results} == {"Cached Work"}
     sources.behaviours = {"mangadex": listing_result("Fresh Work", source="mangadex")}
     sources.searchable_sources = lambda: [("mangadex", "2.0.0")]
@@ -238,7 +240,7 @@ def test_search_reads_only_each_sources_first_page_and_keeps_that_answer(db, cac
     assert sources.windows == [(0, 1)]
     assert final.source_status["papers"]["state"] == "done" and {r.title for r in final.results} == {"Paper One"}
     again = asyncio.run(collect(service, "paper"))[-1]
-    assert len(sources.calls) == 1 and again.source_status["papers"]["state"] == "cached"
+    assert len(sources.calls) == 1 and again.source_status["papers"] == final.source_status["papers"]
 
 
 def test_cached_and_live_copies_of_one_listing_stay_one_record(db, cache):
@@ -267,7 +269,7 @@ def test_cancelled_search_cancels_and_awaits_source_tasks(db, cache):
             finally:
                 stopped.set()
         service = SearchService(db, FakeSources({'slow': slow}), cache)
-        stream = service.search('cancel me')
+        stream = service.search('cancel me', profile_id=FIRST)
         await anext(stream)
         request = asyncio.create_task(anext(stream))
         await started.wait()
@@ -301,7 +303,7 @@ def test_translation_choices_survive_search_cache_and_retry(db, cache):
         for _ in range(2):
             final = (await collect(service, 'bilingual'))[-1]
             assert final.results[0].availability == {'en': 1, 'ar': 1}
-        retried = [update async for update in service.retry_source('bilingual', 'source')]
+        retried = [update async for update in service.retry_source('bilingual', 'source', profile_id=FIRST)]
         assert retried[-1].results[0].availability == {'en': 1, 'ar': 1}
     asyncio.run(scenario())
 
@@ -335,7 +337,7 @@ def test_per_source_cache_is_reused_between_scopes(db, cache):
     service = SearchService(db, sources, cache)
     asyncio.run(collect(service, "shared", categories={"Manga"}, languages={"EN"}))
     second = asyncio.run(collect(service, "shared", categories={"Manga"}, languages={"AR"}))[-1]
-    assert second.source_status["multi"]["state"] == "cached"
+    assert second.source_status["multi"]["state"] == "done"
     assert len(sources.calls) == 1
 
 
@@ -410,8 +412,8 @@ def test_retry_uses_the_same_scope_and_never_retries_an_excluded_source(db, cach
     async def scenario():
         await collect(service, "scope", categories={"Manga"}, languages={"en"})
         await collect(service, "scope", categories={"Manga"}, languages={"ar"})
-        excluded = [u async for u in service.retry_source("scope", "arabic", categories={"Manga"}, languages={"en"})]
-        retried = [u async for u in service.retry_source("scope", "english", categories={"Manga"}, languages={"en"})]
+        excluded = [u async for u in service.retry_source("scope", "arabic", categories={"Manga"}, languages={"en"}, profile_id=FIRST)]
+        retried = [u async for u in service.retry_source("scope", "english", categories={"Manga"}, languages={"en"}, profile_id=FIRST)]
         return excluded[-1], retried[-1]
     excluded, retried = asyncio.run(scenario())
     assert set(excluded.source_status) == {"english"}

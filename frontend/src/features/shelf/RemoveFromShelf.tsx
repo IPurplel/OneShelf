@@ -1,6 +1,8 @@
-import { ModalSurface } from "@/components/ModalSurface";
+import { Button } from "@/components/Button";
+import { Dialog } from "@/components/Dialog";
+import { useAccounts } from "@/app/accounts";
 import { useI18n } from "@/i18n/i18n";
-import { bytes } from "@/lib/format";
+import { bytes, isolate } from "@/lib/format";
 
 export type RemovalSummary = {
   work_id: string;
@@ -13,11 +15,10 @@ export type RemovalSummary = {
 /**
  * Removing a work from the Shelf (Master §22, §47, §23 / INV-10).
  *
- * The reader decides with the facts in front of them: how many files there are and how much room they
- * take, whether reading progress exists, whether the work is followed. Keeping the files and deleting
- * them are two separate, explicitly named actions — never a checkbox on a single "OK" — and what stays
- * behind is said as plainly as what goes, because removing from the Shelf is not unfollowing and is not
- * deleting progress.
+ * The reader decides with the facts in front of them: how many files there are and how much room they take, whether
+ * reading progress exists, whether the work is followed. Keeping the files and deleting them are two separate,
+ * explicitly named actions, never a checkbox on a single "OK". The files are everybody's, so only a manager is asked
+ * about them; for anybody else they simply stay.
  */
 export function RemoveFromShelf({ title, summary, onKeep, onDelete, onCancel }: {
   title: string;
@@ -27,43 +28,21 @@ export function RemoveFromShelf({ title, summary, onKeep, onDelete, onCancel }: 
   onCancel: () => void;
 }) {
   const { t, tn } = useI18n();
-
+  const { account } = useAccounts();
+  const mayDelete = summary.files > 0 && account.is_manager;
+  const stays = [
+    summary.files > 0 && tn("shelf.remove.files", summary.files, { size: isolate(bytes(summary.bytes)) }),
+    summary.has_progress && t("shelf.remove.progress"),
+    summary.is_followed && t("shelf.remove.follow"),
+  ].filter((line) => line !== false);
   return (
-    <ModalSurface className="confirm confirm--wide" title={t("shelf.remove.title")} onClose={onCancel}>
-      <h2 className="display">{t("shelf.remove.title")}</h2>
-      <p>{t("shelf.remove.lede", { title })}</p>
-
-      <section className="restore__step">
-        <h3>{t("shelf.remove.goes")}</h3>
-        <ul className="restore__counts">
-          <li>{t("shelf.remove.entry")}</li>
-        </ul>
-      </section>
-
-      <section className="restore__step">
-        <h3>{t("shelf.remove.stays")}</h3>
-        <ul className="restore__counts">
-          {/* One file is one file: Arabic marks number and plural differently, and "1 ملفات" reads wrong. */}
-          {summary.files === 1 && <li>{t("shelf.remove.file", { size: bytes(summary.bytes) })}</li>}
-          {summary.files > 1 && (
-            <li>{tn("shelf.remove.files", summary.files, { size: bytes(summary.bytes) })}</li>
-          )}
-          {summary.has_progress && <li>{t("shelf.remove.progress")}</li>}
-          {summary.is_followed && <li>{t("shelf.remove.follow")}</li>}
-        </ul>
-      </section>
-
-      {summary.files > 0 && <p className="cards__meta">{t("shelf.remove.deleteNote")}</p>}
-
-      <div className="confirm__actions">
-        <button type="button" className="button" onClick={onCancel}>{t("common.cancel")}</button>
-        {summary.files > 0 && (
-          <button type="button" className="button" onClick={onDelete}>{t("shelf.remove.delete")}</button>
-        )}
-        <button type="button" className="button button--primary" onClick={onKeep}>
-          {summary.files > 0 ? t("shelf.remove.keep") : t("shelf.remove.confirm")}
-        </button>
-      </div>
-    </ModalSurface>
+    <Dialog title={t("shelf.remove.title")} onClose={onCancel} actions={<>
+      <Button onClick={onCancel}>{t("common.cancel")}</Button>
+      {mayDelete && <Button variant="danger" onClick={onDelete}>{t("shelf.remove.delete")}</Button>}
+      <Button variant="primary" onClick={onKeep}>{t(mayDelete ? "shelf.remove.keep" : "shelf.remove.confirm")}</Button>
+    </>}>
+      <p className="dialog__body">{t("shelf.remove.lede", { title: isolate(title) })}</p>
+      {stays.length > 0 && <ul className="shelf__stays">{stays.map((line) => <li key={line}>{line}</li>)}</ul>}
+    </Dialog>
   );
 }

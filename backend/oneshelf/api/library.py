@@ -20,9 +20,11 @@ from oneshelf.diagnostics.redact import redact_text
 from oneshelf.library.copies import PRESENT, copy_state, local_copy
 from oneshelf.downloads.engine import KEEPABLE_FORMATS, NoStorageLocation
 from oneshelf.net.governor import Priority
-from oneshelf.api.sources import error, positions_saved, services, source_failed
+from oneshelf.api.sources import error, managers_only, positions_saved, services, source_failed
 from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.plugins.manager import PluginUnavailable
+from oneshelf.profiles.current import CurrentProfile, require_profile
+from oneshelf.profiles.settings import ProfileSettings
 from oneshelf.plugins.runtime import AuthRequired, CapabilityError, PageTemporarilyRefused, RateLimited, TrafficDeferred
 from oneshelf.reader.alternatives import alternatives
 from oneshelf.reader.read_ahead import NEXT_PAGES
@@ -67,17 +69,16 @@ class EnqueueBody(BaseModel):
 
 
 @router.post("/downloads")
-async def enqueue(request: Request, body: EnqueueBody):
+async def enqueue(request: Request, body: EnqueueBody, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     try:
-        batch_id = s.downloads.enqueue(body.unit_ids, root_id=body.root_id, one_time_method=body.method,
+        batch_id = s.downloads.enqueue(body.unit_ids, profile_id=who.id, root_id=body.root_id, one_time_method=body.method,
                                        label=body.label, repair=body.repair, formats=body.formats)
     except NoStorageLocation as exc:
         return error(409, "NO_STORAGE_LOCATION", str(exc))
     except (ValueError, PluginUnavailable) as exc:
         return error(422, "CANNOT_ENQUEUE", str(exc))
-    return s.downloads.batch(batch_id)
-
+    return _batch(s, batch_id, who)
 
 
 @router.get("/reading-units/{unit_id}/formats")
@@ -139,16 +140,18 @@ class DownloadSettingsBody(BaseModel):
     extraction: ExtractionBody | None = None
 
 
-def _download_settings(settings) -> dict:
-    """Exactly the knobs the engine reads (§19, §16.6, §14); the §42 registry supplies every default."""
+def _download_settings(s, who: CurrentProfile) -> dict:
+    """Exactly the knobs the engine reads (§19, §16.6, §14); the §42 registry supplies every default. Downloading
+    while reading is each person's own; how downloads are made is the household's."""
     auto = DEFAULTS.auto_download
-    mode = settings.get("global", None, "reader.auto_download.mode", "current")
+    settings, mine = s.settings, ProfileSettings(s.conn, profile_id=who.id)
+    mode = mine.get("reader.auto_download.mode", "current")
     return {
         "auto_download": {
-            "enabled": settings.get("global", None, "reader.auto_download.enabled", auto.enabled),
+            "enabled": mine.get("reader.auto_download.enabled", auto.enabled),
             "mode": "read_ahead" if mode == "current_plus_read_ahead" else mode,
-            "read_ahead": settings.get("global", None, "reader.auto_download.read_ahead", auto.read_ahead_units),
-            "threshold": settings.get("global", None, "reader.auto_download.threshold", auto.engagement_threshold),
+            "read_ahead": mine.get("reader.auto_download.read_ahead", auto.read_ahead_units),
+            "threshold": mine.get("reader.auto_download.threshold", auto.engagement_threshold),
         },
         "keep_partial_on_cancel": settings.get("global", None, "downloads.keep_partial_on_cancel", False),
         "extraction": {
@@ -160,20 +163,25 @@ def _download_settings(settings) -> dict:
 
 
 @router.get("/downloads/settings")
-async def download_settings(request: Request):
-    return _download_settings(services(request).settings)
+async def download_settings(request: Request, who: CurrentProfile = Depends(require_profile)):
+    return _download_settings(services(request), who)
 
 
 @router.post("/downloads/settings")
-async def set_download_settings(request: Request, body: DownloadSettingsBody):
-    settings = services(request).settings
+async def set_download_settings(request: Request, body: DownloadSettingsBody,
+                                who: CurrentProfile = Depends(require_profile)):
+    s = services(request)
+    settings = s.settings
+    if (body.keep_partial_on_cancel is not None or body.extraction is not None) and not who.is_manager:
+        return managers_only()
     if body.auto_download is not None:
+        mine = ProfileSettings(s.conn, profile_id=who.id)
         for field, key in (("enabled", "reader.auto_download.enabled"), ("mode", "reader.auto_download.mode"),
                            ("read_ahead", "reader.auto_download.read_ahead"),
                            ("threshold", "reader.auto_download.threshold")):
             value = getattr(body.auto_download, field)
             if value is not None:
-                settings.set("global", None, key, value)
+                mine.set(key, value)
     if body.keep_partial_on_cancel is not None:
         settings.set("global", None, "downloads.keep_partial_on_cancel", body.keep_partial_on_cancel)
     if body.extraction is not None:
@@ -182,14 +190,41 @@ async def set_download_settings(request: Request, body: DownloadSettingsBody):
             value = getattr(body.extraction, field)
             if value is not None:
                 settings.set("global", None, key, value)
-    return _download_settings(settings)
+    return _download_settings(s, who)
+
+
+def _batch(s, batch_id: str, who: CurrentProfile) -> dict:
+    """A batch as this person sees it. `mine` says whether they asked for it themselves, `may_change` whether they
+    can cancel, retry or reorder it. Only a manager sees any that are not theirs."""
+    mine = s.downloads.asked_by(batch_id) == who.id
+    return {**s.downloads.batch(batch_id), "mine": mine, "may_change": mine or who.is_manager}
+
+
+def _may_see(s, batch_id: str, who: CurrentProfile) -> bool:
+    """What somebody downloads says what they read, so a batch is its asker's and the managers'. For anybody else it
+    answers like one that does not exist."""
+    try:
+        return s.downloads.asked_by(batch_id) == who.id or who.is_manager
+    except ValueError:
+        return False
+
+
+def _no_such_batch() -> JSONResponse:
+    return error(404, "BATCH_NOT_FOUND", "There is no such download batch.")
+
+
+def _no_such_job() -> JSONResponse:
+    return error(404, "JOB_NOT_FOUND", "There is no such download.")
 
 
 @router.get("/downloads")
-async def list_batches(request: Request, limit: int = Query(default=20, ge=1, le=200)):
+async def list_batches(request: Request, limit: int = Query(default=20, ge=1, le=200),
+                       who: CurrentProfile = Depends(require_profile)):
     s = services(request)
-    rows = s.conn.execute("SELECT id FROM download_batches ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-    return {"batches": [s.downloads.batch(r[0]) for r in rows]}
+    rows = s.conn.execute("SELECT id FROM download_batches WHERE profile_id = ? OR ? ORDER BY created_at DESC LIMIT ?",
+                          (who.id, who.is_manager, limit)).fetchall()
+    problems = s.downloads.problems([r[0] for r in rows])
+    return {"batches": [{**_batch(s, r[0], who), "problems": problems[r[0]]} for r in rows]}
 
 
 def _rows_in(conn, sql: str, values: list) -> list:
@@ -229,12 +264,13 @@ def _bytes_total(job, own: sqlite3.Row | None) -> int | None:
 
 @router.get("/downloads/{batch_id}")
 async def batch_detail(request: Request, batch_id: str, offset: int = Query(default=0, ge=0),
-                       limit: int = Query(default=500, ge=1, le=1000)):
+                       limit: int = Query(default=500, ge=1, le=1000),
+                       who: CurrentProfile = Depends(require_profile)):
     """One batch, its jobs named by Work and unit, and whether each finished unit can be opened (UI-003)."""
     s = services(request)
+    if not _may_see(s, batch_id, who):
+        return _no_such_batch()
     batch = s.conn.execute("SELECT selection_json FROM download_batches WHERE id = ?", (batch_id,)).fetchone()
-    if batch is None:
-        return error(404, "BATCH_NOT_FOUND", "There is no such download batch.")
     total = s.conn.execute("SELECT count(*) FROM download_jobs WHERE batch_id = ?", (batch_id,)).fetchone()[0]
     rows = s.conn.execute(
         "SELECT j.id, j.reading_unit_id, j.state, j.method, j.attempts, j.error_category, j.last_error,"
@@ -273,7 +309,7 @@ async def batch_detail(request: Request, batch_id: str, offset: int = Query(defa
                                                    " WHERE id IN ({})", [d["reading_unit_id"] for d in page])}
     skipped_units = [{"reading_unit_id": d["reading_unit_id"], "unit_title": titles.get(d["reading_unit_id"]),
                       "reason": d.get("reason")} for d in page]
-    return {**s.downloads.batch(batch_id), "jobs": jobs, "jobs_total": total, "offset": offset, "limit": limit,
+    return {**_batch(s, batch_id, who), "jobs": jobs, "jobs_total": total, "offset": offset, "limit": limit,
             "skipped_units": skipped_units, "skipped_total": len(details)}
 
 
@@ -282,26 +318,32 @@ class ReorderBody(BaseModel):
 
 
 @router.post("/downloads/{batch_id}/reorder")
-async def reorder(request: Request, batch_id: str, body: ReorderBody):
+async def reorder(request: Request, batch_id: str, body: ReorderBody,
+                  who: CurrentProfile = Depends(require_profile)):
     s = services(request)
+    if not _may_see(s, batch_id, who):
+        return _no_such_batch()
     s.downloads.reorder(batch_id, body.job_ids)
-    return await batch_detail(request, batch_id, offset=0, limit=500)
+    return await batch_detail(request, batch_id, offset=0, limit=500, who=who)
 
 
 @router.post("/downloads/{batch_id}/{action}")
-async def batch_action(request: Request, batch_id: str, action: str):
+async def batch_action(request: Request, batch_id: str, action: str,
+                       who: CurrentProfile = Depends(require_profile)):
     s = services(request)
+    if not _may_see(s, batch_id, who):
+        return _no_such_batch()
     if action == "pause":
         s.downloads.pause(batch_id)
     elif action == "resume":
         s.downloads.resume(batch_id)
     elif action == "retry-failed":
-        return {"requeued": s.downloads.retry_all_failed(batch_id), **s.downloads.batch(batch_id)}
+        return {"requeued": s.downloads.retry_all_failed(batch_id), **_batch(s, batch_id, who)}
     elif action == "cancel":
-        return {"canceled": s.downloads.cancel_batch(batch_id), **s.downloads.batch(batch_id)}
+        return {"canceled": s.downloads.cancel_batch(batch_id), **_batch(s, batch_id, who)}
     else:
         return error(404, "UNKNOWN_ACTION", f"unknown batch action {action!r}")
-    return s.downloads.batch(batch_id)
+    return _batch(s, batch_id, who)
 
 
 class JobActionBody(BaseModel):
@@ -310,8 +352,12 @@ class JobActionBody(BaseModel):
 
 
 @router.post("/downloads/jobs/{job_id}/{action}")
-async def job_action(request: Request, job_id: str, action: str, body: JobActionBody | None = None):
+async def job_action(request: Request, job_id: str, action: str, body: JobActionBody | None = None,
+                     who: CurrentProfile = Depends(require_profile)):
     s = services(request)
+    asked = s.downloads.job(job_id)
+    if asked is None or not _may_see(s, asked["batch_id"], who):
+        return _no_such_job()
     body = body or JobActionBody()
     try:
         if action == "retry":
@@ -333,11 +379,12 @@ async def clear_history(request: Request, before: str | None = None):
 
 
 @router.get("/downloads/jobs/{job_id}/file")
-async def download_job_file(request: Request, job_id: str):
+async def download_job_file(request: Request, job_id: str, who: CurrentProfile = Depends(require_profile)):
     """Download the finished job's file to the user's device."""
     s = services(request)
     job = s.downloads.job(job_id)
-    if job is None or job["state"] != "COMPLETED" or not job["asset_id"]:
+    if (job is None or not _may_see(s, job["batch_id"], who) or job["state"] != "COMPLETED"
+            or not job["asset_id"]):
         return error(404, "FILE_NOT_AVAILABLE", "This job has no downloadable file.")
     asset = s.conn.execute("SELECT * FROM assets WHERE id = ?", (job["asset_id"],)).fetchone()
     if asset is None:
@@ -420,11 +467,13 @@ def _finished(task: asyncio.Task) -> None:
 
 
 @router.get("/reader/units/{unit_id}/pages/{index}")
-async def reader_page(request: Request, unit_id: str, index: int, prefetch: bool = False):
+async def reader_page(request: Request, unit_id: str, index: int, prefetch: bool = False,
+                      who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     known = _known_etags(request)
     try:
-        page = await _while_wanted(request, s.reader.page(unit_id, index, prefetch=prefetch, known=known))
+        page = await _while_wanted(request, s.reader.page(unit_id, index, prefetch=prefetch, known=known,
+                                                          opened_by=who.id))
         if page is None:
             return Response(status_code=204, headers=CONTENT_HEADERS)
     except TrafficDeferred as exc:
@@ -536,29 +585,29 @@ class ReaderSettingsBody(BaseModel):
     preload_previous: int | None = Field(default=None, ge=0, le=50)
 
 
-def _reader_settings(settings) -> dict:
+def _reader_settings(settings: ProfileSettings) -> dict:
     """The §42 registry is the source; a stored override replaces a value, never the shape (D2)."""
     reader = DEFAULTS.reader
     return {
-        "auto_mark_read_threshold": settings.get("global", None, "reader.auto_read_threshold",
-                                                 reader.auto_mark_read_threshold),
+        "auto_mark_read_threshold": settings.get("reader.auto_read_threshold", reader.auto_mark_read_threshold),
         "smart_controls_hide_after_ms": settings.get(
-            "global", None, "reader.smart_controls_hide_after_ms",
+            "reader.smart_controls_hide_after_ms",
             int(reader.smart_controls_hide_after.total_seconds() * 1000)),
-        "remember_per_work": settings.get("global", None, "reader.remember_per_work", reader.remember_per_work),
-        "preload_next": settings.get("global", None, "reader.preload_next", reader.preload_next),
-        "preload_previous": settings.get("global", None, "reader.preload_previous", reader.preload_previous),
+        "remember_per_work": settings.get("reader.remember_per_work", reader.remember_per_work),
+        "preload_next": settings.get("reader.preload_next", reader.preload_next),
+        "preload_previous": settings.get("reader.preload_previous", reader.preload_previous),
     }
 
 
 @router.get("/reader/settings")
-async def reader_settings(request: Request):
-    return _reader_settings(services(request).settings)
+async def reader_settings(request: Request, who: CurrentProfile = Depends(require_profile)):
+    return _reader_settings(ProfileSettings(services(request).conn, profile_id=who.id))
 
 
 @router.post("/reader/settings")
-async def set_reader_settings(request: Request, body: ReaderSettingsBody):
-    settings = services(request).settings
+async def set_reader_settings(request: Request, body: ReaderSettingsBody,
+                              who: CurrentProfile = Depends(require_profile)):
+    settings = ProfileSettings(services(request).conn, profile_id=who.id)
     keys = {"auto_mark_read_threshold": "reader.auto_read_threshold",
             "smart_controls_hide_after_ms": "reader.smart_controls_hide_after_ms",
             "remember_per_work": "reader.remember_per_work",
@@ -567,7 +616,7 @@ async def set_reader_settings(request: Request, body: ReaderSettingsBody):
     for field, key in keys.items():
         value = getattr(body, field)
         if value is not None:
-            settings.set("global", None, key, value)
+            settings.set(key, value)
     return _reader_settings(settings)
 
 
@@ -581,19 +630,20 @@ async def unit_alternatives(request: Request, unit_id: str):
 
 
 @router.get("/reader/units/{unit_id}/progress", dependencies=[Depends(positions_saved)])
-async def read_progress(request: Request, unit_id: str):
+async def read_progress(request: Request, unit_id: str, who: CurrentProfile = Depends(require_profile)):
     """A tab must be able to read the revision it has to carry, or every later write is stale (§26.23)."""
     try:
-        return asdict(services(request).reader.progress(unit_id))
+        return asdict(services(request).reader.progress(unit_id, profile_id=who.id))
     except ValueError as exc:
         return error(404, "UNIT_NOT_FOUND", str(exc))
 
 
 @router.post("/reader/units/{unit_id}/progress")
-async def set_progress(request: Request, unit_id: str, body: ProgressBody):
+async def set_progress(request: Request, unit_id: str, body: ProgressBody,
+                       who: CurrentProfile = Depends(require_profile)):
     try:
         state = await services(request).reader.save_progress(unit_id, locator=body.locator, fraction=body.fraction,
-                                                             revision=body.revision)
+                                                             revision=body.revision, profile_id=who.id)
     except StaleProgress as exc:
         return error(409, "STALE_PROGRESS", str(exc))
     except ValueError as exc:
@@ -607,9 +657,10 @@ class EngagementBody(BaseModel):
 
 
 @router.post("/reader/units/{unit_id}/engagement")
-async def engagement(request: Request, unit_id: str, body: EngagementBody):
+async def engagement(request: Request, unit_id: str, body: EngagementBody,
+                     who: CurrentProfile = Depends(require_profile)):
     try:
-        queued = await services(request).reader.record_engagement(unit_id, fraction=body.fraction,
+        queued = await services(request).reader.record_engagement(unit_id, profile_id=who.id, fraction=body.fraction,
                                                                   interacted=body.interacted)
     except ValueError as exc:
         return error(404, "UNIT_NOT_FOUND", str(exc))
@@ -624,10 +675,11 @@ class ReadAheadBody(BaseModel):
 
 
 @router.post("/reader/units/{unit_id}/read-ahead", status_code=202)
-async def read_ahead(request: Request, unit_id: str, body: ReadAheadBody):
+async def read_ahead(request: Request, unit_id: str, body: ReadAheadBody,
+                     who: CurrentProfile = Depends(require_profile)):
     """§26.18: have the pages from here on ready, in the background and never more than the setting allows."""
     try:
-        services(request).reader.read_ahead.follow(unit_id, page=body.page, limit=body.limit,
+        services(request).reader.read_ahead.follow(unit_id, profile_id=who.id, page=body.page, limit=body.limit,
                                                    next_pages=body.next_pages)
     except ValueError as exc:
         return error(404, "UNIT_NOT_FOUND", str(exc))
@@ -635,8 +687,9 @@ async def read_ahead(request: Request, unit_id: str, body: ReadAheadBody):
 
 
 @router.post("/reader/works/{work_id}/leave")
-async def leave_work(request: Request, work_id: str):
-    return {"work_id": work_id, "canceled": await services(request).reader.leaving_work(work_id)}
+async def leave_work(request: Request, work_id: str, who: CurrentProfile = Depends(require_profile)):
+    canceled = await services(request).reader.leaving_work(work_id, profile_id=who.id)
+    return {"work_id": work_id, "canceled": canceled}
 
 
 class BookmarkBody(BaseModel):
@@ -653,20 +706,22 @@ class HighlightBody(BaseModel):
 
 
 @router.get("/reader/units/{unit_id}/marks")
-async def marks(request: Request, unit_id: str):
+async def marks(request: Request, unit_id: str, who: CurrentProfile = Depends(require_profile)):
     """Bookmarks and highlights live with the library, so they survive a browser and reach every device."""
     try:
-        state = services(request).reader.marks(unit_id)
+        state = services(request).reader.marks(unit_id, profile_id=who.id)
     except ValueError as exc:
         return error(404, "UNIT_NOT_FOUND", str(exc))
     return {"bookmarks": [asdict(b) for b in state.bookmarks], "highlights": [asdict(h) for h in state.highlights]}
 
 
 @router.post("/reader/units/{unit_id}/bookmarks")
-async def add_bookmark(request: Request, unit_id: str, body: BookmarkBody):
+async def add_bookmark(request: Request, unit_id: str, body: BookmarkBody,
+                       who: CurrentProfile = Depends(require_profile)):
     try:
-        return asdict(services(request).reader.add_bookmark(unit_id, locator=body.locator, label=body.label,
-                                                            operation_id=str(body.operation_id) if body.operation_id else None))
+        return asdict(services(request).reader.add_bookmark(
+            unit_id, profile_id=who.id, locator=body.locator, label=body.label,
+            operation_id=str(body.operation_id) if body.operation_id else None))
     except MarkOperationConflict as exc:
         return error(409, "MARK_OPERATION_CONFLICT", str(exc))
     except ValueError as exc:
@@ -674,11 +729,12 @@ async def add_bookmark(request: Request, unit_id: str, body: BookmarkBody):
 
 
 @router.post("/reader/units/{unit_id}/highlights")
-async def add_highlight(request: Request, unit_id: str, body: HighlightBody):
+async def add_highlight(request: Request, unit_id: str, body: HighlightBody,
+                        who: CurrentProfile = Depends(require_profile)):
     try:
-        return asdict(services(request).reader.add_highlight(unit_id, locator=body.locator, text=body.text,
-                                                             colour=body.colour,
-                                                             operation_id=str(body.operation_id) if body.operation_id else None))
+        return asdict(services(request).reader.add_highlight(
+            unit_id, profile_id=who.id, locator=body.locator, text=body.text, colour=body.colour,
+            operation_id=str(body.operation_id) if body.operation_id else None))
     except MarkOperationConflict as exc:
         return error(409, "MARK_OPERATION_CONFLICT", str(exc))
     except ValueError as exc:
@@ -686,40 +742,44 @@ async def add_highlight(request: Request, unit_id: str, body: HighlightBody):
 
 
 @router.get("/highlights")
-async def all_highlights(request: Request):
-    """Every highlight in every book, newest first, with the book it came from: the Quotes page."""
+async def all_highlights(request: Request, who: CurrentProfile = Depends(require_profile)):
+    """Every highlight this person made in every book, newest first, with the book it came from: the Quotes page."""
     from oneshelf.search.presentation import work_covers
 
     conn = services(request).conn
     rows = conn.execute(
-        "SELECT h.id, h.text, h.colour, h.created_at, h.reading_unit_id, coalesce(u.display_title, u.raw_title) AS unit_title,"
-        " w.id AS work_id, w.display_title AS work_title FROM reading_highlights h"
+        "SELECT h.id, h.text, h.colour, h.created_at, h.reading_unit_id, w.id AS work_id,"
+        # A book that is one file has no chapter to name: its source calls it "Full text", or "Complete book".
+        " CASE WHEN (SELECT count(*) FROM reading_units WHERE track_id = u.track_id) > 1 THEN coalesce(u.display_title, u.raw_title) END AS unit_title,"
+        " w.display_title AS work_title FROM reading_highlights h"
         " JOIN reading_units u ON u.id = h.reading_unit_id JOIN source_tracks t ON t.id = u.track_id"
-        " JOIN works w ON w.id = t.work_id ORDER BY h.created_at DESC, h.rowid DESC").fetchall()
-    covers = work_covers(conn, list(dict.fromkeys(r["work_id"] for r in rows)))
+        " JOIN works w ON w.id = t.work_id WHERE h.profile_id = ? ORDER BY h.created_at DESC, h.rowid DESC",
+        (who.id,)).fetchall()
+    covers = work_covers(conn, list(dict.fromkeys(r["work_id"] for r in rows)), profile_id=who.id)
     return {"highlights": [{"id": r["id"], "text": r["text"], "colour": r["colour"], "created_at": r["created_at"],
                             "unit_id": r["reading_unit_id"], "unit_title": r["unit_title"], "work_id": r["work_id"],
                             "work_title": r["work_title"], "cover_url": covers.get(r["work_id"])} for r in rows]}
 
 
 @router.delete("/reader/bookmarks/{mark_id}")
-async def remove_bookmark(request: Request, mark_id: str):
-    return {"removed": services(request).reader.remove_mark("bookmark", mark_id)}
+async def remove_bookmark(request: Request, mark_id: str, who: CurrentProfile = Depends(require_profile)):
+    return {"removed": services(request).reader.remove_mark("bookmark", mark_id, profile_id=who.id)}
 
 
 @router.delete("/reader/highlights/{mark_id}")
-async def remove_highlight(request: Request, mark_id: str):
-    return {"removed": services(request).reader.remove_mark("highlight", mark_id)}
+async def remove_highlight(request: Request, mark_id: str, who: CurrentProfile = Depends(require_profile)):
+    return {"removed": services(request).reader.remove_mark("highlight", mark_id, profile_id=who.id)}
 
 
 @router.post("/reader/units/{unit_id}/{action}")
-async def reading_state_action(request: Request, unit_id: str, action: str):
+async def reading_state_action(request: Request, unit_id: str, action: str,
+                               who: CurrentProfile = Depends(require_profile)):
     reader = services(request).reader
     try:
         if action == "mark-read":
-            return asdict(reader.mark_read(unit_id))
+            return asdict(reader.mark_read(unit_id, profile_id=who.id))
         if action == "mark-unread":
-            return asdict(reader.mark_unread(unit_id))
+            return asdict(reader.mark_unread(unit_id, profile_id=who.id))
     except ValueError as exc:
         return error(404, "UNIT_NOT_FOUND", str(exc))
     return error(404, "UNKNOWN_ACTION", f"unknown reader action {action!r}")

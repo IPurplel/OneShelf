@@ -17,6 +17,7 @@ import pytest
 from oneshelf.search.grouping import LiveListing, group_results, persist_listing
 
 from .test_library_api import TS, api  # noqa: F401  (the live Test Source fixture)
+from ..fixtures.people import FIRST
 
 COVER = "http://cdn.testsource.example/covers/irregular.png"
 
@@ -390,7 +391,7 @@ def test_covers_never_group_or_split_results(db):
         LiveListing(TS, "a", "Alpha Story", cover_url=same_cover),
         LiveListing(TS, "b", "Beta Story", cover_url=same_cover),                 # same cover, different work
         LiveListing("oneshelf.other", "a2", "Alpha Story", cover_url="http://x.example/other.png"),
-    ])
+    ], profile_id=FIRST)
     assert sorted(len(g.provenance) for g in groups) == [1, 2]
     alpha = next(g for g in groups if g.title == "Alpha Story")
     assert [p.cover_url for p in alpha.provenance] == [same_cover, "http://x.example/other.png"]
@@ -572,7 +573,8 @@ def test_a_deferred_open_returns_before_the_source_answers_and_says_when_details
     bus = client.app.state.bus
     real_publish = bus.publish
     monkeypatch.setattr(service, "run", slow_run)
-    monkeypatch.setattr(bus, "publish", lambda kind, data: (published.append((kind, data)), real_publish(kind, data))[1])
+    monkeypatch.setattr(bus, "publish", lambda kind, data, *, profile_id: (
+        published.append((kind, data)), real_publish(kind, data, profile_id=profile_id))[1])
 
     started = time.monotonic()
     opened = open_listing(client, provenance, defer=True)

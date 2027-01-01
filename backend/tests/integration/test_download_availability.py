@@ -176,6 +176,31 @@ def test_each_chapter_says_whether_it_is_queued_failed_or_kept_and_how_big_it_is
     assert units[untouched]["download_state"] is None and units[untouched]["size_bytes"] is None
 
 
+def test_the_list_says_why_chapters_failed_in_one_question_for_all_batches(api):
+    """The download list answers what went wrong in each batch, as counts and nothing else, without opening any."""
+    client, tmp_path = api
+    bound = prepare(client, tmp_path)
+    units = [u["id"] for u in client.get(f"/api/works/{bound['work_id']}").json()["units"][:5]]
+    first, second = (download(client, part)["batch_id"] for part in (units[:3], units[3:]))    # nothing runs any more
+    with db(tmp_path) as conn:
+        for unit, state, category in zip(units, ("FAILED", "FAILED", "FAILED", "FAILED", "CANCELED"),
+                                         ("transport", "transport", "storage_full", None, "transport")):
+            conn.execute("UPDATE download_jobs SET state = ?, error_category = ?, last_error = 'https://x.invalid/?token=s'"
+                         " WHERE reading_unit_id = ?", (state, category, unit))
+        conn.commit()
+
+    asked: list[str] = []
+    conn = client.app.state.services.conn
+    conn.set_trace_callback(lambda sql: asked.append(sql) if "error_category" in sql else None)
+    try:
+        listed = {b["batch_id"]: b for b in client.get("/api/downloads").json()["batches"]}
+    finally:
+        conn.set_trace_callback(None)
+    assert listed[first]["problems"] == {"transport": 2, "storage_full": 1}
+    assert listed[second]["problems"] == {"unknown": 1}                    # a cancelled chapter is no problem
+    assert len(asked) == 1
+
+
 def test_ui003_legacy_completed_jobs_without_a_file_reference(api):
     """Jobs finished before files were linked to them, or whose file was deleted, say what the unit has now."""
     client, tmp_path = api

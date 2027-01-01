@@ -1,234 +1,76 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { api } from "@/api/client";
-import { apiErrorText } from "@/i18n/apiErrors";
 import { useResource } from "@/api/useApi";
-import { ModalSurface } from "@/components/ModalSurface";
-import { LoadingState } from "@/components/LoadingState";
+import { Button } from "@/components/Button";
+import { Notice } from "@/components/Notice";
+import { toast } from "@/components/Toast";
+import { Panel, Waiting } from "@/features/settings/Panel";
 import { useI18n } from "@/i18n/i18n";
-import type { StringKey } from "@/i18n/strings";
-import { bytes } from "@/lib/format";
+import { bytes, isolate } from "@/lib/format";
+import { AccountsAfter, type AccountsAnswer } from "./AccountsAfter";
+import { RestoreDialog } from "./RestoreDialog";
 
-type Backup = {
-  id: string; path: string; kind: "library" | "full"; created_at: string;
-  verified_at: string | null; size_bytes: number; present: boolean;
+export type Backup = { id: string; kind: "library" | "full"; created_at: string; verified_at: string | null; size_bytes: number; present: boolean };
+type Backups = {
+  backups: Backup[]; due: boolean;
+  /** Null in a container: there it is the folder its installation gives to backups. */
+  folder?: string | null;
+  location_warning: { same_device_as_library: boolean } | null;
 };
 
-type BackupsResponse = {
-  backups: Backup[];
-  due: boolean;
-  location_warning: { same_device_as_library: boolean; message: string } | null;
-};
-
-type PluginRequirement = {
-  id: string; version: string; installed: boolean; installed_version: string | null; new_permissions: string[];
-};
-
-type Preflight = {
-  ok: boolean; compatible: boolean; kind: string; schema_version: number;
-  counts: Record<string, number>; plugins: PluginRequirement[]; space_needed: number; issues: string[];
-};
-const COUNT_KEYS = new Set(["works", "source_tracks", "reading_units", "assets", "shelf_entries", "follows",
-  "reading_state", "work_mappings", "user_overrides", "settings", "reading_bookmarks", "reading_highlights"]);
-
-/**
- * Backup and Restore (Master §33, §32.15).
- *
- * Restore is a workflow, not a modal with a red button: the archive is checked, what it holds is read
- * out, the two modes are explained in words — Merge never moves reading progress backwards, Replace
- * takes a Safety Snapshot first — and only then can it run. An archive OneShelf cannot accept says why.
- */
+/** Copies of the library: what there is, making one, and bringing one back. */
 export function BackupPanel() {
-  const { t, language } = useI18n();
-  const { data, error, loading, reload } = useResource<BackupsResponse>("/api/backups");
-  const [restoring, setRestoring] = useState<Backup | null>(null);
-  const [preflight, setPreflight] = useState<{ generation: number; path: string; result: Preflight } | null>(null);
-  const preflightGeneration = useRef(0);
-  const restoreLocked = useRef(false);
-  const [restoreBusy, setRestoreBusy] = useState(false);
-  const [mode, setMode] = useState<"merge" | "replace">("merge");
+  const { t, date, errorText } = useI18n();
+  const { data, error, loading, reload } = useResource<Backups>("/api/backups");
+  const [making, setMaking] = useState<Backup["kind"] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState<Backup | null>(null);
+  const [accounts, setAccounts] = useState<AccountsAnswer | null>(null);
 
-  const backups = data?.backups ?? [];
-  const currentPreflight = preflight?.generation === preflightGeneration.current
-    && preflight.path === restoring?.path ? preflight.result : null;
-
-  const closeRestore = () => {
-    if (restoreLocked.current) return;
-    preflightGeneration.current += 1;
-    setRestoring(null);
-    setPreflight(null);
-    setProblem(null);
-  };
-
-  const makeBackup = async (kind: "library" | "full") => {
+  const make = async (kind: Backup["kind"]) => {
+    setMaking(kind);
     setProblem(null);
     try {
       await api.post("/api/backups", { kind });
-      setMessage(t("backup.made"));
-    } catch (error) {
-      setProblem(apiErrorText(error, language, t));
-    } finally {
-      reload();
+      toast.success(t("backup.made"));
+    } catch (failure) {
+      setProblem(errorText(failure));
     }
+    setMaking(null);
+    reload();
   };
 
-  const openRestore = async (backup: Backup) => {
-    const generation = ++preflightGeneration.current;
-    setRestoring(backup);
-    setPreflight(null);
-    setProblem(null);
-    setMode("merge");
-    try {
-      const result = await api.post<Preflight>("/api/restore/preflight", { path: backup.path });
-      if (preflightGeneration.current === generation) setPreflight({ generation, path: backup.path, result });
-    } catch (error) {
-      if (preflightGeneration.current === generation)
-        setProblem(apiErrorText(error, language, t));
-    }
-  };
-
-  const restore = async () => {
-    if (restoring === null || !currentPreflight?.ok || restoreLocked.current) return;
-    restoreLocked.current = true;
-    setRestoreBusy(true);
-    try {
-      await api.post("/api/restore", { path: restoring.path, mode });
-      setMessage(t("backup.restored"));
-      preflightGeneration.current += 1;
-      setRestoring(null);
-      setPreflight(null);
-    } catch (error) {
-      setProblem(apiErrorText(error, language, t));
-    } finally {
-      restoreLocked.current = false;
-      setRestoreBusy(false);
-      reload();
-    }
-  };
-
-  return (
-    <section className="paper">
-      <h2 className="display">{t("backup.title")}</h2>
-
-      {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
-        <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
-
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {message !== null && <p className="notice" role="status">{message}</p>}
-      {loading && data === null && <LoadingState />}
-      {data?.location_warning?.same_device_as_library && (
-        <p className="notice notice--problem">{language === "en"
-          ? data.location_warning.message : t("backup.sameDeviceWarning")}</p>
-      )}
-      {data?.due && <p className="notice">{t("backup.due")}</p>}
-
-      <ul className="cards">
-        {backups.map((backup) => (
-          <li key={backup.path} className="cards__row">
-            <span className="cards__name display">{t(`backup.kind.${backup.kind}` as StringKey)}</span>
-            <span className="cards__meta">{new Date(backup.created_at).toLocaleString(language)}</span>
-            {backup.present ? (
-              <>
-                <span className="cards__meta">{bytes(backup.size_bytes)}</span>
-                {backup.verified_at !== null && <span className="cards__ok">{t("backup.verified")}</span>}
-                <button type="button" className="chip" disabled={loading} onClick={() => void openRestore(backup)}>
-                  {t("backup.restore")}
-                </button>
-              </>
-            ) : (
-              <span className="cards__warn">{t("backup.missing")}</span>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      {data !== null && !loading && backups.length === 0 && <p className="shelf__empty">{t("backup.none")}</p>}
-
-      <div className="firstrun__actions">
-        <button type="button" className="button button--primary" disabled={loading || error !== null} onClick={() => void makeBackup("library")}>
-          {t("backup.makeLibrary")}
-        </button>
-        <button type="button" className="button" disabled={loading || error !== null} onClick={() => void makeBackup("full")}>
-          {t("backup.makeFull")}
-        </button>
+  return <>
+    {accounts && <AccountsAfter answer={accounts} />}
+    <Panel title={t("backup.make")} help={t("backup.make.help")}>
+      {problem && <Notice kind="problem">{problem}</Notice>}
+      <div className="panel__actions">
+        <Button variant="primary" busy={making === "library"} disabled={data === null || making !== null} onClick={() => void make("library")}>{t("backup.makeLibrary")}</Button>
+        <Button busy={making === "full"} disabled={data === null || making !== null} onClick={() => void make("full")}>{t("backup.makeFull")}</Button>
       </div>
-
-      {restoring !== null && (
-        <ModalSurface className="confirm confirm--wide" title={t("backup.restoreTitle")}
-                      onClose={closeRestore}>
-          <h2 className="display">{t("backup.restoreTitle")}</h2>
-          {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-
-          {currentPreflight === null && problem === null && <p>{t("state.loading")}</p>}
-          {restoreBusy && <p role="status">{t("state.loading")}</p>}
-
-          {currentPreflight !== null && (
-            <>
-              <section className="restore__step">
-                <h3>{t("backup.holds")}</h3>
-                <ul className="restore__counts">
-                  {Object.entries(currentPreflight.counts).map(([what, count]) => (
-                    <li key={what}>{count} {COUNT_KEYS.has(what) ? t(`backup.count.${what}` as StringKey) : what.replaceAll("_", " ")}</li>
-                  ))}
-                </ul>
-              </section>
-
-              {currentPreflight.plugins.length > 0 && (
-                <section className="restore__step">
-                  <h3>{t("backup.sources")}</h3>
-                  <ul className="restore__plugins">
-                    {currentPreflight.plugins.map((plugin) => (
-                      <li key={plugin.id}>
-                        <span>{plugin.id} {plugin.version}</span>
-                        <span className="cards__meta">
-                          {plugin.installed ? t("backup.installed") : t("backup.notInstalled")}
-                        </span>
-                        {plugin.new_permissions.length > 0 && (
-                          <span className="cards__warn">{t("backup.newPermissions")}</span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="cards__meta">{t("backup.pluginsNote")}</p>
-                </section>
-              )}
-
-              {currentPreflight.ok ? (
-                <section className="restore__step">
-                  <fieldset className="panel__group" role="radiogroup" aria-label={t("backup.how")}>
-                    <legend>{t("backup.how")}</legend>
-                    {(["merge", "replace"] as const).map((candidate) => (
-                      <label key={candidate} className="panel__choice">
-                        <input type="radio" name="restore-mode" value={candidate} checked={mode === candidate}
-                               onChange={() => setMode(candidate)} />
-                        <span>
-                          <span className="panel__choiceTitle">{t(`backup.mode.${candidate}` as StringKey)}</span>
-                          <span className="panel__choiceHelp">{t(`backup.mode.${candidate}Help` as StringKey)}</span>
-                        </span>
-                      </label>
-                    ))}
-                  </fieldset>
-                </section>
-              ) : (
-                <ul className="restore__issues">
-                  {currentPreflight.issues.map((issue) => <li key={issue} className="cards__warn">{issue}</li>)}
-                </ul>
-              )}
-            </>
-          )}
-
-          <div className="confirm__actions">
-            <button type="button" className="button" disabled={restoreBusy} onClick={closeRestore}>{t("common.cancel")}</button>
-            {currentPreflight?.ok && (
-              <button type="button" className="button button--primary" disabled={restoreBusy} onClick={() => void restore()}>
-                {t("backup.restore")}
-              </button>
-            )}
-          </div>
-        </ModalSurface>
+    </Panel>
+    <Panel title={t("backup.title")}>
+      {data?.location_warning?.same_device_as_library && <Notice>{t("backup.sameDeviceWarning")}</Notice>}
+      {data !== null && data.backups.length > 0 && <div>
+        <p>{t(data.folder ? "backup.where" : "backup.where.installed")} <bdi className="literal-path" dir="ltr">{data.folder ?? "volumes/backups"}</bdi></p>
+        {!data.folder && <p className="panel__help">{t("backup.where.configured")}</p>}
+        <p className="panel__help">{t("backup.where.copy")}</p>
+      </div>}
+      {data?.due && <p>{t("backup.due")}</p>}
+      {data === null ? <Waiting error={error} retry={reload} /> : data.backups.length === 0 ? <p className="panel__help">{t("backup.none")}</p> : (
+        <ul className="rows">{data.backups.map((backup) => (
+          <li key={backup.id} className="rows__row">
+            <div className="rows__words">
+              <p className="rows__name">{date(backup.created_at, { dateStyle: "long", timeStyle: "short" })}</p>
+              <p className="rows__note">{t(`backup.kind.${backup.kind}`)}{backup.present && <> ({isolate(bytes(backup.size_bytes))})</>}</p>
+              {!backup.present ? <p className="rows__bad">{t("backup.missing")}</p> : backup.verified_at === null && <p className="rows__bad">{t("backup.unverified")}</p>}
+            </div>
+            {backup.present && <Button disabled={loading} onClick={() => setRestoring(backup)}>{t("backup.restore")}</Button>}
+          </li>
+        ))}</ul>
       )}
-    </section>
-  );
+    </Panel>
+    {restoring && <RestoreDialog backup={restoring} onClose={() => setRestoring(null)} onDone={(answer) => { setRestoring(null); setAccounts(answer); reload(); }} />}
+  </>;
 }

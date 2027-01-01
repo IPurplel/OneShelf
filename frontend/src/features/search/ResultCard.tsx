@@ -5,11 +5,14 @@ import { useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import type { Provenance, ResultWork } from "@/api/types";
 import { useResource } from "@/api/useApi";
-import { Drawer } from "@/components/Drawer";
-import { Icon } from "@/components/Icon";
-import { WorkCard } from "@/components/WorkCard";
+import { Sheet } from "@/components/Sheet";
+import type { MenuEntry } from "@/components/Menu";
+import { useCardLine, WorkCard } from "@/components/WorkCard";
 import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
+import { isolate } from "@/lib/format";
+import { plainName } from "@/lib/sourceName";
+import "./search.css";
 
 type Downloaded = { work_id: string; track_id: string; queued: number; batch_ids: string[] };
 type Opened = { listing_id: string; work_id: string; track_id: string; details: string; catalog: string;
@@ -23,8 +26,9 @@ type Opened = { listing_id: string; work_id: string; track_id: string; details: 
  * Work with that source's track selected. When several sources offered it, they choose which; OneShelf never
  * picks a source or language for them because it happened to be listed first.
  */
-export function ResultCard({ result, size }: { result: ResultWork; size?: "compact" | "standard" | "detailed" }) {
+export function ResultCard({ result }: { result: ResultWork }) {
   const { t, tn, errorText } = useI18n();
+  const cardLine = useCardLine();
   const navigate = useNavigate();
   // "open" picks the listing to open; "download" the one to keep, when several sources offer the result.
   const [choosing, setChoosing] = useState<"open" | "download" | null>(null);
@@ -49,7 +53,7 @@ export function ResultCard({ result, size }: { result: ResultWork; size?: "compa
       });
       setQueued(done.queued);
     } catch (error) {
-      setProblem(t("search.download.failed", { title: result.title, message: errorText(error) }));
+      setProblem(t("search.download.failed", { message: errorText(error) }));
     } finally {
       setDownloading(false);
     }
@@ -80,9 +84,7 @@ export function ResultCard({ result, size }: { result: ResultWork; size?: "compa
                                      reason: opened.catalog_reason ?? null } },
         });
     } catch (error) {
-      setProblem(t("search.open.failed", {
-        title: result.title, message: errorText(error),
-      }));
+      setProblem(t("search.open.failed", { message: errorText(error) }));
       setBusy(false);
     }
   };
@@ -93,33 +95,28 @@ export function ResultCard({ result, size }: { result: ResultWork; size?: "compa
     else if (listings.length > 1) setChoosing("open");
   };
 
-  if (listings.length === 0) return <WorkCard work={result} size={size} />;
+  // What is on the shelf already says so; its ledge shows how far it is read, as on the shelf.
+  const work = { ...result, fraction: result.read_fraction };
+  const note = result.on_shelf ? t("search.onShelf") : null;
+  if (listings.length === 0) return <WorkCard work={work} line={note} />;
 
+  const sources = new Set(listings.map((p) => p.source_id)).size;
+  const what = cardLine(result);
+  const menu: MenuEntry[] = keepable.length === 0 ? [] : [{ label: t("search.download"), icon: "downloads", disabled: downloading, onSelect: onDownload }];
   return (
     <div className="resultcard">
-      <WorkCard work={{ ...result, work_id: null, source_count: new Set(listings.map((p) => p.source_id)).size }}
-                size={size} onOpen={onOpen} busy={busy} problem={problem}
+      <WorkCard work={{ ...work, work_id: null }} onOpen={onOpen} busy={busy} problem={problem} menu={menu}
+                line={note ?? (sources > 1 ? t("card.and", { first: what, second: tn("work.sources", sources) }) : what)}
                 status={downloading ? t("search.download.preparing")
                   : queued === null ? null : queued > 0 ? tn("search.download.queued", queued)
-                  : t("search.download.none", { title: result.title })} />
-      {keepable.length > 0 && (
-        // Beside the card, never inside it: the card is itself a button that opens the result.
-        <button type="button" className="resultcard__download" onClick={onDownload} disabled={downloading}
-                aria-busy={downloading || undefined} aria-label={t("search.download.aria", { title: result.title })}
-                title={t("search.download.action")}>
-          {/* The icon turns to a check once the download is queued: the tap was heard, and it worked. */}
-          <span className="resultcard__icon" key={queued !== null && queued > 0 ? "done" : "idle"}>
-            <Icon name={queued !== null && queued > 0 ? "check" : "downloads"} size={18} />
-          </span>
-        </button>
-      )}
+                  : t("search.download.none")} />
       {choosing !== null && createPortal(
-        <Drawer title={t(choosing === "download" ? "search.download.choose" : "search.open.choose", { title: result.title })}
+        <Sheet title={t(choosing === "download" ? "search.download.choose" : "search.open.choose", { title: isolate(result.title) })}
                 onClose={() => setChoosing(null)}>
           <SourceChoice listings={choosing === "download" ? keepable : listings}
                         help={choosing === "download" ? t("search.download.help") : undefined}
                         onChoose={(listing) => void (choosing === "download" ? download(listing) : open(listing))} />
-        </Drawer>, document.body
+        </Sheet>, document.body
       )}
     </div>
   );
@@ -130,26 +127,25 @@ function SourceChoice({ listings, onChoose, help }: {
 }) {
   const { t, language } = useI18n();
   const { data } = useResource<{ sources: { id: string; name: string }[] }>("/api/sources");
-  const names = new Map((data?.sources ?? []).map((source) => [source.id, source.name]));
+  const names = new Map((data?.sources ?? []).map((source) => [source.id, plainName(source.name)]));
   // Editions from one source can share a title exactly; their own ids are then what tells them apart.
   const seen = new Map<string, number>();
   for (const listing of listings) {
     const key = `${listing.source_id}\u0000${listing.title.toLowerCase()}`;
     seen.set(key, (seen.get(key) ?? 0) + 1);
   }
-  const label = (listing: Provenance) =>
-    (seen.get(`${listing.source_id}\u0000${listing.title.toLowerCase()}`) ?? 0) > 1
-      ? `${listing.title} · #${listing.listing_key.slice(0, 24)}` : listing.title;
+  const isTwin = (listing: Provenance) => (seen.get(`${listing.source_id}\u0000${listing.title.toLowerCase()}`) ?? 0) > 1;
   return (
     <>
       <p className="cards__meta">{help ?? t("search.open.help")}</p>
-      <ul className="choice">
+      <ul className="fromsource" role="list">
         {listings.map((listing) => (
           <li key={`${listing.source_id}:${listing.listing_key}:${listing.language}`}>
-            <button type="button" className="button choice__option" onClick={() => onChoose(listing)}>
-              <span><bdi>{names.get(listing.source_id) ?? listing.source_id.replace(/^oneshelf\./, "")}</bdi> · {languageName(listing.language, language)}</span>
+            <button type="button" className="button fromsource__option" onClick={() => onChoose(listing)}>
+              <span className="fromsource__source"><bdi>{names.get(listing.source_id) ?? listing.source_id.replace(/^oneshelf\./, "")}</bdi></span>
+              <span className="fromsource__language">{languageName(listing.language, language)}</span>
               {/* The listing's own title: how two editions from one source are told apart. */}
-              <span className="choice__title" dir="auto">{label(listing)}</span>
+              <span className="fromsource__title"><bdi>{listing.title}</bdi>{isTwin(listing) && <> <bdi>{`#${listing.listing_key.slice(0, 24)}`}</bdi></>}</span>
             </button>
           </li>
         ))}

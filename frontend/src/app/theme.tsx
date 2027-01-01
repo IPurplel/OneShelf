@@ -16,8 +16,8 @@ function storedTheme(): ThemeChoice {
   }
 }
 
-// The browser's own bar (phones, installed apps) takes the page's canvas colour (--ivory-100 in tokens.css).
-const THEME_COLOR = { light: "#f3eee5", dark: "#111b15" } as const;
+// The browser's own bar (phones, installed apps) takes the page's bar colour (--surface in tokens.css, as the bar at the top).
+const THEME_COLOR = { light: "#ffffff", dark: "#22302a" } as const;
 
 function applyResolved(resolved: "light" | "dark"): void {
   document.documentElement.dataset.resolvedTheme = resolved;

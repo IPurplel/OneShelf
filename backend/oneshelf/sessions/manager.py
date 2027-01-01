@@ -111,7 +111,7 @@ class SessionManager:
             payload = {"source_id": source_id, "state": state}
             if reason:
                 payload["reason"] = reason
-            self.events.publish("source.session", payload)
+            self.events.publish("source.session", payload, profile_id=None)
         if state == "connected":
             for future in self._waiters.pop(source_id, []):
                 if not future.done():

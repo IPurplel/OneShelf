@@ -1,4 +1,4 @@
-import { api } from "@/api/client";
+import { api, apiFetch } from "@/api/client";
 import type { WorkDetails } from "@/api/types";
 import { type HeldPage, holdPage, refusedFor } from "./pageImage";
 import { mayHavePages, type TrackKind, trackKind, type UnitContext } from "./unitContext";
@@ -254,7 +254,7 @@ export class ChapterMemory {
     for (let room = true; room;) {
       const page = this.missing(chapter, warming.pages)[0];
       if (page !== undefined) {
-        const response = await fetch(`/api/reader/units/${unitId}/pages/${page}?prefetch=1`,
+        const response = await apiFetch(`/api/reader/units/${unitId}/pages/${page}?prefetch=1`,
                                      { credentials: "same-origin", signal, priority: "low" } as RequestInit);
         const wait = refusedFor(response);
         if (wait !== null) {

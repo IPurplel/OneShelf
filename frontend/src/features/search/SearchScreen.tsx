@@ -1,17 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
-import { Link, useSearchParams } from "react-router-dom";
-import * as m from "motion/react-m";
-
+import { useAccounts } from "@/app/accounts";
+import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
 import { api } from "@/api/client";
-import type { SearchUpdate } from "@/api/types";
+import type { ShelfEntry, ShelfResponse } from "@/api/types";
 import { useResource } from "@/api/useApi";
-import { ResultCard } from "./ResultCard";
-import { Icon } from "@/components/Icon";
+import { Button, LinkButton } from "@/components/Button";
+import { Empty } from "@/components/Empty";
+import { Notice } from "@/components/Notice";
+import { Toggle, Toggles } from "@/components/Toggle";
+import { WorkCard } from "@/components/WorkCard";
+import { ViewPicker, WorkGrid, WorkGridSkeleton } from "@/components/WorkGrid";
 import { useI18n } from "@/i18n/i18n";
-import type { StringKey } from "@/i18n/strings";
-import { TRANSITION_EASE, useReducedMotion } from "@/lib/motion";
-import { CATEGORIES, categoryLabel, languageLabel, parseScopes } from "./scopes";
+import { isolate } from "@/lib/format";
+import { useWorkView, type WorkView } from "@/lib/workView";
+import { plainName } from "@/lib/sourceName";
+import { ResultCard } from "./ResultCard";
+import { CATEGORIES, categoryLabel, languageLabel, readWords } from "./scopes";
+import { exploreFor, SearchBox } from "./SearchBox";
+import { SilentSources } from "./SilentSources";
+import { useTyped } from "./typed";
+import { useSearch } from "./useSearch";
+import "./search.css";
 
 type InstalledSource = { id: string; name: string; state: string; capabilities?: string[];
                          category?: string | null; languages?: string[] };
@@ -19,282 +30,155 @@ type InstalledSource = { id: string; name: string; state: string; capabilities?:
 const FALLBACK_CATEGORIES = ["Manga", "Books", "Journal", "Academic books", "Children's books", "Manuscripts"];
 const FALLBACK_LANGUAGES = ["AR"];
 
-/** Why a source gave nothing, by the engine's category: a site that refuses is not a site that is down. */
-const FAILURE_REASONS: Record<string, StringKey> = {
-  transport: "search.reason.transport", timeout: "search.reason.timeout", server_error: "search.reason.server",
-  access_refused: "search.reason.refused", rate_limit: "search.reason.rate", auth_failure: "search.reason.auth",
-};
-
 /**
- * The quick scopes offered are the categories and languages of the sources that can actually search,
- * in the catalogue's own order: a chip for a category nobody provides could only ever find nothing.
+ * The filters offered are the kinds and languages of the sources that can actually search, in the catalogue's own
+ * order: one that nobody provides could only ever find nothing.
  */
-function useQuickScopes(): { categories: string[]; languages: string[]; names: Map<string, string> } {
+function useFilters(): { categories: string[]; languages: string[]; names: ReadonlyMap<string, string> } {
   const { data } = useResource<{ sources?: InstalledSource[] }>("/api/sources");
-  const searchable = (Array.isArray(data?.sources) ? data.sources : [])
-    .filter(source => source.state === "active" && (source.capabilities ?? []).includes("search"));
-  const names = new Map((Array.isArray(data?.sources) ? data.sources : []).map(source => [source.id, source.name]));
+  const sources = data?.sources ?? [];
+  const names = new Map(sources.map((source) => [source.id, plainName(source.name)]));
+  const searchable = sources.filter((source) => source.state === "active" && (source.capabilities ?? []).includes("search"));
   if (searchable.length === 0) return { categories: FALLBACK_CATEGORIES, languages: FALLBACK_LANGUAGES, names };
-  const offered = new Set(searchable.map(source => source.category).filter((value): value is string => !!value));
-  const categories = [...CATEGORIES.filter(value => offered.has(value)),
-                      ...[...offered].filter(value => !(CATEGORIES as readonly string[]).includes(value))];
-  const codes = new Set(searchable.flatMap(source => source.languages ?? []).map(code => code.toUpperCase())
-    .filter(code => code !== "MULTI"));
-  const languages = [...codes].sort((a, b) => a === "AR" ? -1 : b === "AR" ? 1 : a === "EN" ? -1 : b === "EN" ? 1
-    : a.localeCompare(b)).slice(0, 4);
-  return { categories, languages, names };
+  const offered = new Set(searchable.map((source) => source.category).filter((value): value is string => !!value));
+  const categories = [...CATEGORIES.filter((value) => offered.has(value)),
+                      ...[...offered].filter((value) => !(CATEGORIES as readonly string[]).includes(value))];
+  const codes = new Set(searchable.flatMap((source) => source.languages ?? []).map((code) => code.toUpperCase()).filter((code) => code !== "MULTI"));
+  const first = ["AR", "EN"];
+  const rank = (code: string) => (first.indexOf(code) + 1) || 9;
+  return { categories, languages: [...codes].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).slice(0, 4), names };
 }
 
 /**
- * Search (Master §6, §32.7).
- *
- * The library answers first and its results stay on screen while sources catch up. A source that fails
- * is named with a way to retry it — results are never hidden because one source is unhappy, and there is
- * no invented relevance score to show.
+ * Explore (Master §6, §32.7): the search field, and what it found first of all. The library answers at once and its
+ * works stay while the sources catch up; a source that did not answer is named after the results, never instead of
+ * them, and there is no invented relevance score to show.
  */
-export function SearchScreen() {
-  const { t, language, tn, errorText } = useI18n();
+export function SearchScreen({ children }: {
+  /** What the page shows while nothing is searched for. */
+  children?: ReactNode;
+}) {
+  const { t, tn, language } = useI18n();
+  const { account } = useAccounts();
+  const phone = useMediaQuery(MOBILE_QUERY);
+  const { key } = useLocation();
   const [params, setParams] = useSearchParams();
-  const submitted = (params.get("q") ?? "").trim();
-  const isLink = /^https?:\/\//i.test(submitted);
-  const categories = params.getAll("category");
-  const languages = params.getAll("language");
-  const categoryKey = categories.join("\u0000");
-  const languageKey = languages.join("\u0000");
-  const [query, setQuery] = useState(submitted);
-  const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [attempt, setAttempt] = useState(0);
-  const [streamFailed, setStreamFailed] = useState(false);
-  const [linkProblem, setLinkProblem] = useState<string | null>(null);
-  useEffect(() => setQuery(submitted), [submitted]);
-  const [update, setUpdate] = useState<SearchUpdate | null>(null);
-  const [retryProblem, setRetryProblem] = useState<string | null>(null);
-  const [retrying, setRetrying] = useState<string | null>(null);
-  const generation = useRef(0);
-  const stream = useRef<EventSource | null>(null);
-  const retainResults = useRef(false);
-  const quick = useQuickScopes();
-  const sourceName = (sourceId: string) => quick.names.get(sourceId) ?? sourceId.replace(/^oneshelf\./, "");
+  const [view, setView] = useWorkView();
+  const filters = useFilters();
+  const typed = useTyped().trim();
+  const categories = params.getAll("category"), languages = params.getAll("language");
 
-  const close = useCallback(() => {
-    stream.current?.close();
-    stream.current = null;
-  }, []);
-
+  // Filters can be written too ("lang:ar"): they become filters, and leave the words.
+  const asked = readWords(params.get("q") ?? "");
   useEffect(() => {
-    const current = ++generation.current;
-    close();
-    if (!retainResults.current) setUpdate(null);
-    retainResults.current = false;
-    setStreamFailed(false);
-    setLinkProblem(null);
-    setRetryProblem(null);
-    setRetrying(null);
-    if (submitted === "") return;
-    if (isLink) {
-      void api.post<{ result: SearchUpdate["results"][number] }>("/api/resolve-url", { url: submitted })
-        .then(({ result }) => {
-          if (generation.current !== current) return;
-          setUpdate({ stage: "complete", results: [result], source_status: {},
-            sources_total: 1, sources_done: 1, sources_failed: 0 });
-        })
-        .catch((error: unknown) => {
-          if (generation.current !== current) return;
-          setLinkProblem(errorText(error));
-        });
-      return () => { generation.current++; };
-    }
-    const searchParams = new URLSearchParams({ q: submitted });
-    for (const category of categories) searchParams.append("category", category);
-    for (const language of languages) searchParams.append("language", language);
-    const source = new EventSource(`/api/search?${searchParams.toString()}`);
-    stream.current = source;
-    source.addEventListener("error", () => {
-      if (generation.current !== current || stream.current !== source) return;
-      setStreamFailed(true);
-      close();
-    });
-    for (const stage of ["local", "partial", "complete"] as const) {
-      source.addEventListener(stage, (event) => {
-        if (generation.current !== current || stream.current !== source) return;
-        setUpdate(JSON.parse((event as MessageEvent<string>).data) as SearchUpdate);
-        if (stage === "complete") close();
-      });
-    }
-    return () => { generation.current++; close(); };
-  // Keys change only when scope values change; URLSearchParams is a new object on render.
-  }, [submitted, isLink, categoryKey, languageKey, attempt, close, t]);
+    if (asked.categories.length + asked.languages.length === 0) return;
+    const next = new URLSearchParams();
+    if (asked.query !== "") next.set("q", asked.query);
+    for (const value of new Set([...categories, ...asked.categories])) next.append("category", value);
+    for (const value of new Set([...languages, ...asked.languages])) next.append("language", value);
+    setParams(next, { replace: true });
+  });
+  const words = asked.categories.length + asked.languages.length > 0 ? "" : asked.query;
+  const isLink = /^https?:\/\//i.test(words);
+  const { update, problem, again, retrying, retryProblem, retry } = useSearch({ words, isLink, categories, languages, turn: key });
 
-  const removeScope = (kind: "category" | "language", value: string) => {
+  const toggle = (kind: "category" | "language", value: string) => {
     const next = new URLSearchParams(params);
+    const now = kind === "category" ? categories : languages;
     next.delete(kind);
-    for (const scope of (kind === "category" ? categories : languages).filter(scope => scope !== value)) next.append(kind, scope);
+    for (const other of now.includes(value) ? now.filter((one) => one !== value) : [...now, value]) next.append(kind, other);
     setParams(next);
   };
+  const filtered = categories.length + languages.length > 0;
+  const unfiltered = () => setParams({ q: words });
+  /** What there is to choose between, and what was written by hand, which has to be there to be taken off. */
+  const withChosen = (offered: readonly string[], chosen: readonly string[]) =>
+    [...(offered.length > 1 ? offered : []), ...chosen.filter((value) => offered.length < 2 || !offered.includes(value))];
+  const kinds = withChosen(filters.categories, categories), spoken = withChosen(filters.languages, languages);
+  const nameOf = (source: string) => filters.names.get(source) ?? source.replace(/^oneshelf\./, "");
+  const results = update?.results ?? [];
+  const waiting = update === null || update.stage === "complete" ? 0 : update.sources_total - update.sources_done - update.sources_failed;
+  const silent = Object.entries(update?.source_status ?? {}).flatMap(([id, status]) => (status.state === "failed" ? [{ id, category: status.category }] : []));
+  const nobody = update !== null && !isLink && update.sources_total === 0;
 
-  const toggleScope = (kind: "category" | "language", value: string) => {
-    const next = new URLSearchParams(params);
-    const scopes = kind === "category" ? categories : languages;
-    next.delete(kind);
-    for (const scope of scopes.filter(scope => scope !== value)) next.append(kind, scope);
-    if (!scopes.includes(value)) next.append(kind, value);
-    setParams(next);
-  };
-
-  const retry = async (sourceId: string) => {
-    const current = generation.current;
-    setRetryProblem(null);
-    setRetrying(sourceId);
-    try {
-      const result = await api.post<SearchUpdate>("/api/search/retry", {
-        query: submitted, source_id: sourceId, categories, languages,
-      });
-      if (current === generation.current) setUpdate(result);
-    } catch (error) {
-      if (current === generation.current) {
-        setRetryProblem(t("search.retryFailed", {
-          source: sourceName(sourceId), message: errorText(error),
-        }));
-      }
-    } finally {
-      if (current === generation.current) setRetrying(null);
-    }
-  };
-
-  const failures = Object.entries(update?.source_status ?? {})
-    .flatMap(([id, status]) => status.state === "failed" ? [{ id, category: status.category }] : []);
-  const failedSources = failures.map(({ id }) => id);
-  // One line per reason, however many sources share it.
-  const reasons = new Map<StringKey, string[]>();
-  for (const { id, category } of failures) {
-    const reason = FAILURE_REASONS[category ?? ""] ?? "search.reason.changed";
-    reasons.set(reason, [...reasons.get(reason) ?? [], sourceName(id)]);
-  }
+  const tools = (words !== "" || filtered) && !isLink;
+  const status = words !== "" && !isLink && update !== null && problem === null && (
+    <p className="explore__status" role="status">{waiting > 0 ? tn("search.waiting", waiting) : update.stage === "complete" && results.length > 0 ? tn("search.found", results.length) : ""}</p>
+  );
+  // With nothing to choose between on a phone, how many there are stands on the line of the views.
+  const beside = phone && tools && kinds.length + spoken.length === 0;
 
   return (
-    <section className="screen">
-      <h1 className="screen__title">{t("search.title")}</h1>
+    <section className="screen explore">
+      {phone && <SearchBox large />}
+      <header className="explore__head">
+        <h1 className="screen__title">{words === "" ? t("nav.discover") : isLink ? t("search.link") : t("search.title", { words: isolate(words) })}</h1>
+        {!beside && status}
+      </header>
 
-      <form className="search__form" role="search" onSubmit={(event) => {
-        event.preventDefault();
-        generation.current++;
-        close();
-        const parsed = parseScopes(query);
-        setQuery(parsed.query);
-        const next = new URLSearchParams();
-        if (parsed.query) next.set("q", parsed.query);
-        for (const category of Array.from(new Set([...categories, ...parsed.categories]))) next.append("category", category);
-        for (const language of Array.from(new Set([...languages, ...parsed.languages]))) next.append("language", language);
-        if (next.toString() === params.toString()) setAttempt(value => value + 1);
-        else setParams(next);
-      }}>
-        <input type="search" className="field field--large" aria-label={t("search.field")}
-               placeholder={t("search.placeholder")} value={query}
-               onChange={(event) => setQuery(event.target.value)} />
-      </form>
-
-      <p className="search__scope-hint">{t("search.scopeHint")}</p>
-      <div className="search__quick-scopes" role="group" aria-label={t("search.quickScopes")}>
-        {quick.categories.map(value =>
-          <button type="button" className="chip" key={value} aria-pressed={categories.includes(value)}
-            onClick={() => toggleScope("category", value)}>{categoryLabel(value, language)}</button>)}
-        {quick.languages.map(code =>
-          <button type="button" className="chip" key={`language:${code}`} aria-pressed={languages.includes(code)}
-            onClick={() => toggleScope("language", code)}>{languageLabel(code, language)}</button>)}
-      </div>
-      {(categories.length > 0 || languages.length > 0) && <div className="search__scopes" role="group" aria-label={t("search.scopes")}>
-        {categories.map(category => <button type="button" className="chip" key={`category:${category}`}
-          onClick={() => removeScope("category", category)}>
-          {t("search.scopeRemove", { scope: categoryLabel(category, language) })}
-        </button>)}
-        {languages.map(code => <button type="button" className="chip" key={`language:${code}`}
-          onClick={() => removeScope("language", code)}>
-          {t("search.scopeRemove", { scope: languageLabel(code, language) })}
-        </button>)}
-      </div>}
-
-      {submitted === "" && <p className="screen__subtitle">{t("search.intro")}</p>}
-
-      {submitted !== "" && update === null && !streamFailed && !linkProblem && <p role="status">{t("state.loading")}</p>}
-      {(streamFailed || linkProblem) && (
-        <div className="notice notice--problem">
-          <p role="alert">{linkProblem ?? t("search.connectionFailed")}</p>
-          <button className="button" type="button" onClick={() => { retainResults.current = true; setAttempt(value => value + 1); }}>
-            {t("reader.retry")}
-          </button>
+      {tools && (
+        <div className="explore__tools">
+          {beside && status}
+          {kinds.length + spoken.length > 0 && <Toggles line label={t("search.filters")}>
+            {kinds.map((value) =>
+              <Toggle key={value} on={categories.includes(value)} onClick={() => toggle("category", value)}>{categoryLabel(value, language)}</Toggle>)}
+            {spoken.map((code) =>
+              <Toggle key={`language:${code}`} on={languages.includes(code)} onClick={() => toggle("language", code)}>{languageLabel(code, language)}</Toggle>)}
+          </Toggles>}
+          {words !== "" && <ViewPicker view={view} onChange={setView} />}
         </div>
       )}
 
-      {update !== null && !streamFailed && !isLink && update.sources_total > 0 && (
-        <p className="search__status" role="status">
-          {(categories.length > 0 || languages.length > 0) && <>{update.sources_available === undefined
-            ? tn("search.scopeActive", update.sources_total)
-            : t("search.scopeCount", { scoped: update.sources_total, available: update.sources_available })}. </>}
-          {update.stage === "complete" && update.sources_failed > 0
-            ? tn("search.failed", update.sources_failed)
-            : t("search.progress", { done: update.sources_done, total: update.sources_total })}
-        </p>
-      )}
-      {update !== null && !streamFailed && !isLink && update.sources_total === 0 && (
-        <p className="search__status" role="status">{update.sources_available !== undefined && update.sources_available > 0
-          && (categories.length > 0 || languages.length > 0)
-          ? t("search.noScopeSources")
-          : <>{t("search.noSources")} <Link to="/sources">{t("search.addSource")}</Link></>}</p>
-      )}
+      {words === "" && (typed !== "" ? <OnShelf words={typed} view={view} /> : children)}
 
-      {reasons.size > 0 && (
-        <ul className="search__reasons">
-          {[...reasons].map(([reason, names]) =>
-            <li key={reason}>{t(reason, { source: names.join(language === "ar" ? "، " : ", ") })}</li>)}
-        </ul>
-      )}
-
-      {failedSources.length > 0 && (
-        <div className="search__retries">
-          {failedSources.map((sourceId) => (
-            <button key={sourceId} type="button" className="chip" disabled={retrying !== null}
-                    aria-busy={retrying === sourceId || undefined} onClick={() => void retry(sourceId)}>
-              {t("search.retry", { source: sourceName(sourceId) })}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {retryProblem && <p className="notice notice--problem" role="alert">{retryProblem}</p>}
-
-      {(update?.results.length ?? 0) > 0 && <div className="search__view" role="group" aria-label={t("search.layout")}>
-        <button type="button" className="iconbutton" aria-pressed={layout === "grid"}
-          aria-label={t("shelf.layout.grid")} onClick={() => setLayout("grid")}><Icon name="grid" size={18} /></button>
-        <button type="button" className="iconbutton" aria-pressed={layout === "list"}
-          aria-label={t("shelf.layout.list")} onClick={() => setLayout("list")}><Icon name="list" size={18} /></button>
-      </div>}
-      <SearchResults results={update?.results ?? []} layout={layout} />
-
-      {update !== null && update.results.length === 0 && update.stage === "complete" && update.sources_total > 0 && (
-        <p className="shelf__empty">{t("search.none")}</p>
-      )}
+      {words !== "" && <>
+        {problem !== null && <Notice kind="problem" action={<Button onClick={again}>{t("reader.retry")}</Button>}>{problem}</Notice>}
+        {update === null && problem === null && <WorkGridSkeleton view={view} />}
+        {results.length > 0 && (
+          <WorkGrid view={view} label={t("search.results")}>
+            {results.map((result) => <ResultCard key={result.work_id ?? `${result.title}:${result.provenance[0]?.listing_key ?? ""}`} result={result} />)}
+          </WorkGrid>
+        )}
+        {/* The library knew nothing, and the sources are still being asked. */}
+        {update !== null && results.length === 0 && waiting > 0 && problem === null && <WorkGridSkeleton view={view} />}
+        {nobody && (filtered && (update.sources_available ?? 0) > 0
+          ? <Empty title={t("search.noneFiltered")} action={<Button onClick={unfiltered}>{t("search.unfiltered")}</Button>} />
+          : <Notice action={account.is_manager && <LinkButton to="/sources">{t("search.addSource")}</LinkButton>}>
+              {t(account.is_manager ? "search.noSources" : "search.noSourcesAsk")}
+            </Notice>)}
+        {update?.stage === "complete" && results.length === 0 && !nobody && (
+          <Empty title={t("search.nothing", { words: isolate(words) })} action={filtered && <Button onClick={unfiltered}>{t("search.unfiltered")}</Button>}>{t("search.nothing.body")}</Empty>
+        )}
+        {silent.length > 0 && <SilentSources silent={silent} nameOf={nameOf} retrying={retrying} onRetry={() => void retry(silent.map(({ id }) => id))} />}
+        {retryProblem !== null && <Notice kind="problem">{t("search.retryFailed", { source: isolate(nameOf(retryProblem.source)), message: retryProblem.message })}</Notice>}
+      </>}
     </section>
   );
 }
 
-function SearchResults({ results, layout }: { results: SearchUpdate["results"]; layout: "grid" | "list" }) {
-  const reduced = useReducedMotion();
-  return (
-    <div className="search__results" data-layout={layout}>
-      {results.map((result, i) => (
-        <m.div
-          key={result.work_id ?? `${result.title}:${result.provenance[0]?.listing_key ?? ""}`}
-          // Each source that answers re-orders the results by how plainly they match; `layout` lets a card
-          // glide to its new place instead of jumping there, so the eye can follow what moved.
-          layout={reduced ? false : "position"}
-          initial={reduced ? false : { opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ ...TRANSITION_EASE, delay: Math.min(i * 0.03, 0.15),
-                        layout: { duration: 0.24, ease: [0.77, 0, 0.175, 1] } }}
-        >
-          <ResultCard result={result} size={layout === "list" ? "detailed" : "standard"} />
-        </m.div>
-      ))}
-    </div>
-  );
+const PAUSE_MS = 250;
+
+/** While the words are being written: what the shelf has by that name. The sources are asked only when asked to. */
+function OnShelf({ words, view }: { words: string; view: WorkView }) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const here = useLocation();
+  const [found, setFound] = useState<readonly ShelfEntry[]>([]);
+  useEffect(() => {
+    let live = true;
+    const say = (works: readonly ShelfEntry[]) => { if (live) setFound(works); };
+    const timer = setTimeout(() => {
+      api.get<ShelfResponse>("/api/shelf", { q: words }).then(({ entries }) => say(entries ?? []), () => say([]));
+    }, PAUSE_MS);
+    return () => { live = false; clearTimeout(timer); };
+  }, [words]);
+  return <>
+    <Button icon="search" className="explore__ask" onClick={() => navigate(exploreFor(words, here))}>{t("search.ask", { words: isolate(words) })}</Button>
+    {found.length > 0 && <>
+      <h2>{t("search.onShelf")}</h2>
+      <WorkGrid view={view} label={t("search.onShelf")}>
+        {found.map((entry) => <WorkCard key={entry.work_id} work={{ ...entry, fraction: entry.read_fraction }} />)}
+      </WorkGrid>
+    </>}
+  </>;
 }

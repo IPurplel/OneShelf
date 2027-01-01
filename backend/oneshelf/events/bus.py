@@ -2,6 +2,9 @@
 
 Publishing never blocks: a subscriber that falls behind receives a final `resync` event and is
 dropped, so its client refetches state instead of stalling downloads or the Reader.
+
+Every event says who it is for (ADR 0006): one account, or `None` for the whole household. A stream gets the
+household's events and its own account's, so nobody can tell from theirs that somebody else is reading.
 """
 from __future__ import annotations
 
@@ -19,11 +22,13 @@ class Event:
     id: int
     type: str
     data: dict[str, Any]
+    profile_id: str | None = None
 
 
 class Subscription:
-    def __init__(self, loop: asyncio.AbstractEventLoop, queue_size: int) -> None:
+    def __init__(self, loop: asyncio.AbstractEventLoop, queue_size: int, profile_id: str | None) -> None:
         self.loop = loop
+        self.profile_id = profile_id
         self.queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=queue_size)
         self.closed = False
 
@@ -47,8 +52,8 @@ class EventBus:
 
     MAX_SUBSCRIBERS = 100
 
-    def subscribe(self) -> Subscription:
-        sub = Subscription(asyncio.get_running_loop(), self.queue_size)
+    def subscribe(self, *, profile_id: str | None) -> Subscription:
+        sub = Subscription(asyncio.get_running_loop(), self.queue_size, profile_id)
         with self._lock:
             if len(self._subscribers) >= self.MAX_SUBSCRIBERS:
                 raise RuntimeError("too many concurrent SSE subscribers")
@@ -60,10 +65,11 @@ class EventBus:
         with self._lock:
             self._subscribers.discard(sub)
 
-    def publish(self, event_type: str, data: dict[str, Any]) -> Event:
+    def publish(self, event_type: str, data: dict[str, Any], *, profile_id: str | None) -> Event:
+        """`profile_id` has no default: whoever publishes decides whether this is one person's or everybody's."""
         with self._lock:
-            event = Event(next(self._ids), event_type, data)
-            subscribers = list(self._subscribers)
+            event = Event(next(self._ids), event_type, data, profile_id)
+            subscribers = [s for s in self._subscribers if profile_id is None or s.profile_id == profile_id]
         for sub in subscribers:
             try:
                 in_loop = asyncio.get_running_loop() is sub.loop
@@ -104,9 +110,12 @@ async def sse_stream(
     bus: EventBus,
     is_disconnected: Callable[[], Awaitable[bool]],
     *,
+    profile_id: str | None,
     heartbeat_seconds: float = 15.0,
 ) -> AsyncIterator[str]:
-    sub = bus.subscribe()
+    sub = bus.subscribe(profile_id=profile_id)
+    # Numbered within this stream: a gap in the bus's own numbers would show that somebody else is active.
+    numbers = itertools.count(1)
     try:
         yield encode_sse(0, "hello", {})
         while not await is_disconnected():
@@ -115,7 +124,7 @@ async def sse_stream(
             except TimeoutError:
                 yield ": keepalive\n\n"
                 continue
-            yield encode_sse(event.id, event.type, event.data)
+            yield encode_sse(next(numbers), event.type, event.data)
             if event.type == "resync":
                 break
     finally:

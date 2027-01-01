@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from oneshelf.sources.health import checks_recorded_since_install, last_successful_check
 from oneshelf.domain.ids import new_id
+from oneshelf.net.browser import BrowserUnavailable
 from oneshelf.plugins.manager import InstallRejected, PluginUnavailable
 from oneshelf.plugins.package import PackageError, load_package
 from oneshelf.plugins.registry import RegistryError, api_supported
@@ -27,6 +28,11 @@ router = APIRouter(prefix="/api")
 
 def error(status: int, code: str, message: str, **extra) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message, **extra}}, status_code=status)
+
+
+def managers_only() -> JSONResponse:
+    """For a route everybody uses, when what was asked of it is a manager's (profiles/registry.py has the others)."""
+    return error(403, "MANAGER_REQUIRED", "Only someone who manages this OneShelf can do this.")
 
 
 SOURCE_FAILURE_DEFAULT = "The source could not answer right now. Nothing in your library changed; try again in a moment."
@@ -96,7 +102,8 @@ def _source_view(s, record) -> dict:
 @router.get("/sources")
 async def list_sources(request: Request):
     s = services(request)
-    return {"sources": [_source_view(s, r) for r in s.plugins.list()]}
+    health = s.health.overview()
+    return {"sources": [{**_source_view(s, r), "health": health.get(r.id, "unknown")} for r in s.plugins.list()]}
 
 
 @router.post("/sources/uploads")
@@ -256,7 +263,7 @@ async def start_login(request: Request, plugin_id: str, body: LoginStart | None 
         login = await s.logins.start(plugin_id, viewport=viewport)
     except PluginUnavailable as exc:
         return error(404, "SOURCE_NOT_FOUND", str(exc))
-    except LoginError as exc:
+    except (LoginError, BrowserUnavailable) as exc:
         return error(409, "LOGIN_UNAVAILABLE", str(exc))
     return {"login_id": login.id, "status": login.status,
             "viewport": {"width": login.viewport[0], "height": login.viewport[1]}}

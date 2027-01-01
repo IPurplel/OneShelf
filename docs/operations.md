@@ -60,7 +60,8 @@ ONESHELF_DATA_DIR=./var .venv/bin/python -m oneshelf.api.app
 
 - **Local**: loopback is trusted, no authentication.
 - **LAN**: list your subnets in `ONESHELF_TRUSTED_NETWORKS` (or finish First Run with Access Mode = LAN). A genuine
-  LAN device is fully trusted, including administrative actions such as resetting remote passkeys.
+  LAN device needs no passkey. What it may do then depends on the account it is in (below); only LAN Recovery, which
+  resets remote passkeys, is open to every device at home.
 - **LAN proxy (Nginx)**: `./install.sh` and `./update.sh` start the `lan-proxy` service (`docker.io/library/nginx`,
   Compose profile `lan`) when `ONESHELF_LAN_PROXY=on` — the default — and `ONESHELF_LAN_PORT` (80) is free. Other
   devices then open `http://<this machine>/`; OneShelf itself stays on `127.0.0.1`. It compresses text, lets
@@ -73,12 +74,41 @@ ONESHELF_DATA_DIR=./var .venv/bin/python -m oneshelf.api.app
   `docker compose --env-file .env -f deploy/compose.yaml --profile lan up -d`.
 - **Remote**: put OneShelf behind HTTPS on a stable hostname, set that hostname in First Run, and register a
   passkey from a LAN device. Remote clients then need a passkey session. Record the Recovery Code it shows once.
+  The interface has no page to sign in with that passkey from outside yet: only a client that calls
+  `/api/auth/sign-in` itself gets in, and everybody else is refused.
 - Behind a reverse proxy, add the proxy's address to `ONESHELF_TRUSTED_PROXIES`. An unlisted proxy
   contributes its own peer address, which is trusted if it is loopback or an allowed LAN address.
   Configure a same-host or LAN proxy **before** exposing it publicly; a listed proxy requires the
   forwarded client identity and never lends its own LAN trust to remote visitors.
 - If every client appears to arrive from one address, OneShelf says so in Settings: that means a router or proxy is
   forwarding, and your trusted networks are wider than you think.
+
+### Accounts
+
+Until you name an account, everybody at home shares the library as before. The first account is the manager's: set it
+up yourself, from home, before others do. Managers look after sources, storage, backups, remote access and the other
+accounts. From the moment the first account has a password, every browser has to choose an account.
+
+- **A manager needs a password before anybody else can join**, and keeps one while others have an account: whoever
+  enters a manager's account can change everybody's password. Alone you need none, and the others may do without.
+- **Somebody forgot their password**: a manager sets a new one in Settings, with their own password. The account
+  is signed out everywhere and finds a notice about it.
+- **The manager forgot theirs**: on the machine that runs OneShelf, while it runs, from the repository root:
+
+  ```sh
+  docker compose --env-file .env -f deploy/compose.yaml exec oneshelf python -m oneshelf profile list
+  docker compose --env-file .env -f deploy/compose.yaml exec oneshelf python -m oneshelf profile clear-password <id>
+  docker compose --env-file .env -f deploy/compose.yaml exec oneshelf python -m oneshelf profile make-manager <id>
+  ```
+
+  `clear-password` also signs that account out everywhere. Open it and set a new password right away: until then
+  anybody at home can do the same, and the account manages nothing. An account given to `make-manager` without a
+  password also manages nothing until it has one. With Podman, write `podman compose`. Without a container, run the same module with the server's `ONESHELF_DATA_DIR`.
+- **After a restore** passwords are not there, because a backup never holds them. Every account that the restore
+  added stays closed until a manager, or `clear-password`, opens it. See [§6](#6-restore).
+- Scripts that call the API are asked for an account too. Sign in once and keep the cookie:
+  `curl -c jar -H 'Content-Type: application/json' -d @password.json http://127.0.0.1:8420/api/profiles/<id>/select`,
+  then `curl -b jar …`. `/api/health` and `/api/ready` stay open for health checks.
 
 ### OneShelf as an app on a phone
 
@@ -104,7 +134,7 @@ serves a web app manifest, icons, and a very small service worker; nothing needs
 - A **Library Backup** runs every seven days and catches up after downtime. It holds library state — works, shelf,
   progress, follows, mappings, settings, plugin requirements — and no downloaded reading files.
 - A **Full Backup** is manual and adds the content of the works you select.
-- Sessions, cookies, tokens, the recovery verifier, the master key, browser profiles, staging and rebuildable caches
+- Sessions, cookies, tokens, account passwords, the recovery verifier, the master key, browser profiles, staging and rebuildable caches
   are excluded by construction, not by filtering.
 - The last four **verified** archives are kept. A new archive is verified before any old one is rotated out, so a
   failed verification never costs you a good backup.
@@ -113,6 +143,8 @@ serves a web app manifest, icons, and a very small service worker; nothing needs
   off-site copy, a shared NAS — encrypt it where you already encrypt things: a LUKS volume, an encrypted dataset,
   or your own tool over the `.osbackup` file. OneShelf reads whatever it is given back, so nothing in it prevents
   that, and nothing in it pretends to have done it for you.
+
+Once accounts have passwords, these need a manager's cookie (see *Accounts* in section 4):
 
 ```sh
 curl -X POST http://127.0.0.1:8420/api/backups -d '{"kind":"library"}' -H 'Content-Type: application/json'
@@ -129,6 +161,31 @@ curl http://127.0.0.1:8420/api/backups           # list, due, same-disk warning
 3. **Replace Current Library** takes a Safety Snapshot first, then replaces.
 4. Missing plugins never block a restore; they are listed so you can reinstall or skip. New plugin permissions are
    reported for approval, never granted by a restore.
+5. **Accounts** come back with everything that is theirs, but never with a password. An account that is already here
+   keeps its name, its password and whether it is a manager. One that comes only from the archive is closed until a
+   manager sets a password for it, **also if it had none**: somebody may have protected or deleted it since the backup.
+   The answer names these accounts under `accounts.locked`. Only a person who is alone in the library goes on without a
+   password. A library from before accounts goes to the first account.
+
+**Moving to a new machine.** Start OneShelf there and restore before naming the first account: whoever was the first
+account in the archive is then the first here. The interface offers only backups made on that machine, so copy the
+archive into a folder the server can read (in a container: one that is mounted into it) and name it by its full path
+as the server sees it. Look first, then restore:
+
+```bash
+curl -X POST http://127.0.0.1:8420/api/restore/preflight -H 'Content-Type: application/json' \
+  -d '{"path":"/data/backups/oneshelf-library-….osbackup"}'
+curl -X POST http://127.0.0.1:8420/api/restore -H 'Content-Type: application/json' \
+  -d '{"path":"/data/backups/oneshelf-library-….osbackup","mode":"replace"}'
+```
+
+- If you were alone and had no password, you go on as before, with nothing to do.
+- If others have accounts too, the answer of the restore (`accounts`) says what is left. Open the manager's account,
+  which has no password yet, and **set one right away**: until then it manages nothing, and anybody at home can open it. Then
+  set a new password for every account the answer lists as locked, and tell each person theirs. Who wants none can
+  remove it again after signing in.
+- If the first account was no longer in the archive, OneShelf asks for a name first. Whoever gives it manages this
+  OneShelf and can let the others in.
 
 ## 7. Upgrades
 

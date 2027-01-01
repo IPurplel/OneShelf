@@ -1,129 +1,62 @@
-import { useState } from "react";
-
-import { api } from "@/api/client";
-import { useResource } from "@/api/useApi";
+import { Select } from "@/components/Field";
+import { Notice } from "@/components/Notice";
+import { Switch } from "@/components/Switch";
 import { useI18n } from "@/i18n/i18n";
-import type { StringKey } from "@/i18n/strings";
 import { Advanced } from "./Advanced";
+import { Choice } from "./Choice";
 import { NumberSetting } from "./NumberSetting";
+import { Panel, Waiting } from "./Panel";
+import { useSettings } from "./useSettings";
 
-type DownloadSettings = {
-  auto_download: { enabled: boolean; mode: "current" | "read_ahead"; read_ahead: number; threshold: number };
+type Settings = {
+  auto_download: { enabled: boolean; mode: "current" | "read_ahead"; read_ahead: number };
   keep_partial_on_cancel: boolean;
-  extraction: { method: string | null; mode: string; fallback_order: string[] };
+  extraction: { method: (typeof METHODS)[number] | null; mode: (typeof FALLBACKS)[number] };
 };
-
 const METHODS = ["direct", "html_api", "reader_media", "browser"] as const;
-const MODES = ["preferred_ask", "strict", "automatic"] as const;
+const FALLBACKS = ["preferred_ask", "strict", "automatic"] as const;
 
-/**
- * Download settings (Master §32.14, §45, §19, §16.6, §14).
- *
- * Reading is not downloading: auto-download is off until it is asked for, and when it is on it says
- * exactly how far it reaches. The engine internals — what happens to a partial file on cancel, which
- * method is preferred and what happens when it fails — sit behind Advanced.
- */
-export function DownloadSettingsPanel() {
-  const { t, errorText } = useI18n();
-  const { data, error, loading, reload } = useResource<DownloadSettings>("/api/downloads/settings");
-  const [problem, setProblem] = useState<string | null>(null);
+const PATH = "/api/downloads/settings";
 
-  const write = async (body: Record<string, unknown>) => {
-    setProblem(null);
-    try {
-      await api.post("/api/downloads/settings", body);
-      reload();
-    } catch (error) {
-      setProblem(t("settings.notSaved", { message: errorText(error) }));
-    }
-  };
-
-  if (error !== null && !loading) return <section className="paper">
-    <p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
-    <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button>
-  </section>;
-  if (data === null) return <section className="paper"><p>{t("state.loading")}</p></section>;
-  const auto = data.auto_download;
-
+/** Reading is not downloading: nothing is kept until it is asked for. Each person decides it for what they read. */
+export function WhileReadingPanel() {
+  const { t } = useI18n();
+  const { data, error, reload, saving, problem, write, choose } = useSettings<Settings>(PATH);
+  const auto = data?.auto_download;
+  const change = (part: Partial<Settings["auto_download"]>) => choose({ auto_download: part }, { ...data!, auto_download: { ...auto!, ...part } });
   return (
-    <section className="paper">
-      {problem && <p className="notice notice--problem" role="alert">{problem}</p>}
-      <h2 className="display">{t("settings.downloads")}</h2>
-      <p className="firstrun__lede">{t("settings.downloads.help")}</p>
+    <Panel title={t("settings.downloads.auto")}>
+      {problem && <Notice kind="problem">{problem}</Notice>}
+      {!auto ? <Waiting error={error} retry={reload} height={48} /> : <>
+        <Switch label={t("settings.downloads.auto.switch")} hint={t("settings.downloads.autoHelp")} on={auto.enabled} disabled={saving} onChange={(enabled) => change({ enabled })} />
+        {auto.enabled && <Choice label={t("settings.downloads.reach")} value={auto.mode} disabled={saving} onChange={(mode) => change({ mode })}
+                                 options={(["current", "read_ahead"] as const).map((value) => ({ value, label: t(`settings.downloads.mode.${value}`) }))} />}
+        {auto.enabled && auto.mode === "read_ahead" && <NumberSetting label={t("settings.downloads.readAhead")} value={auto.read_ahead} min={1} max={20}
+                                                                      disabled={saving} onSave={(read_ahead) => write({ auto_download: { read_ahead } })} />}
+      </>}
+    </Panel>
+  );
+}
 
-      <label className="panel__choice">
-        <input type="checkbox" checked={auto.enabled}
-               onChange={() => void write({ auto_download: { enabled: !auto.enabled } })} />
-        <span>
-          <span className="panel__choiceTitle">{t("settings.downloads.auto")}</span>
-          <span className="panel__choiceHelp">{t("settings.downloads.autoHelp")}</span>
-        </span>
-      </label>
-
-      {auto.enabled && (
-        <>
-          <fieldset className="panel__group" role="radiogroup" aria-label={t("settings.downloads.reach")}>
-            <legend>{t("settings.downloads.reach")}</legend>
-            {(["current", "read_ahead"] as const).map((mode) => (
-              <label key={mode} className="panel__choice">
-                <input type="radio" name="auto-mode" value={mode} checked={auto.mode === mode}
-                       onChange={() => void write({ auto_download: { mode } })} />
-                <span>{t(`settings.downloads.mode.${mode}` as StringKey)}</span>
-              </label>
-            ))}
-          </fieldset>
-          {auto.mode === "read_ahead" && (
-            <NumberSetting label={t("settings.downloads.readAhead")} value={auto.read_ahead} min={1} max={20}
-              onSave={async value => {
-                await api.post("/api/downloads/settings", { auto_download: { read_ahead: value } });
-                reload();
-              }} />
-          )}
-        </>
-      )}
-
-      <Advanced label={t("settings.downloads")}>
-        <label className="panel__choice">
-          <input type="checkbox" checked={data.keep_partial_on_cancel}
-                 onChange={() => void write({ keep_partial_on_cancel: !data.keep_partial_on_cancel })} />
-          <span>
-            <span className="panel__choiceTitle">{t("settings.downloads.keepPartial")}</span>
-            <span className="panel__choiceHelp">{t("settings.downloads.keepPartialHelp")}</span>
-          </span>
-        </label>
-
-        <fieldset className="panel__group" role="radiogroup" aria-label={t("settings.downloads.method")}>
-          <legend>{t("settings.downloads.method")}</legend>
-          <label className="panel__choice">
-            <input type="radio" name="method" value="" checked={data.extraction.method === null}
-                   onChange={() => void write({ extraction: { method: null } })} />
-            <span>{t("settings.downloads.method.auto")}</span>
-          </label>
-          {METHODS.map((method) => (
-            <label key={method} className="panel__choice">
-              <input type="radio" name="method" value={method} checked={data.extraction.method === method}
-                     onChange={() => void write({ extraction: { method } })} />
-              <span>{t(`settings.downloads.method.${method}` as StringKey)}</span>
-            </label>
-          ))}
-        </fieldset>
-
-        <fieldset className="panel__group" role="radiogroup" aria-label={t("settings.downloads.fallback")}>
-          <legend>{t("settings.downloads.fallback")}</legend>
-          {MODES.map((mode) => (
-            <label key={mode} className="panel__choice">
-              <input type="radio" name="fallback" value={mode} checked={data.extraction.mode === mode}
-                     onChange={() => void write({ extraction: { mode } })} />
-              <span>
-                <span className="panel__choiceTitle">{t(`settings.downloads.fallback.${mode}` as StringKey)}</span>
-                <span className="panel__choiceHelp">
-                  {t(`settings.downloads.fallback.${mode}Help` as StringKey)}
-                </span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      </Advanced>
-    </section>
+/** What holds for everybody's downloads. How a file is taken from a site is for the day it fails, so it is folded away. */
+export function FetchingPanel() {
+  const { t } = useI18n();
+  const { data, error, reload, saving, problem, choose } = useSettings<Settings>(PATH);
+  const change = (part: Partial<Settings["extraction"]>) => choose({ extraction: part }, { ...data!, extraction: { ...data!.extraction, ...part } });
+  return (
+    <Panel title={t("settings.downloads.fetching")}>
+      {problem && <Notice kind="problem">{problem}</Notice>}
+      {data === null ? <Waiting error={error} retry={reload} /> : <>
+        <Switch label={t("settings.downloads.keepPartial")} hint={t("settings.downloads.keepPartialHelp")} on={data.keep_partial_on_cancel}
+                disabled={saving} onChange={(keep_partial_on_cancel) => choose({ keep_partial_on_cancel }, { ...data, keep_partial_on_cancel })} />
+        <Advanced label={t("settings.downloads.fetching.ways")}>
+          <p className="panel__help">{t("settings.downloads.fetching.help")}</p>
+          <Select label={t("settings.downloads.method")} value={data.extraction.method ?? "auto"} disabled={saving} onChange={(method) => change({ method: method === "auto" ? null : method })}
+                  options={(["auto", ...METHODS] as const).map((value) => ({ value, label: t(`settings.downloads.method.${value}`) }))} />
+          <Choice label={t("settings.downloads.fallback")} value={data.extraction.mode} disabled={saving} onChange={(mode) => change({ mode })}
+                  options={FALLBACKS.map((value) => ({ value, label: t(`settings.downloads.fallback.${value}`), hint: t(`settings.downloads.fallback.${value}Help`) }))} />
+        </Advanced>
+      </>}
+    </Panel>
   );
 }

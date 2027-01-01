@@ -1,8 +1,11 @@
 """Sources management API (Master §10, §13, §21 surfaces) on top of C3 services."""
 import pytest
+from playwright.async_api import BrowserType
+from playwright.async_api import Error as PlaywrightError
 from starlette.testclient import TestClient
 
 from oneshelf.api.app import AppConfig, create_app
+from oneshelf.sources.health import record_signal
 from testsource.build import build_package
 
 TS = "oneshelf.test-source"
@@ -66,6 +69,20 @@ def test_management_actions_and_session_endpoints(api):
     assert client.get(f"/api/sources/{TS}/health").json() == {"source_id": TS, "signals": []}
     assert client.delete(f"/api/sources/{TS}").json()["state"] == "uninstalled"
     assert client.get("/api/sources").json()["sources"][0]["state"] == "uninstalled"
+
+
+def test_the_list_says_how_each_source_is_doing_in_the_word_of_its_details(api):
+    client, tmp_path = api
+    review = upload(client, tmp_path)
+    client.post("/api/sources/install", json={"upload_id": review["upload_id"], "approved_permissions": review["permissions"]})
+
+    def both():
+        return client.get("/api/sources").json()["sources"][0]["health"], client.get(f"/api/sources/{TS}/health/state").json()["overall"]
+
+    assert both() == ("unknown", "unknown")                          # nothing was asked of it yet
+    for _ in range(6):
+        record_signal(client.app.state.services.conn, TS, "search", "failure", "timeout", "1.0.0")
+    assert both() == ("unavailable", "unavailable")
 
 
 def test_unknown_upload_and_source_errors(api):
@@ -136,3 +153,22 @@ def test_login_api_flow_with_test_source(tmp_path):
     finally:
         stop.set()
         thread.join(10)
+
+
+@pytest.mark.parametrize("fault, answered", [(PlaywrightError("Executable doesn't exist at /somewhere/chrome"), 409),
+                                             (KeyError("a mistake in the code"), None)])
+def test_signing_in_says_so_when_no_browser_can_be_started(api, monkeypatch, caplog, fault, answered):
+    client, tmp_path = api
+    review = upload(client, tmp_path)
+    client.post("/api/sources/install", json={"upload_id": review["upload_id"], "approved_permissions": review["permissions"]})
+
+    async def refuse(self, **_):
+        raise fault
+    monkeypatch.setattr(BrowserType, "launch", refuse)
+    if answered is None:                                       # any other fault stays one, in the log as in the answer
+        with pytest.raises(KeyError):
+            client.post(f"/api/sources/{TS}/login")
+        return
+    answer = client.post(f"/api/sources/{TS}/login")
+    assert answer.status_code == answered and answer.json()["error"]["code"] == "LOGIN_UNAVAILABLE"
+    assert "/somewhere" not in answer.text and "/somewhere/chrome" in caplog.text

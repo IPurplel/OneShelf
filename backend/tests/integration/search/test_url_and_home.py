@@ -14,6 +14,8 @@ from oneshelf.search.index import index_work
 from oneshelf.search.url_resolve import UnsupportedUrl, resolve_url
 from testsource.build import build_package
 
+from ...fixtures.people import FIRST
+
 NOW = utcnow_iso()
 TS = "oneshelf.test-source"
 
@@ -81,7 +83,7 @@ def test_resolved_url_preview_uses_the_normal_matching_flow(db, plugins, cache):
     sources = FakeSources({(TS, "work"): WorkDetails(title="The Irregular Chronicle", content_type="manga", language="en")})
     from oneshelf.search.url_resolve import UrlResolver
 
-    preview = asyncio.run(UrlResolver(db, plugins, sources).preview("http://testsource.example/work/irregular"))
+    preview = asyncio.run(UrlResolver(db, plugins, sources).preview("http://testsource.example/work/irregular", profile_id=FIRST))
     assert preview.result.work_id == work_id and preview.result.soft is True
     assert preview.result.provenance[0].source_id == TS
     assert db.execute("SELECT count(*) FROM source_listings").fetchone()[0] == 0  # preview persists nothing
@@ -96,7 +98,7 @@ def trending_result(*titles):
 
 def test_trending_is_hidden_without_source_data(db, cache):
     home = HomeService(db, FakeSources(capabilities={"s": {"search"}}), cache)
-    sections = asyncio.run(home.sections())
+    sections = asyncio.run(home.sections(profile_id=FIRST))
     assert sections.trending == [] and sections.latest == []
 
 
@@ -104,7 +106,7 @@ def test_trending_and_latest_come_from_their_own_capabilities(db, cache):
     sources = FakeSources(responses={("s", "trending"): trending_result("Hot One"),
                                      ("s", "latest"): trending_result("Fresh Chapter")},
                           capabilities={"s": {"trending", "latest"}})
-    sections = asyncio.run(HomeService(db, sources, cache).sections())
+    sections = asyncio.run(HomeService(db, sources, cache).sections(profile_id=FIRST))
     assert [r.title for r in sections.trending] == ["Hot One"]
     assert [r.title for r in sections.latest] == ["Fresh Chapter"]
     assert sorted(c[1] for c in sources.calls) == ["latest", "trending"]
@@ -116,10 +118,10 @@ def test_recently_added_means_recently_added_to_my_shelf(db, cache):
         work_id = new_id()
         db.execute("INSERT INTO works (id, display_title, created_at, updated_at) VALUES (?,?,?,?)",
                    (work_id, title, NOW, NOW))
-        db.execute("INSERT INTO shelf_entries (work_id, added_at) VALUES (?, ?)",
+        db.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES ('first', ?, ?)",
                    (work_id, f"2026-09-1{index}T00:00:00+00:00"))
         ids.append(work_id)
-    sections = asyncio.run(HomeService(db, FakeSources(), cache).sections())
+    sections = asyncio.run(HomeService(db, FakeSources(), cache).sections(profile_id=FIRST))
     assert [w.work_id for w in sections.recently_added] == list(reversed(ids))
 
 
@@ -128,7 +130,7 @@ def test_hero_prefers_continue_reading_then_pinned_and_never_calls_a_source(db, 
     pinned, reading = new_id(), new_id()
     for work_id, title in ((pinned, "Pinned Work"), (reading, "Reading Work")):
         db.execute("INSERT INTO works (id, display_title, created_at, updated_at) VALUES (?,?,?,?)", (work_id, title, NOW, NOW))
-        db.execute("INSERT INTO shelf_entries (work_id, added_at, is_pinned) VALUES (?, ?, ?)",
+        db.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at, is_pinned) VALUES ('first', ?, ?, ?)",
                    (work_id, NOW, 1 if work_id == pinned else 0))
     track = new_id()
     db.execute("INSERT INTO source_tracks (id, work_id, source_id, language, kind, created_at) VALUES (?,?,?,?,?,?)",
@@ -136,14 +138,14 @@ def test_hero_prefers_continue_reading_then_pinned_and_never_calls_a_source(db, 
     unit = new_id()
     db.execute("INSERT INTO reading_units (id, track_id, source_unit_key, unit_type, source_order, first_seen_at)"
                " VALUES (?,?,?,?,?,?)", (unit, track, "u1", "chapter", 1, NOW))
-    db.execute("INSERT INTO reading_state (reading_unit_id, read_state, fraction, updated_at) VALUES (?, 'partial', 0.4, ?)",
+    db.execute("INSERT INTO reading_state (profile_id, reading_unit_id, read_state, fraction, updated_at) VALUES ('first', ?, 'partial', 0.4, ?)",
                (unit, NOW))
     home = HomeService(db, sources, cache)
-    hero = asyncio.run(home.hero())
+    hero = asyncio.run(home.hero(profile_id=FIRST))
     assert hero.reason == "continue_reading" and hero.work_id == reading
     assert sources.calls == []
     db.execute("UPDATE reading_state SET read_state = 'read', fraction = 1.0 WHERE reading_unit_id = ?", (unit,))
-    hero = asyncio.run(home.hero())
+    hero = asyncio.run(home.hero(profile_id=FIRST))
     assert hero.reason == "pinned" and hero.work_id == pinned
     assert sources.calls == []
 
@@ -166,19 +168,19 @@ def test_finishing_a_chapter_keeps_the_work_in_continue_reading_with_the_next_ch
                        " VALUES (?,?,?,?,?,?)", (unit, track, f"u{order}", "chapter", order, NOW))
             units[(work_id, order)] = unit
     for work_id in (work, done):
-        db.execute("INSERT INTO reading_state (reading_unit_id, read_state, fraction, updated_at)"
-                   " VALUES (?, 'read', 1.0, ?)", (units[(work_id, 1)], NOW))
+        db.execute("INSERT INTO reading_state (profile_id, reading_unit_id, read_state, fraction, updated_at)"
+                   " VALUES ('first', ?, 'read', 1.0, ?)", (units[(work_id, 1)], NOW))
 
-    reading = HomeService(db, FakeSources(), cache).continue_reading()
+    reading = HomeService(db, FakeSources(), cache).continue_reading(profile_id=FIRST)
 
     assert [(i.work_id, i.fraction, i.next_unit_id) for i in reading] == [(work, 0.5, units[(work, 2)])]
 
 
 def test_hero_falls_back_to_cached_discovery_without_network(db, cache):
     sources = FakeSources(capabilities={"s": {"trending"}}, responses={("s", "trending"): trending_result("Cached Hot")})
-    asyncio.run(HomeService(db, sources, cache).sections())  # fills the discovery cache
+    asyncio.run(HomeService(db, sources, cache).sections(profile_id=FIRST))  # fills the discovery cache
     calls_before = len(sources.calls)
-    hero = asyncio.run(HomeService(db, sources, cache).hero())
+    hero = asyncio.run(HomeService(db, sources, cache).hero(profile_id=FIRST))
     assert hero.reason == "cached_discovery" and hero.title == "Cached Hot"
     assert len(sources.calls) == calls_before
 
@@ -189,11 +191,11 @@ def test_a_failing_feed_is_not_asked_again_on_every_home_visit(db, cache):
     sources = FakeSources(capabilities={"broken": {"latest"}, "s": {"latest"}},
                           responses={("s", "latest"): trending_result("Fresh Chapter")})
     home = HomeService(db, sources, cache, clock=lambda: now[0])
-    assert [r.title for r in asyncio.run(home.sections()).latest] == ["Fresh Chapter"]
-    assert asyncio.run(home.sections()).latest[0].title == "Fresh Chapter"
+    assert [r.title for r in asyncio.run(home.sections(profile_id=FIRST)).latest] == ["Fresh Chapter"]
+    assert asyncio.run(home.sections(profile_id=FIRST)).latest[0].title == "Fresh Chapter"
     assert sources.calls.count(("broken", "latest")) == 1          # the second visit did not ask again
     now[0] += 301
-    asyncio.run(home.sections())
+    asyncio.run(home.sections(profile_id=FIRST))
     assert sources.calls.count(("broken", "latest")) == 2          # after the pause it is tried again
 
 
@@ -210,9 +212,9 @@ def test_a_slow_feed_does_not_hold_home_back_and_fills_the_cache_for_next_time(d
 
     async def visits():
         home = HomeService(db, sources, cache, feed_wait_seconds=0.05)
-        first = await home.sections()
+        first = await home.sections(profile_id=FIRST)
         await asyncio.sleep(0.4)                        # the slow source finishes in the background
-        second = await home.sections()
+        second = await home.sections(profile_id=FIRST)
         return first, second
 
     first, second = asyncio.run(visits())
@@ -222,7 +224,7 @@ def test_a_slow_feed_does_not_hold_home_back_and_fills_the_cache_for_next_time(d
 
 
 def test_home_sections_are_empty_without_fabricated_data(db, cache):
-    sections = asyncio.run(HomeService(db, FakeSources(), cache).sections())
+    sections = asyncio.run(HomeService(db, FakeSources(), cache).sections(profile_id=FIRST))
     assert sections.trending == [] and sections.latest == [] and sections.recently_added == []
     assert sections.continue_reading == []
-    assert asyncio.run(HomeService(db, FakeSources(), cache).hero()) is None
+    assert asyncio.run(HomeService(db, FakeSources(), cache).hero(profile_id=FIRST)) is None
