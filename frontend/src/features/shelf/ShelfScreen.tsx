@@ -81,6 +81,9 @@ export function ShelfScreen() {
   const filtered = useMemo(() => entries && pick(entries, { ...choice, find }, named?.works), [entries, choice, find, named]);
   const shown = useMemo(() => filtered && arrange(filtered.filter((entry) => inTab(entry, tab)), choice.sort, tab, language),
     [filtered, tab, choice.sort, language]);
+  // Several are chosen to change their place on the shelf; one that is only followed has none, so it steps aside.
+  const onShelf = useMemo(() => shown && shown.filter((entry) => !entry.offShelf), [shown]);
+  const listed = chosen === null ? shown : onShelf;
   const counts = useMemo(() => filtered && Object.fromEntries(TABS.map((name) => [name,
     filtered.filter((entry) => inTab(entry, name)).length])), [filtered]);
 
@@ -101,7 +104,7 @@ export function ShelfScreen() {
         <h1 className="screen__title">{t("shelf.title")}</h1>
         {tab !== "shelves" && !bare && <ViewPicker view={view} onChange={setView} />}
         <MenuButton label={t("shelf.more")} title={t("shelf.title")} entries={[
-          { label: t("shelf.batch.select"), icon: "check", disabled: !shown?.length, onSelect: () => setChosen(new Set()) },
+          { label: t("shelf.batch.select"), icon: "check", disabled: !onShelf?.length, onSelect: () => setChosen(new Set()) },
           { label: t("tags.title"), icon: "tag", onSelect: () => setSheet("tags") },
         ]} />
       </header>
@@ -136,9 +139,9 @@ export function ShelfScreen() {
       <TabPanel id="shelf" value={tab} className="shelf__panel">
         {tab === "shelves" ? <Suspense fallback={<WorkGridSkeleton count={7} />}><MyShelves /></Suspense> : <>
           {shown === null && shelf.error === null && <WorkGridSkeleton view={view} />}
-          {shown !== null && shown.length > 0 && (
+          {listed !== null && listed.length > 0 && (
             <WorkGrid view={view} label={t(`shelf.tab.${tab}`)}>
-              {shown.map((entry) => (
+              {listed.map((entry) => (
                 <ShelfCard key={entry.work_id} entry={entry} view={view} when={tab === "new"} size={choice.sort === "size" || choice.only.includes("downloaded")}
                            chosen={chosen === null ? undefined : chosen.has(entry.work_id)} mayDelete={account.is_manager}
                            onChoose={setChosen} onAct={setAct} />
@@ -156,9 +159,9 @@ export function ShelfScreen() {
         </>}
       </TabPanel>
 
-      {chosen !== null && shown !== null && (
+      {chosen !== null && onShelf !== null && (
         <Suspense fallback={null}>
-          <Choosing works={shown} chosen={chosen} onChoose={setChosen} onDone={settled} mayDelete={account.is_manager} />
+          <Choosing works={onShelf} chosen={chosen} onChoose={setChosen} onDone={settled} mayDelete={account.is_manager} />
         </Suspense>
       )}
       {act !== null && <Suspense fallback={null}><Acts act={act} onClose={() => setAct(null)} onDone={settled} /></Suspense>}
