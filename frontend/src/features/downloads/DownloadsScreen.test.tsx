@@ -112,7 +112,7 @@ describe("Downloads", () => {
     expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
     expect(await group("Done")).toHaveTextContent(/Work b2.*1 failed/);
     expect(await group("Waiting")).toHaveTextContent(/Work b5.*until the source is signed in/i);
-    for (const name of [/Pause Work b1/, /try again/i, /More for Work b1/, /clear this list/i]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    for (const name of [/Pause Work b1/, /try again/i, /More for Work b1/, /hide finished/i]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open sources" })).not.toBeInTheDocument();
     // A file leaves the library for everybody, so only a manager deletes one. Anybody may take a copy.
     await user.click(screen.getByRole("button", { name: "Show chapters of Work b3" }));
@@ -124,10 +124,10 @@ describe("Downloads", () => {
     const calls = mockApi([list(DONE), del("/api/downloads/history", { removed: 1 })]);
     const user = userEvent.setup();
     renderWithProviders(<DownloadsScreen />);
-    await user.click(await screen.findByRole("button", { name: "Clear this list" }));
-    const dialog = await screen.findByRole("dialog", { name: /clear the list/i });
+    await user.click(await screen.findByRole("button", { name: "Hide finished" }));
+    const dialog = await screen.findByRole("dialog", { name: /hide the finished/i });
     expect(dialog).toHaveTextContent(/files stay.*reading progress/i);
-    await user.click(within(dialog).getByRole("button", { name: "Clear this list" }));
+    await user.click(within(dialog).getByRole("button", { name: "Hide finished" }));
     await waitFor(() => expect(calls.some((call) => call.method === "DELETE" && call.url.startsWith("/api/downloads/history"))).toBe(true));
   });
 

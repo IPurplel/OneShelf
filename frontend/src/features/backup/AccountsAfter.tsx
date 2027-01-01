@@ -32,8 +32,8 @@ export function AccountsAfter({ answer }: { answer: AccountsAnswer }) {
           const account = accounts.find(({ id }) => id === each.id);
           return (
             <li key={each.id} className="rows__row">
-              <div className="rows__words"><p className="rows__name"><bdi>{each.name}</bdi></p><p className="rows__note">{t("backup.accounts.closed")}</p></div>
-              <Button disabled={own || !account} aria-label={t("backup.accounts.setFor", { name: each.name })} onClick={() => setOpen(account!)}>{t("backup.accounts.set")}</Button>
+              <div className="rows__words"><p className="rows__name"><bdi>{each.name || t("backup.accounts.unnamed")}</bdi></p><p className="rows__note">{t("backup.accounts.closed")}</p></div>
+              <Button disabled={own || !account} aria-label={t("backup.accounts.setFor", { name: each.name || t("backup.accounts.unnamed") })} onClick={() => setOpen(account!)}>{t("backup.accounts.set")}</Button>
             </li>
           );
         })}</ul>
