@@ -31,7 +31,7 @@ turns the language and with it the direction. A change to a part is not done bef
 that changes at once. `Select` when there are too many for tabs.
 
 **Writing.** `TextField`, `PasswordField` (say `new-password` or `current-password`), `SearchField`; `Field` around any
-other control. `hint` for what cannot be guessed, `problem` for what is wrong and how to put it right.
+other control. In a `Dialog` or `Sheet` the first of them takes `autoFocus`; a bare `<input autoFocus>` gets nothing there. `hint` for what cannot be guessed, `problem` for what is wrong and how to put it right.
 
 **Above the page.** `Sheet` for more to see or choose, `Dialog` for one question, `ConfirmDialog` before something that
 cannot be taken back. Never one on top of another.
@@ -50,10 +50,14 @@ which few load at a time.
 
 - Logical sides only (`inline-start`, never `left`). Look at it in Arabic and in English.
 - Anything a person or a source can name may be 200 letters without a space. Give its box `min-inline-size: 0` and let
-  it wrap or be cut; the page must never scroll sideways, at 320 px either. Titles carry `dir="auto"`.
+  it wrap or be cut; the page must never scroll sideways, at 320 px either.
+- A name in a heading or on a card stands in a `<bdi>`: its own direction inside, its neighbours' side outside. `dir="auto"`
+  on the block would turn the side as well; it is for running text.
 - A grid that scrolls (`overflow: auto`) needs `grid-auto-rows: max-content`, or it squeezes what scrolls inside it.
 - Colour is never the only sign. What can be pressed is at least 44 px high. Focus is always visible.
 - Nothing moves by itself, and nothing at all when the person asked for less motion.
+- Language, direction and theme are decided in the head of `index.html` and of `public/offline.html`, before anything is
+  drawn. `firstPaint.test.tsx` holds them to what the app does. A change to the offline page needs a new number in `sw.js`.
 - Numbers, dates, percents and plurals through `useI18n()`.
 - Ask the server through `api` or `apiFetch`, never `fetch`: they say whose page this is. What is kept on the device and
   belongs to a person goes through `personal` in `lib/storage.ts`, never straight into `localStorage`.
@@ -63,4 +67,5 @@ which few load at a time.
 
 Plain words, as said at home. A button says what happens: "Download", then "Downloaded". An error says what happened and
 the one thing to do. An empty place says what it is for. No jokes, no exclamation marks, no "please", no strings of
-"A · B · C": two facts are a sentence or two lines. Arabic is written, not translated: read it aloud.
+"A · B · C": two facts are a sentence or two lines. Arabic is written, not translated: simple
+written words that everybody reads, no dialect (`register.test.ts` knows the usual ones).
