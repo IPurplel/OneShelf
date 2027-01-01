@@ -8,6 +8,8 @@ passing on whatever a client sent.
 import importlib.util
 import re
 
+from fastapi.responses import FileResponse
+
 from oneshelf.api.access import AccessConfig, classify
 
 from .test_image_contains_bundled_sources import REPO
@@ -56,6 +58,14 @@ def test_event_streams_and_uploads_pass_through_unbuffered():
                       "proxy_read_timeout 1h;"):
         assert directive in template
     assert "text/event-stream" not in template          # never compressed, so never held back by gzip
+
+
+def test_every_built_text_file_of_the_interface_is_compressed():
+    """By the type OneShelf really sends: the scripts are most of a first visit."""
+    template = TEMPLATE.read_text(encoding="utf-8")
+    compressed = set(re.search(r"^\s*gzip_types ([^;]+);", template, re.MULTILINE).group(1).split()) | {"text/html"}
+    for name in ("index.js", "index.css", "icon.svg", "index.html"):
+        assert FileResponse(name).media_type in compressed, name
 
 
 def test_container_start_adds_the_proxy_to_the_owner_s_trusted_proxies():
