@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { WorkDetails } from "@/api/types";
 import { ReaderScreen } from "./ReaderScreen";
 import { renderWithProviders } from "@/test/render";
 import { TestProviders } from "@/test/providers";
@@ -30,7 +31,7 @@ const READER_SETTINGS = {
 
 const WORK = {
   work: { id: "w1", title: "The Irregular Chronicle", original_title: null, creator: null, description: null,
-          content_type: "manga", content_type_source: "source", aliases: [] },
+          content_type: "manhwa", content_type_source: "source", aliases: [] },
   shelf: { on_shelf: true, favorite: false, pinned: false, completed: false },
   follow: { following: false, preferred_source_id: null, track_id: null, language: null, last_successful_at: null },
   tracks: [{ id: "t1", source_id: "local", language: "en", kind: "local", availability: "available", unit_count: 3 }],
@@ -53,13 +54,13 @@ const PROGRESS = { read_state: "unread", fraction: 0, locator: null, revision: 0
 
 function stub(extra: ReturnType<typeof get>[] = [], progress: Record<string, unknown> = PROGRESS) {
   return mockApi([
+    ...extra,
     get("/api/reader/units/u2/pages", PAGES),
     get("/api/reader/units/u2/progress", progress),
     get("/api/works/w1", WORK),
     get("/api/reader/settings", READER_SETTINGS),
     post("/api/reader/units/u2/progress", { ...PROGRESS, revision: 1, read_state: "partial" }),
     post("/api/reader/units/u2/mark-read", { ...PROGRESS, revision: 1, read_state: "read" }),
-    ...extra,
   ]);
 }
 
@@ -84,7 +85,7 @@ describe("Sequential Reader", () => {
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" trackId="t1" />, { language });
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(language === "en" ? /no pages/i : /صفحات/);
-    expect(screen.getByRole("link", { name: language === "en" ? "Back to the work" : "العودة إلى العمل" }))
+    expect(screen.getByRole("link", { name: language === "en" ? "Back to its page" : "العودة إلى صفحة التفاصيل" }))
       .toHaveAttribute("href", "/works/w1?track=t1");
     expect(screen.queryByText(/1\s*\/\s*0/)).toBeNull();
     expect(calls.some((call) => /\/pages\/\d+/.test(call.url))).toBe(false);
@@ -130,26 +131,59 @@ describe("Sequential Reader", () => {
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
 
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    const panel = screen.getByRole("dialog", { name: /reader settings/i });
-    const modes = within(panel).getByRole("radiogroup", { name: /mode/i });
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    const panel = screen.getByRole("dialog", { name: /reading settings/i });
+    const modes = within(panel).getByRole("radiogroup", { name: /^pages$/i });
     expect(within(modes).getAllByRole("radio").map((r) => r.getAttribute("value")))
-      .toEqual(["long_strip", "single", "double"]);
+      .toEqual(["single", "double", "long_strip"]);
 
-    await user.click(within(modes).getByRole("radio", { name: /double/i }));
+    await user.click(within(modes).getByRole("radio", { name: /two pages/i }));
     expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-mode", "double");
+  });
+
+  it("can show a page's colours inverted, for white text on black", async () => {
+    // A book page with no background of its own (Noor Book's SVG pages) showed black text on the black
+    // reader: nothing was readable. Pages now sit on paper, and a reader who wants a dark page can invert it.
+    stub();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-page-colors", "original");
+
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i })).getByRole("switch", { name: /white text on black/i }));
+    expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-page-colors", "inverted");
+  });
+
+  it("turns on a warm night light, and continuing to the next chapter, only when asked", async () => {
+    // Night reading and a smoother way on (asked for 2026-11-10): both are the reader's choice, never automatic.
+    stub();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-night", "off");
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    const panel = screen.getByRole("dialog", { name: /reading settings/i });
+    const night = within(panel).getByRole("switch", { name: /night light/i });
+    const autoNext = within(panel).getByRole("switch", { name: /go on to the next chapter/i });
+    expect(night).not.toBeChecked();
+    expect(autoNext).not.toBeChecked();
+    await user.click(night);
+    expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-night", "on");
   });
 
   it("requests visible single pages eagerly with high browser priority", async () => {
     stub();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
-    const first = (await screen.findAllByRole("img", { name: /page \d/i }))[0]!;
-    expect(first).toHaveAttribute("loading", "lazy");
+    const [first, second] = await screen.findAllByRole("img", { name: /page \d/i });
+    // In Long Strip the page the chapter opens on goes first; the others wait to be scrolled near.
+    expect(first).toHaveAttribute("loading", "eager");
+    expect(second).toHaveAttribute("loading", "lazy");
 
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("radio", { name: /single/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("radio", { name: /one page/i }));
     expect(screen.getByRole("img", { name: /page 1/i })).toHaveAttribute("loading", "eager");
     expect(screen.getByRole("img", { name: /page 1/i })).toHaveAttribute("fetchpriority", "high");
   });
@@ -160,8 +194,9 @@ describe("Sequential Reader", () => {
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
 
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    const panel = screen.getByRole("dialog", { name: /reader settings/i });
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    const panel = screen.getByRole("dialog", { name: /reading settings/i });
+    await user.click(within(panel).getByRole("radio", { name: /one page/i }));
     await user.click(within(panel).getByRole("radio", { name: /right to left/i }));
     expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-direction", "rtl");
   });
@@ -173,11 +208,12 @@ describe("Sequential Reader", () => {
     await screen.findAllByRole("img", { name: /page \d/i });
 
     expect(screen.getByRole("toolbar", { name: /reading controls/i })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /contents/i }));
+    await user.click(screen.getByRole("button", { name: /^chapters$/i }));
     act(() => { vi.advanceTimersByTime(6000); });
     expect(screen.getByRole("toolbar", { name: /reading controls/i })).toBeVisible();   // a panel is open
 
     await user.keyboard("{Escape}");
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { clientY: 400 })); });   // the mouse leaves the button it pressed
     act(() => { vi.advanceTimersByTime(4000); });
     expect(screen.getByRole("toolbar", { name: /reading controls/i })).toHaveAttribute("data-hidden", "true");
   });
@@ -228,8 +264,8 @@ describe("Sequential Reader", () => {
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
 
-    await user.click(screen.getByRole("button", { name: /contents/i }));
-    const drawer = screen.getByRole("dialog", { name: /contents/i });
+    await user.click(screen.getByRole("button", { name: /^chapters$/i }));
+    const drawer = screen.getByRole("dialog", { name: /^chapters$/i });
     const items = await within(drawer).findAllByRole("listitem");
     expect(items.map((i) => i.textContent)).toEqual([
       expect.stringContaining("Prologue"), expect.stringContaining("Chapter 1"), expect.stringContaining("Special"),
@@ -243,9 +279,9 @@ describe("Sequential Reader", () => {
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
 
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    const panel = screen.getByRole("dialog", { name: /reader settings/i });
-    await user.click(within(panel).getByRole("radio", { name: /double/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    const panel = screen.getByRole("dialog", { name: /reading settings/i });
+    await user.click(within(panel).getByRole("radio", { name: /two pages/i }));
     await user.keyboard("{Escape}");
 
     // The cover stands alone by default, so the spreads that follow line up (§26.8).
@@ -254,17 +290,17 @@ describe("Sequential Reader", () => {
     expect(screen.getAllByRole("img", { name: /page \d/i }).map((img) => img.getAttribute("src")))
       .toEqual(["/api/reader/units/u2/pages/2", "/api/reader/units/u2/pages/3"]);
 
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("checkbox", { name: /first page alone/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("switch", { name: /first page alone/i }));
     await user.keyboard("{Escape}");
     await user.keyboard("{ArrowLeft}");
     expect(screen.getAllByRole("img", { name: /page \d/i }).map((img) => img.getAttribute("src")))
       .toEqual(["/api/reader/units/u2/pages/1", "/api/reader/units/u2/pages/2"]);
 
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("checkbox", { name: /shift the pairing/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("switch", { name: /shift the pairs/i }));
     await user.keyboard("{Escape}");
     expect(screen.getAllByRole("img", { name: /page \d/i })).toHaveLength(1);       // pairing moved by one
   });
@@ -298,9 +334,9 @@ describe("Sequential Reader", () => {
     await screen.findAllByRole("img", { name: /page \d/i });
 
     // A horizontal swipe turns the page where that is what a swipe means: Long Strip scrolls instead.
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("radio", { name: /single/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("radio", { name: /one page/i }));
     await user.keyboard("{Escape}");
     const stage = screen.getByTestId("reader-stage");
 
@@ -355,11 +391,11 @@ describe("Sequential Reader", () => {
     expect(more).toHaveAttribute("aria-expanded", "false");
     await user.click(more);
     expect(more).toHaveAttribute("aria-expanded", "true");
-    expect(within(bar).getByRole("button", { name: /mark as read/i })).toBeInTheDocument();
-    expect(within(bar).getByRole("button", { name: /zoom in/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /mark as read/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /zoom in/i })).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
-    expect(within(bar).queryByRole("button", { name: /mark as read/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /mark as read/i })).not.toBeInTheDocument();
   });
 
   it("fits a page to the reading area rather than leaving it at its own pixel size", async () => {
@@ -513,15 +549,15 @@ describe("Sequential Reader", () => {
     await screen.findAllByRole("img", { name: /page \d/i });
     const stage = screen.getByTestId("reader-stage");
 
-    const sources = () => screen.getAllByRole("img", { name: /page \d/i })
-      .map((img) => Number(img.getAttribute("src")!.split("/").pop()));
-    expect(sources()).toContain(1);
+    const mounted = () => screen.getAllByRole("img", { name: /page \d/i })
+      .map((img) => Number(img.closest<HTMLElement>("[data-page]")!.dataset.page));
+    expect(mounted()).toContain(1);
 
     act(() => { scrollStage(stage, 20_000); });                // about page 21 of 60
 
-    await waitFor(() => expect(sources()).toContain(21));
-    expect(sources()).not.toContain(1);                        // the far page was released
-    expect(sources().length).toBeLessThanOrEqual(20);
+    await waitFor(() => expect(mounted()).toContain(21));
+    expect(mounted()).not.toContain(1);                        // the far page was released
+    expect(mounted().length).toBeLessThanOrEqual(20);
 
     // The spacers stand in for what is not mounted, so the strip keeps its full height.
     const total = [...stage.querySelectorAll<HTMLElement>("[data-spacer]")]
@@ -537,7 +573,7 @@ describe("Sequential Reader", () => {
 
     await waitFor(() => {
       const shown = screen.getAllByRole("img", { name: /page \d/i })
-        .map((img) => Number(img.getAttribute("src")!.split("/").pop()));
+        .map((img) => Number(img.closest<HTMLElement>("[data-page]")!.dataset.page));
       expect(Math.min(...shown)).toBe(26);                     // 30 − 4
       expect(Math.max(...shown)).toBe(45);                     // 30 + 15
     });
@@ -577,16 +613,22 @@ describe("Sequential Reader", () => {
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
 
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("radio", { name: /single/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("radio", { name: /one page/i }));
     await user.keyboard("{Escape}");
 
     // One page is on screen; §26.18's band is fetched quietly around it.
     await waitFor(() => expect(screen.getAllByRole("img", { name: /page \d/i })).toHaveLength(1));
     fireEvent.load(screen.getByRole("img", { name: /page 30/i }));
-    await waitFor(() => expect(calls.filter((call) => call.url.includes("?prefetch=1"))).toHaveLength(19));
-    const prefetched = calls.filter((call) => call.url.includes("?prefetch=1"))
+    const asked = () => calls.filter((call) => call.url.includes("/u2/") && call.url.includes("?prefetch=1"));
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    // The page about to be turned to goes first; the rest waits for the next chapter's first page, or for
+    // the news that it cannot be had, as here.
+    expect(asked()[0]!.url).toBe("/api/reader/units/u2/pages/31?prefetch=1");
+    act(() => { vi.advanceTimersByTime(5000); });
+    await waitFor(() => expect(asked()).toHaveLength(19));
+    const prefetched = asked()
       .map((call) => Number(call.url.split("/").pop()!.split("?")[0]))
       .sort((a, b) => a - b);
 
@@ -596,14 +638,36 @@ describe("Sequential Reader", () => {
     expect(screen.getAllByRole("img", { name: /page \d/i })).toHaveLength(1);
   });
 
+  it("has the server read ahead of the page on screen, in Long Strip too, once that page is here", async () => {
+    const calls = longStub({ ...PROGRESS, read_state: "partial", fraction: 0.5, locator: { page: 30 }, revision: 2 });
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    const asked = () => calls.filter((call) => call.url === "/api/reader/units/u2/read-ahead");
+    const page = await screen.findByRole("img", { name: /page 30/i });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(asked()).toHaveLength(0);                           // nothing competes with the page being waited for
+
+    fireEvent.load(page);
+    act(() => { vi.advanceTimersByTime(300); });
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    expect(asked()[0]!.body).toEqual({ page: 31, next_pages: 2 });
+  });
+
+  it("shows the work it was handed instead of asking for it again", async () => {
+    const calls = stub();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" trackId="t1" details={WORK as unknown as WorkDetails} />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    expect(screen.getByText("The Irregular Chronicle")).toBeInTheDocument();
+    expect(calls.some((call) => call.url.startsWith("/api/works/"))).toBe(false);
+  });
+
   it("waits for the first visible page before starting background preloads", async () => {
     const calls = stub();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("radio", { name: /single/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("radio", { name: /one page/i }));
     await user.keyboard("{Escape}");
     await act(async () => {});
     expect(calls.some((call) => call.url.includes("?prefetch=1"))).toBe(false);
@@ -618,9 +682,9 @@ describe("Sequential Reader", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("radio", { name: /single/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("radio", { name: /one page/i }));
     await user.keyboard("{Escape}");
     fireEvent.error(screen.getByRole("img", { name: /page 1/i }));
     await act(async () => {});
@@ -638,9 +702,9 @@ describe("Sequential Reader", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const view = renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("radio", { name: /single/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("radio", { name: /one page/i }));
     await user.keyboard("{Escape}");
 
     fireEvent.load(screen.getByRole("img", { name: /page 1/i }));
@@ -649,8 +713,8 @@ describe("Sequential Reader", () => {
     expect(screen.getByRole("img", { name: /page 2/i })).toHaveAttribute("src", "blob:reader-page-2");
     expect(calls.filter((call) => call.url.includes("/pages/2"))).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
       .getByRole("radio", { name: /long strip/i }));
     expect(revoke).not.toHaveBeenCalled();
 
@@ -680,9 +744,9 @@ describe("Sequential Reader", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("radio", { name: /single/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("radio", { name: /one page/i }));
     await user.keyboard("{Escape}");
     fireEvent.load(screen.getByRole("img", { name: /page 1/i }));
     await waitFor(() => expect(pendingSignal).toBeDefined());
@@ -700,9 +764,9 @@ describe("Sequential Reader", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("radio", { name: /single/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i }))
+      .getByRole("radio", { name: /one page/i }));
     await user.keyboard("{Escape}");
     fireEvent.load(screen.getByRole("img", { name: /page 1/i }));
 
@@ -760,29 +824,29 @@ describe("Sequential Reader", () => {
 
   // §26.19, §26.21, §26.14, §26.12, §26.11, §26.2: what the reader needs at hand.
   it("says whether this unit is on the device, and can fetch the whole work", async () => {
-    const calls = stub([post("/api/downloads", { batch_id: "b1", state: "active", pending: 3 })]);
+    const calls = stub([get("/api/works/w1", { ...WORK, units: WORK.units.map((unit) => ({ ...unit, downloaded: unit.id === "u2" })) }),
+                        post("/api/downloads", { batch_id: "b1", state: "active", pending: 2 })]);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
 
     const bar = screen.getByRole("toolbar", { name: /reading controls/i });
-    expect(within(bar).getByText(/downloaded/i)).toBeInTheDocument();
-
     await user.click(within(bar).getByRole("button", { name: /more/i }));
-    await user.click(within(bar).getByRole("button", { name: /download the whole work/i }));
+    expect(screen.getByRole("menuitem", { name: /^downloaded/i })).toBeDisabled();
+    await user.click(screen.getByRole("menuitem", { name: /download every chapter/i }));
 
     const enqueue = calls.find((call) => call.method === "POST" && call.url === "/api/downloads");
-    expect((enqueue?.body as { unit_ids: string[] }).unit_ids).toEqual(["u1", "u2", "u3"]);
+    expect((enqueue?.body as { unit_ids: string[] }).unit_ids).toEqual(["u1", "u3"]);       // not what is here already
   });
 
   it("marks a unit unread as readily as read", async () => {
-    const calls = stub([post("/api/reader/units/u2/mark-unread", { ...PROGRESS, read_state: "unread" })]);
+    const calls = stub([get("/api/works/w1", { ...WORK, units: WORK.units.map((unit) => ({ ...unit, read_state: "read" })) }), post("/api/reader/units/u2/mark-unread", { ...PROGRESS, read_state: "unread" })]);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
 
     await user.click(screen.getByRole("button", { name: /more/i }));
-    await user.click(screen.getByRole("button", { name: /mark as unread/i }));
+    await user.click(screen.getByRole("menuitem", { name: /mark as unread/i }));
     expect(calls.some((call) => call.url === "/api/reader/units/u2/mark-unread")).toBe(true);
   });
 
@@ -801,7 +865,8 @@ describe("Sequential Reader", () => {
     expect(screen.getByRole("img", { name: /page 2/i })).toHaveAttribute("src", "/api/reader/units/u2/pages/2?retry=1");
     fireEvent.error(screen.getByRole("img", { name: /page 2/i }));
 
-    await user.click(within(failure).getByRole("button", { name: /repair from the source/i }));
+    await user.click(within(screen.getByRole("group", { name: /could not be loaded/i }))
+      .getByRole("button", { name: /repair from the source/i }));
     const repair = calls.find((call) => call.method === "POST" && call.url === "/api/downloads");
     expect(repair?.body).toEqual({ unit_ids: ["u2"], repair: true });
   });
@@ -837,9 +902,10 @@ describe("Sequential Reader", () => {
     fireEvent.change(scrubber, { target: { value: "3" } });
     expect(screen.getByRole("toolbar", { name: /reading progress/i })).toHaveTextContent("3 / 3");
 
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
-      .getByRole("radio", { name: /right to left/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    const panel = within(screen.getByRole("dialog", { name: /reading settings/i }));
+    await user.click(panel.getByRole("radio", { name: /one page/i }));
+    await user.click(panel.getByRole("radio", { name: /right to left/i }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("slider", { name: /page/i })).toHaveAttribute("dir", "rtl");
   });
@@ -872,7 +938,8 @@ describe("Sequential Reader", () => {
 
   it("downloads this unit from the keyboard, like every other reading action", async () => {
     // §26.5 names download in the reader's keyboard set; every other key in that list worked.
-    const calls = stub([post("/api/downloads", { batch_id: "b1", state: "active", pending: 1 })]);
+    const calls = stub([get("/api/works/w1", { ...WORK, units: WORK.units.map((unit) => ({ ...unit, downloaded: false, integrity: "none" })) }),
+                        post("/api/downloads", { batch_id: "b1", state: "active", pending: 1 })]);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
@@ -911,8 +978,8 @@ describe("Sequential Reader", () => {
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
 
-    await user.click(screen.getByRole("button", { name: /contents/i }));
-    const drawer = screen.getByRole("dialog", { name: /contents/i });
+    await user.click(screen.getByRole("button", { name: /^chapters$/i }));
+    const drawer = screen.getByRole("dialog", { name: /^chapters$/i });
     expect((await within(drawer).findAllByRole("listitem")).length).toBe(3);
 
     await user.click(within(drawer).getByRole("button", { name: /^new$/i }));
@@ -933,7 +1000,7 @@ it("does not offer or trigger permanent downloads for an online-only track", asy
   await screen.findByRole("toolbar", { name: /reading controls/i });
   fireEvent.keyDown(window, { key: "d" });
   fireEvent.click(screen.getByRole("button", { name: "More" }));
-  expect(screen.queryByRole("button", { name: /download the whole work/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: /download (this|every)/i })).not.toBeInTheDocument();
   expect(calls.filter(call => call.url === "/api/downloads")).toEqual([]);
   fireEvent.keyDown(window, { key: "Escape" });
   fireEvent.error((await screen.findAllByRole("img", { name: /page \d/i }))[0]!);
@@ -987,6 +1054,24 @@ describe("Reader chrome", () => {
     expect(screen.getByTestId("reader-stage")).toHaveAttribute("role", "region");
   });
 
+  it("lets the mouse rest on the page, and brings the bars when it goes to an edge", async () => {
+    stub();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    act(() => { vi.advanceTimersByTime(4000); });
+    const bar = screen.getByRole("toolbar", { name: /reading controls/i });
+    fireEvent.mouseMove(screen.getByTestId("reader-stage"), { clientY: window.innerHeight / 2 });
+    expect(bar).toHaveAttribute("inert");
+    fireEvent.mouseMove(screen.getByTestId("reader-stage"), { clientY: window.innerHeight - 20 });
+    expect(bar).not.toHaveAttribute("inert");
+  });
+
+  it("names the work in its own direction, so a long name loses its end and not its beginning", async () => {
+    stub();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />, { language: "ar" });
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveAttribute("dir", "auto");
+  });
+
   it("jumps to the first and last page with Home and End", async () => {
     stub();
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
@@ -1015,12 +1100,13 @@ describe("Reader chrome", () => {
     await screen.findAllByRole("img", { name: /page \d/i });
     const bar = screen.getByRole("toolbar", { name: /reading controls/i });
     expect(within(bar).queryByRole("button", { name: /full screen/i })).toBeNull();
-    for (const name of [/^back$/i, /contents/i, /reader settings/i, /^more$/i]) {
+    for (const name of [/^back$/i, /^chapters$/i, /^more$/i]) {
       expect(within(bar).getByRole(name.source.includes("back") ? "link" : "button", { name })).toBeInTheDocument();
     }
+    expect(within(screen.getByRole("toolbar", { name: /reading progress/i })).getByRole("button", { name: /reading settings/i })).toBeInTheDocument();
     await user.click(within(bar).getByRole("button", { name: /^more$/i }));
-    expect(within(bar).getByRole("button", { name: /full screen/i })).toBeInTheDocument();
-    expect(within(bar).getByText(/downloaded/i)).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /full screen/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /^downloaded/i })).toBeInTheDocument();
   });
 
   it("turns the page from the outer thirds and shows the bars from the middle, on a touch screen", async () => {
@@ -1028,8 +1114,8 @@ describe("Reader chrome", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     await screen.findAllByRole("img", { name: /page \d/i });
-    await user.click(screen.getByRole("button", { name: /reader settings/i }));
-    await user.click(within(screen.getByRole("dialog", { name: /reader settings/i })).getByRole("radio", { name: /single/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(within(screen.getByRole("dialog", { name: /reading settings/i })).getByRole("radio", { name: /one page/i }));
     await user.keyboard("{Escape}");
 
     const stage = screen.getByTestId("reader-stage");
@@ -1041,7 +1127,6 @@ describe("Reader chrome", () => {
       Object.defineProperty(down, "pointerType", { value: "touch" });
       fireEvent(stage, down);
       fireEvent.click(stage, { clientX, clientY: 300 });
-      act(() => { vi.advanceTimersByTime(300); });
     };
     tap(280);
     expect(screen.getByRole("toolbar", { name: /reading progress/i })).toHaveTextContent("2 / 3");
@@ -1052,6 +1137,36 @@ describe("Reader chrome", () => {
     expect(screen.getByRole("toolbar", { name: /reading controls/i })).toHaveAttribute("data-hidden", "true");
     tap(150);
     expect(screen.getByRole("toolbar", { name: /reading controls/i })).toHaveAttribute("data-hidden", "false");
+
+    // Two quick taps on a side are two pages; in the middle they zoom, and leave the bars as they were.
+    tap(280); tap(280);
+    fireEvent.doubleClick(stage, { clientX: 280, clientY: 300 });
+    expect(screen.getByRole("toolbar", { name: /reading progress/i })).toHaveTextContent("3 / 3");
+    expect(stage).toHaveAttribute("data-zoom", "1");
+    tap(150); tap(150);
+    fireEvent.doubleClick(stage, { clientX: 150, clientY: 300 });
+    expect(screen.getByRole("toolbar", { name: /reading controls/i })).toHaveAttribute("data-hidden", "false");
+    expect(Number(stage.getAttribute("data-zoom"))).toBeGreaterThan(1);
+  });
+
+  it("tells a finger about the sides once there is a page to turn, and not over a message", async () => {
+    window.matchMedia = ((query: string) => ({ matches: query === "(pointer: coarse)", addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    stub([get("/api/works/w1", { ...WORK, work: { ...WORK.work, content_type: "comic" } })]);
+    const first = renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    const page = await screen.findByRole("img", { name: /page 1/i });
+    expect(screen.queryByText(/tap the sides/i)).toBeNull();
+    fireEvent.load(page);
+    expect(await screen.findByText(/tap the sides/i)).toBeInTheDocument();
+    // It waits for its reader, however slow: a touch anywhere, here on a bar, takes it away for good.
+    act(() => { vi.advanceTimersByTime(20_000); });
+    expect(screen.getByText(/tap the sides/i)).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole("toolbar", { name: /reading progress/i, hidden: true }));
+    expect(screen.queryByText(/tap the sides/i)).toBeNull();
+    first.unmount();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    fireEvent.load(await screen.findByRole("img", { name: /page 1/i }));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.queryByText(/tap the sides/i)).toBeNull();
   });
 
   it("ends a unit as read, with the next unit named as the next step", async () => {
@@ -1060,10 +1175,79 @@ describe("Reader chrome", () => {
     await screen.findAllByRole("img", { name: /page \d/i });
     for (let i = 0; i < 3; i += 1) fireEvent.keyDown(window, { key: "ArrowRight" });
     const card = await screen.findByRole("region", { name: /end of/i });
-    const next = within(card).getByRole("link", { name: /read next.*special/i });
+    const next = within(card).getByRole("link", { name: /next chapter.*special/i });
     expect(next).toHaveFocus();
     act(() => { vi.advanceTimersByTime(1500); });
     const writes = calls.filter((call) => call.method === "POST" && call.url.endsWith("/progress"));
     expect((writes.at(-1)!.body as { fraction: number }).fraction).toBe(1);
+  });
+
+  const kind = (content_type: string) => stub([get("/api/works/w1", { ...WORK, work: { ...WORK.work, content_type } })]);
+  it.each([["manga", "single", "rtl"], ["comic", "single", "ltr"], ["manhwa", "long_strip", "ltr"]] as const)(
+    "opens a %s the way it is made to be read", async (type, mode, direction) => {
+      kind(type);
+      renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+      await screen.findAllByRole("img", { name: /page \d/i });
+      await waitFor(() => expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-mode", mode));
+      expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-direction", direction);
+    });
+
+  it("lays the way on under the last page of a strip, and finishes the chapter when it is scrolled to", async () => {
+    const calls = stub();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    const stage = screen.getByTestId("reader-stage");
+    const next = screen.getByRole("link", { name: /next chapter.*chapter 2|^next chapter\s*special/i });
+    expect(next).not.toHaveFocus();
+    expect(stage).toHaveAttribute("data-end", "false");
+
+    const at = (bottom: number) => {
+      Object.defineProperty(next, "getBoundingClientRect", { value: () => ({ height: 60, bottom }), configurable: true });
+      fireEvent.wheel(stage);
+      fireEvent.scroll(stage);
+    };
+    Object.defineProperty(stage, "getBoundingClientRect", { value: () => ({ top: 0, bottom: 800, height: 800 }), configurable: true });
+    at(1400);
+    expect(stage).toHaveAttribute("data-end", "false");
+    at(700);
+    expect(stage).toHaveAttribute("data-end", "true");
+    act(() => { vi.advanceTimersByTime(1500); });
+    const writes = calls.filter((call) => call.method === "POST" && call.url.endsWith("/progress"));
+    expect((writes.at(-1)!.body as { fraction: number }).fraction).toBe(1);
+    at(1400);
+    expect(stage).toHaveAttribute("data-end", "false");
+  });
+
+  it("goes back from the end of a chapter to its last page", async () => {
+    kind("comic");
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await waitFor(() => expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-mode", "single"));
+    fireEvent.keyDown(window, { key: "End" });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(screen.getByRole("region", { name: /end of/i })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(screen.queryByRole("region", { name: /end of/i })).toBeNull();
+    expect(screen.getByRole("toolbar", { name: /reading progress/i })).toHaveTextContent("3 / 3");
+  });
+
+  it("scrolls down a strip with the arrow, and goes a page on in a comic", async () => {
+    stub();
+    const view = renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    const stage = screen.getByTestId("reader-stage");
+    const scrollBy = vi.fn();
+    Object.defineProperty(stage, "scrollBy", { value: scrollBy });
+    Object.defineProperty(stage, "clientHeight", { value: 1000 });
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    fireEvent.keyDown(window, { key: " " });
+    expect(scrollBy.mock.calls).toEqual([[{ top: 200 }], [{ top: 850 }]]);
+    expect(screen.getByRole("toolbar", { name: /reading progress/i })).toHaveTextContent("1 / 3");
+    view.unmount();
+
+    kind("comic");
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await waitFor(() => expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-mode", "single"));
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    expect(screen.getByRole("toolbar", { name: /reading progress/i })).toHaveTextContent("2 / 3");
   });
 });

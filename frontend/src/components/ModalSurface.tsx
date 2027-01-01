@@ -1,7 +1,17 @@
 import { useLayoutEffect, useRef } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { MouseEvent, ReactNode, RefObject } from "react";
 
-/** Native modality makes the background inert; lifecycle and keyboard behavior are shared. */
+/** A press beside the panel, on the dimmed page: the panel's own padding also belongs to the dialog, so the place decides. */
+function beside(event: MouseEvent<HTMLDialogElement>): boolean {
+  if (event.target !== event.currentTarget) return false;
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+  return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+}
+
+/**
+ * Native modality makes the background inert; lifecycle and keyboard behavior are shared.
+ * The ground of Sheet, Dialog and the phone's Menu: use those.
+ */
 export function ModalSurface({ title, className, children, onClose, describedBy, initialFocus }: {
   title: string; className: string; children: ReactNode; onClose: () => void;
   /** The id of the text that explains the dialog, read out with its name. */
@@ -11,13 +21,16 @@ export function ModalSurface({ title, className, children, onClose, describedBy,
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const close = useRef(onClose);
+  // A press that starts inside (selecting text) and ends outside does not mean "away with it".
+  const pressedBeside = useRef(false);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
 
   useLayoutEffect(() => {
     const dialog = panel.current!;
     const opener = document.activeElement;
     dialog.showModal();
-    (initialFocus?.current ?? dialog).focus();
+    // React focuses an `autoFocus` field while the dialog is still closed, where that does nothing, so it is asked for again.
+    (initialFocus?.current ?? dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog).focus();
     return () => {
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
@@ -27,6 +40,8 @@ export function ModalSurface({ title, className, children, onClose, describedBy,
   return <dialog ref={panel} className={`modal ${className}`} aria-label={title} aria-modal="true" tabIndex={-1}
     aria-describedby={describedBy}
     onCancel={event => { event.preventDefault(); close.current(); }}
+    onMouseDown={event => { pressedBeside.current = beside(event); }}
+    onClick={event => { if (pressedBeside.current && beside(event)) close.current(); }}
     onKeyDown={event => {
       if (event.key === "Escape") {
         event.preventDefault();

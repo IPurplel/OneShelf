@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 @dataclass(frozen=True)
 class Issue:
     category: str  # timeout, server_error, parser_failure, selector_missing, auth_failure, rate_limit,
-    #               unexpected_response, catalog_validation_failure, blocked, transport
+    #               unexpected_response, access_refused (401/403 where no account is involved),
+    #               catalog_validation_failure, blocked (our own network rules), transport
     detail: str
     page: int | None = None
 

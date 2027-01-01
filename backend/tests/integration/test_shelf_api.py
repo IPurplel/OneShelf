@@ -69,13 +69,13 @@ def test_i72_manual_check_all_ignores_due_time_without_changing_scheduler(api):
         client.post(f"/api/follows/{work['work_id']}", json={
             "language": "en", "source_id": TS, "track_id": work["track_id"]})
     runner = client.app.state.services.follow_runner
-    assert runner.follows.due_follow_keys() == []
+    assert runner.follows.due_tracks() == []
     assert asyncio.run(runner.check_all()) == []
     manual = client.post("/api/follows/check-all")
     assert manual.status_code == 200
     assert {row["work_id"] for row in manual.json()["checked"]} == {work["work_id"] for work in works}
     assert all(row["state"] == "up_to_date" for row in manual.json()["checked"])
-    assert runner.follows.due_follow_keys() == []
+    assert runner.follows.due_tracks() == []
     client.app.state.services.conn.execute("UPDATE source_tracks SET listing_id = NULL WHERE id = ?",
                                            (works[0]["track_id"],))
     partial = client.post("/api/follows/check-all").json()["checked"]
@@ -115,7 +115,51 @@ def test_follow_reports_new_releases_and_notifies_without_downloading(api):
     release = next(n for n in notifications["notifications"] if n["dedupe_key"] == f"new-release:{work}")
     assert release["summary"].startswith("293 new releases")
     assert notifications["needs_attention"] == 0                      # releases are inbox items, not problems
-    assert client.get("/api/follows").json()["follows"][0]["state"] == "new_releases"
+    follow = client.get("/api/follows").json()["follows"][0]
+    assert follow["state"] == "new_releases" and follow["unseen_releases"] == 293
+    # Enough for a card of its own: a followed Work need not be on the shelf.
+    assert follow["content_type"] == client.get(f"/api/works/{work}").json()["work"]["content_type"]
+    assert "cover_url" in follow
+    fresh = client.get("/api/home", params={"feeds": False}).json()["new_chapters"]
+    assert [(i["work_id"], i["count"], i["newest_at"]) for i in fresh] == [(work, 293, follow["newest_release_at"])]
+    client.post(f"/api/follows/{work}/seen")
+    assert client.get("/api/home", params={"feeds": False}).json()["new_chapters"] == []
+
+
+def test_a_notice_names_what_it_is_about_as_it_is_called_now(api):
+    client, _, tmp_path = api
+    bound = bind(client, "big", "A Very Long Saga")
+    client.post(f"/api/tracks/{bound['track_id']}/catalog/refresh")
+    (tmp_path / "shelf").mkdir()
+    client.post("/api/storage/roots", json={"name": "Big disk", "path": str(tmp_path / "shelf")})
+    s = client.app.state.services
+    unit = s.conn.execute("SELECT id, COALESCE(display_title, raw_title) AS title, source_number FROM reading_units"
+                          " WHERE track_id = ? LIMIT 1", (bound["track_id"],)).fetchone()
+    root = s.conn.execute("SELECT id, name FROM storage_roots").fetchone()
+    me = client.get("/api/profiles").json()["current"]
+
+    def things_happen():
+        s.notifications.download_failed(unit["id"], "old words", profile_id=me, category="transport",
+                                        work_id=bound["work_id"], source_id=TS)
+        s.notifications.low_storage(root["id"], free_bytes=5)
+        s.notifications.reconnect_required("gone-source")
+        s.conn.execute("UPDATE works SET display_title = 'Renamed' WHERE id = ?", (bound["work_id"],))
+
+    # On the server's own thread: its connection is in no transaction of somebody else's there.
+    client.portal.call(things_happen)
+
+    answer = client.get("/api/notifications").json()
+    about = {n["dedupe_key"].split(":")[0]: n["about"] for n in answer["notifications"]}
+    source = next(p["name"] for p in client.get("/api/sources").json()["sources"] if p["id"] == TS)
+    nothing = {"work_title": None, "unit": None, "source_name": None, "storage_root_name": None}
+    assert about == {
+        "download-failed": {**nothing, "work_title": "Renamed", "source_name": source,
+                            "unit": {"title": unit["title"], "number": unit["source_number"]}},
+        "storage-low": {**nothing, "storage_root_name": root["name"]}, "source-auth": nothing}
+    assert [n["needs_attention"] for n in answer["notifications"]] == [True] * 3 and answer["needs_attention"] == 3
+    client.portal.call(s.notifications.resolve, "source-auth:gone-source")
+    assert {n["dedupe_key"]: n["needs_attention"] for n in client.get("/api/notifications").json()["notifications"]}[
+        "source-auth:gone-source"] is False
 
 
 def test_marking_notifications_seen_never_changes_reading_state(api):
@@ -320,8 +364,10 @@ def test_downloaded_view_lists_only_works_with_sound_local_files(api):
 
 def _downloaded(client, tmp_path, work, units: int) -> list[str]:
     """Give a work real files on disk, as finished downloads would, and return their unit ids."""
+    from oneshelf.db.connection import open_database
     from oneshelf.storage.roots import list_roots, register_root
-    conn = client.app.state.services.conn
+    # A connection of its own: the app's belongs to the app's thread, which may be in the middle of a transaction.
+    conn = open_database(client.app.state.services.conn.execute("PRAGMA database_list").fetchone()["file"])
     library = tmp_path / "lib"
     if not list_roots(conn):
         library.mkdir()
@@ -337,6 +383,7 @@ def _downloaded(client, tmp_path, work, units: int) -> list[str]:
             " integrity, created_at, updated_at) VALUES (?, ?, 'cbz', ?, ?, 100, ?, 'ok', 'now', 'now')",
             (f"{work['work_id']}-{index}", unit, root.id, relative, "0" * 64))
     conn.commit()
+    conn.close()
     return unit_ids
 
 
@@ -352,7 +399,7 @@ def test_a_new_follow_is_checking_not_degraded_and_is_checked_within_minutes(api
     assert client.get("/api/notifications?attention=true").json()["notifications"] == []
     from datetime import UTC, datetime, timedelta
     soon = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
-    assert client.app.state.services.follows.due_follow_keys(now=soon) == [(work["work_id"], "en")]
+    assert client.app.state.services.follows.due_tracks(now=soon) == [work["track_id"]]
 
 
 def test_stats_count_the_shelf_and_the_files_that_are_really_here(api):
@@ -410,3 +457,106 @@ def test_batch_delete_files_frees_space_and_keeps_shelf_and_progress(api):
     assert done == {"action": "delete_files", "affected": 2, "deleted_files": 4, "freed_bytes": 400}
     assert client.get("/api/shelf?view=downloaded").json()["entries"] == []
     assert len(client.get("/api/shelf").json()["entries"]) == 2
+
+
+def test_a_follow_can_be_set_to_download_its_new_chapters(api):
+    client, _, _ = api
+    work = bind(client, "irregular", "First")
+    client.post(f"/api/tracks/{work['track_id']}/catalog/refresh")
+    client.post(f"/api/follows/{work['work_id']}", json={"language": "en", "source_id": TS, "track_id": work["track_id"]})
+    turned_on = client.post(f"/api/follows/{work['work_id']}/auto-download", json={"enabled": True, "language": "en"})
+    assert turned_on.status_code == 200 and turned_on.json()["auto_download"] is True
+    listed = client.get("/api/follows").json()["follows"]
+    assert [f["auto_download"] for f in listed if f["work_id"] == work["work_id"]] == [True]
+    missing = client.post("/api/follows/nope/auto-download", json={"enabled": True})
+    assert missing.status_code == 404 and missing.json()["error"]["code"] == "NOT_FOLLOWED"
+
+
+def test_shelves_of_your_own_hold_works_with_their_covers(api):
+    # Custom shelves (asked for 2026-11-10): "Novels", "Manga", "Summer"... built on collections.
+    client, _, _ = api
+    work = bind(client, "irregular", "The Irregular Chronicle")["work_id"]
+    summer = client.post("/api/collections", json={"name": "Summer"}).json()["id"]
+    renamed = client.patch(f"/api/collections/{summer}", json={"name": "Summer reading"})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "Summer reading"
+    assert client.post(f"/api/collections/{summer}/works/{work}").status_code == 200
+    # Putting a work on one of your shelves puts it in your library.
+    assert work in {e["work_id"] for e in client.get("/api/shelf").json()["entries"]}
+    listed = client.get("/api/collections").json()["collections"]
+    assert [(c["name"], c["work_count"], len(c["covers"])) for c in listed] == [("Summer reading", 1, 1)]
+    shelf = client.get(f"/api/collections/{summer}").json()
+    assert shelf["name"] == "Summer reading" and [w["work_id"] for w in shelf["works"]] == [work]
+    assert {"title", "cover_url", "content_type"} <= set(shelf["works"][0])
+    assert client.get(f"/api/works/{work}/collections").json() == {"collection_ids": [summer]}
+    client.delete(f"/api/collections/{summer}/works/{work}")
+    assert client.get(f"/api/works/{work}/collections").json() == {"collection_ids": []}
+    assert client.get("/api/collections/nope").status_code == 404
+    assert client.patch("/api/collections/nope", json={"name": "x"}).status_code == 404
+
+
+def test_reading_counts_toward_the_streak_and_a_yearly_goal_can_be_set(api):
+    # Reading goals (asked for 2026-11-10): a yearly book goal and a daily streak.
+    client, _, _ = api
+    work = bind(client, "irregular", "First")
+    client.post(f"/api/tracks/{work['track_id']}/catalog/refresh")
+    unit = client.get(f"/api/works/{work['work_id']}", params={"track_id": work["track_id"]}).json()["units"][0]["id"]
+    assert client.get("/api/goals", params={"offset": -180}).json()["streak"]["read_today"] is False
+    client.post(f"/api/reader/units/{unit}/progress", json={"fraction": 0.3})
+    goals = client.get("/api/goals", params={"offset": -180}).json()
+    assert goals["streak"]["read_today"] is True and goals["streak"]["current"] == 1
+    assert client.put("/api/goals", json={"books_per_year": 20}).json()["books"]["goal"] == 20
+    assert client.put("/api/goals", json={"books_per_year": 0}).status_code == 422
+    assert client.put("/api/goals", json={"books_per_year": None}).json()["books"]["goal"] is None
+
+
+def test_every_highlight_gathers_on_one_quotes_page(api):
+    # Quotes (asked for 2026-11-10): what you highlighted in any book, newest first, with where it came from.
+    client, _, _ = api
+    work = bind(client, "irregular", "The Irregular Chronicle")
+    client.post(f"/api/tracks/{work['track_id']}/catalog/refresh")
+    units = client.get(f"/api/works/{work['work_id']}", params={"track_id": work["track_id"]}).json()["units"]
+    first = client.post(f"/api/reader/units/{units[0]['id']}/highlights",
+                        json={"locator": {"chapter": 0}, "text": "The quiet begins.", "colour": "green"}).json()
+    client.post(f"/api/reader/units/{units[1]['id']}/highlights", json={"locator": {"chapter": 1}, "text": "Later words."})
+    quotes = client.get("/api/highlights").json()["highlights"]
+    assert [q["text"] for q in quotes] == ["Later words.", "The quiet begins."]
+    assert quotes[1]["id"] == first["id"] and quotes[1]["colour"] == "green"
+    assert quotes[1]["work_id"] == work["work_id"] and quotes[1]["work_title"] == "The Irregular Chronicle"
+    assert quotes[1]["unit_id"] == units[0]["id"] and "cover_url" in quotes[1]
+    assert quotes[1]["unit_title"] == units[0]["title"]
+
+
+def test_a_quote_from_a_book_that_is_one_file_names_the_book_alone(api):
+    client, _, _ = api
+    work = bind(client, "irregular", "The Irregular Chronicle")
+    client.post(f"/api/tracks/{work['track_id']}/catalog/refresh")
+    unit = client.get(f"/api/works/{work['work_id']}", params={"track_id": work["track_id"]}).json()["units"][0]
+    client.app.state.services.conn.execute("DELETE FROM reading_units WHERE track_id = ? AND id <> ?",
+                                           (work["track_id"], unit["id"]))
+    client.post(f"/api/reader/units/{unit['id']}/highlights", json={"locator": {"chapter": 0}, "text": "The quiet begins."})
+    [quote] = client.get("/api/highlights").json()["highlights"]
+    assert quote["unit_title"] is None and quote["work_title"] == "The Irregular Chronicle"
+
+
+def test_saying_that_releases_were_seen_keeps_nobody_waiting_for_the_disk(api):
+    """A work that is opened says so while its page and covers are asked for; the write waits on another thread."""
+    client, server, tmp_path = api
+    bound = bind(client, "big", "A Very Long Saga")
+    client.post(f"/api/tracks/{bound['track_id']}/catalog/refresh")
+    client.post(f"/api/follows/{bound['work_id']}", json={"language": "en", "source_id": TS, "track_id": bound["track_id"]})
+    control(server, big_collapsed=False)
+    client.post(f"/api/follows/{bound['work_id']}/check")
+
+    from oneshelf.db.connection import open_database
+    said = {}
+    with open_database(tmp_path / "data" / "oneshelf.db") as busy:
+        busy.execute("BEGIN IMMEDIATE")                       # the disk is somebody else's for now
+        saying = threading.Thread(target=lambda: said.update(client.post(f"/api/follows/{bound['work_id']}/seen").json()))
+        saying.start()
+        time.sleep(0.3)
+        began = time.monotonic()
+        assert client.get(f"/api/works/{bound['work_id']}").status_code == 200
+        waited, still = time.monotonic() - began, saying.is_alive()
+        busy.execute("ROLLBACK")
+    saying.join(10)
+    assert waited < 1 and still and said["marked"] > 0

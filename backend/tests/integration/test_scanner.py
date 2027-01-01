@@ -10,6 +10,8 @@ from oneshelf.storage.roots import register_root
 from oneshelf.storage.scanner import reconcile
 from tests.fixtures.builders import make_cbz, make_pdf
 
+from ..fixtures.people import FIRST
+
 
 @pytest.fixture
 def root(db, tmp_path):
@@ -21,7 +23,7 @@ def root(db, tmp_path):
 def imported(db, root, tmp_path):
     (tmp_path / "inbox").mkdir()
     outs = [
-        import_file(db, make_cbz(tmp_path / "inbox" / f"{i}.cbz"), decision=CreateLocalWork(title=f"W{i}", content_type="manga"))
+        import_file(db, make_cbz(tmp_path / "inbox" / f"{i}.cbz"), decision=CreateLocalWork(title=f"W{i}", content_type="manga"), profile_id=FIRST)
         for i in range(3)
     ]
     return outs

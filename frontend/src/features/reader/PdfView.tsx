@@ -1,26 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 
-import { Drawer } from "@/components/Drawer";
+import { IconButton } from "@/components/Button";
 import { useI18n } from "@/i18n/i18n";
+import { BookChrome, type BookInfo } from "./BookChrome";
+import { PdfSettings } from "./PdfSettings";
+import { CannotRead, PageWaiting } from "./ReaderWaiting";
 import { workLink } from "./links";
-import { HighlightPane } from "./HighlightPane";
-import { useBookMarks } from "./useBookMarks";
-import { MarkSaveNotice, useMarkSave } from "./useMarkSave";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./settings";
-import type { PdfFit, ReaderSettings } from "./settings";
+import type { useBookMarks } from "./useBookMarks";
+import { loadSettings, saveSettings } from "./settings";
+import type { ReaderSettings } from "./settings";
 
-type TextItem = { str?: string };
+type TextItem = { str?: string; hasEOL?: boolean };
 const ZOOM_STEP = 1.25;
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 6;
+const clampZoom = (zoom: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(zoom.toFixed(3))));
+/** On a wide screen a page as wide as the screen would show a few lines at a time. */
+const WIDEST = 1100;
+/** More dots than this in one drawing and a phone gives up and shows nothing. */
+const MOST_DOTS = 16_000_000;
 
 /** Without layout (a fresh mount, or a test) a page still needs a scale; this is the readable default. */
 const BASE_SCALE = 1.5;
 
 type PdfPage = {
   getViewport: (options: { scale: number }) => { width: number; height: number };
-  render: (options: unknown) => { promise: Promise<void> };
+  render: (options: unknown) => { promise: Promise<void>; cancel: () => void };
   getTextContent: () => Promise<{ items: TextItem[] }>;
 };
 type PdfDocument = { numPages: number; getPage: (n: number) => Promise<PdfPage> };
@@ -29,7 +34,7 @@ type PdfDocument = { numPages: number; getPage: (n: number) => Promise<PdfPage> 
 async function pageText(document_: PdfDocument, page: number): Promise<string> {
   try {
     const content = await (await document_.getPage(page)).getTextContent();
-    return content.items.map((item) => item.str ?? "").join("").replace(/\s+/g, " ").trim();
+    return content.items.map((item) => (item.str ?? "") + (item.hasEOL ? " " : "")).join("").replace(/\s+/g, " ").trim();
   } catch {
     return "";
   }
@@ -46,30 +51,33 @@ async function pageText(document_: PdfDocument, page: number): Promise<string> {
  * Search reads the text layer the document carries; a scan without one is said to carry no text rather
  * than searched with invented content. Bookmarks and highlights are kept with the library (§26.22).
  */
-export function PdfView({ unitId, data, workId, trackId, onProgress, onLeave, storedPage = null }: {
-  unitId: string;
+export function PdfView({ book, marks, data, onProgress, onLeave, storedPage = null }: {
+  book: BookInfo;
+  marks: ReturnType<typeof useBookMarks>;
   data: ArrayBuffer | null;
-  workId: string;
-  trackId?: string;
   onProgress: (fraction: number, locator: unknown) => void;
   onLeave: () => void;
   /** The page the library says this document was left on (§26.15); null resumes nothing. */
   storedPage?: number | null;
 }) {
-  const { t } = useI18n();
-  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const { t, direction } = useI18n();
+  const { unitId, workId } = book;
   const [document_, setDocument] = useState<PdfDocument | null>(null);
   const [page, setPage] = useState(1);
   const [text, setText] = useState("");
-  const [panel, setPanel] = useState<null | "search" | "highlight" | "marks">(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const marks = useBookMarks(unitId);
-  const markSave = useMarkSave();
-  const resumed = useRef<string | null>(null);
+  /** Where the library has put this document; a newer place still moves it while nobody has turned a page. */
+  const resumed = useRef<{ unitId: string; page: number } | null>(null);
+  const at = useRef(page);
+  at.current = page;
   const frame = useRef<HTMLDivElement | null>(null);
-  const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS);
-  const [viewerWidth, setViewerWidth] = useState(0);
+  const sheet = useRef<HTMLDivElement | null>(null);
+  /** The page that is drawn: what was there stays in sight until the next one is ready. */
+  const [drawn, setDrawn] = useState<number | null>(null);
+  const [hidden, setHidden] = useState(false);
+  const [settings, setSettings] = useState<ReaderSettings>(() => loadSettings(workId || null, null));
+  const [room, setRoom] = useState({ width: 0, height: 0 });
 
   /**
    * The fit is measured against the space the viewer has, and that space is not known at first paint:
@@ -79,18 +87,17 @@ export function PdfView({ unitId, data, workId, trackId, onProgress, onLeave, st
   useEffect(() => {
     const node = frame.current;
     if (node === null) return;
-    const measure = () => setViewerWidth(node.getBoundingClientRect().width);
+    const measure = () => {
+      const style = getComputedStyle(node);
+      const width = node.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+      const height = node.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
+      setRoom((known) => known.width === width && known.height === height ? known : { width, height });
+    };
     measure();
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", measure);
-      return () => window.removeEventListener("resize", measure);
-    }
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => { setSettings(loadSettings(workId || null, null)); }, [workId]);
+  }, [failure]);
 
   /** §26.17: how a document is scaled is remembered like every other reader setting. */
   const changeSettings = useCallback((update: Partial<ReaderSettings>) => {
@@ -107,23 +114,13 @@ export function PdfView({ unitId, data, workId, trackId, onProgress, onLeave, st
    * Fit width and fit page are measured against the space the viewer actually has; zoom multiplies
    * whatever the fit gives, so zooming never loses the fit it started from.
    */
-  const scaleFor = useCallback((viewport: { width: number; height: number }) => {
-    const box = frame.current?.getBoundingClientRect();
-    const fitted = (() => {
-      if (settings.pdfFit === "custom" || box === undefined || box.width === 0) return BASE_SCALE;
-      const byWidth = box.width / (viewport.width / BASE_SCALE);
-      if (settings.pdfFit === "width") return byWidth;
-      const byHeight = box.height / (viewport.height / BASE_SCALE);
-      return Math.min(byWidth, byHeight);
-    })();
-    return fitted * settings.pdfZoom;
-  }, [settings.pdfFit, settings.pdfZoom, viewerWidth]);
+  const scaleFor = useCallback((size: { width: number; height: number }) => {
+    if (room.width <= 0) return BASE_SCALE * settings.pdfZoom;
+    const byWidth = Math.min(room.width, WIDEST) / size.width;
+    return (settings.pdfFit === "page" ? Math.min(room.width / size.width, room.height / size.height) : byWidth) * settings.pdfZoom;
+  }, [settings.pdfFit, settings.pdfZoom, room]);
 
-  const zoom = useCallback((factor: number) => {
-    changeSettings({ pdfZoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number((settings.pdfZoom * factor).toFixed(3)))) });
-  }, [changeSettings, settings.pdfZoom]);
-
-  const fit = useCallback((pdfFit: PdfFit) => changeSettings({ pdfFit, pdfZoom: 1 }), [changeSettings]);
+  const zoom = useCallback((factor: number) => changeSettings({ pdfZoom: clampZoom(settings.pdfZoom * factor) }), [changeSettings, settings.pdfZoom]);
 
   useEffect(() => {
     if (data === null) return;
@@ -149,217 +146,141 @@ export function PdfView({ unitId, data, workId, trackId, onProgress, onLeave, st
     return () => { live = false; };
   }, [data, attempt]);
 
+  const shown = useRef<number | null>(null);
   useEffect(() => {
     if (document_ === null) return;
     let live = true;
+    let drawing: { cancel: () => void } | null = null;
     void (async () => {
       try {
         const rendered = await document_.getPage(page);
         if (!live) return;
-        // Measure at the base scale, then draw at the scale the fit and the zoom ask for.
-        const measured = rendered.getViewport({ scale: BASE_SCALE });
-        const viewport = rendered.getViewport({ scale: scaleFor(measured) });
-        const target = canvas.current;
-        if (target !== null) {
-          target.width = viewport.width;
-          target.height = viewport.height;
-          const context = target.getContext("2d");
-          if (context !== null) await rendered.render({ canvasContext: context, viewport, canvas: target }).promise;
+        const scale = scaleFor(rendered.getViewport({ scale: 1 }));
+        const size = rendered.getViewport({ scale });
+        // As sharp as the screen is, and never more than a phone can hold.
+        const dots = Math.min(window.devicePixelRatio || 1, Math.sqrt(MOST_DOTS / (size.width * size.height)));
+        const viewport = rendered.getViewport({ scale: scale * dots });
+        const canvas = document.createElement("canvas");
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        canvas.style.width = `${size.width}px`;
+        canvas.style.height = `${size.height}px`;
+        const context = canvas.getContext("2d");
+        if (context !== null) {
+          const task = rendered.render({ canvasContext: context, viewport, canvas });
+          drawing = task;
+          await task.promise;
         }
         if (!live) return;
+        place(frame.current!, sheet.current!, canvas, shown.current !== page);
+        shown.current = page;
+        setDrawn(page);
         setText(await pageText(document_, page));
         onProgress(page / document_.numPages, { page });
       } catch (error) {
         if (live) setFailure(error instanceof Error ? error.message : t("state.offline"));
       }
     })();
-    return () => { live = false; };
+    // Of several pages turned in one go only the last is wanted.
+    return () => { live = false; drawing?.cancel(); };
   }, [document_, page, onProgress, scaleFor, t]);
 
   useEffect(() => {
-    if (document_ === null || storedPage === null || resumed.current === unitId) return;
-    resumed.current = unitId;
-    setPage(Math.min(Math.max(1, storedPage), document_.numPages));
+    if (document_ === null || storedPage === null) return;
+    if (resumed.current?.unitId === unitId && resumed.current.page !== at.current) return;
+    const to = Math.min(Math.max(1, storedPage), document_.numPages);
+    resumed.current = { unitId, page: to };
+    setPage(to);
   }, [document_, storedPage, unitId]);
 
-  const move = useCallback((delta: number) => {
-    setPage((current) => {
-      if (document_ === null) return current;
-      return Math.min(Math.max(1, current + delta), document_.numPages);
-    });
-  }, [document_]);
+  const count = document_?.numPages ?? 0;
+  const parts = useMemo(() => ({
+    kind: "page" as const, count, nameOf: (at: number) => t("pdf.page", { page: at }), textOf: (at: number) => pageText(document_!, at),
+  }), [count, document_, t]);
+
+  // Two fingers make the page larger or smaller: as it is while they move, and drawn anew once they let go.
+  const pinched = useRef<(factor: number) => void>(() => undefined);
+  useEffect(() => { pinched.current = zoom; }, [zoom]);
+  useEffect(() => {
+    const node = frame.current;
+    if (node === null) return;
+    let start: { apart: number; width: number; height: number } | null = null;
+    let factor = 1;
+    const apart = (event: TouchEvent) => Math.hypot(event.touches[0]!.clientX - event.touches[1]!.clientX, event.touches[0]!.clientY - event.touches[1]!.clientY);
+    const begin = (event: TouchEvent) => {
+      const canvas = sheet.current?.querySelector("canvas");
+      if (event.touches.length !== 2 || !canvas) return;
+      start = { apart: apart(event), width: canvas.clientWidth, height: canvas.clientHeight };
+      factor = 1;
+    };
+    const change = (event: TouchEvent) => {
+      const canvas = sheet.current?.querySelector("canvas");
+      if (start === null || event.touches.length !== 2 || !canvas) return;
+      event.preventDefault();
+      factor = apart(event) / start.apart;
+      canvas.style.width = `${start.width * factor}px`;
+      canvas.style.height = `${start.height * factor}px`;
+    };
+    const finish = (event: TouchEvent) => {
+      if (start === null || event.touches.length > 1) return;
+      start = null;
+      pinched.current(factor);
+    };
+    node.addEventListener("touchstart", begin, { passive: true });
+    node.addEventListener("touchmove", change, { passive: false });
+    node.addEventListener("touchend", finish);
+    node.addEventListener("touchcancel", finish);
+    return () => {
+      node.removeEventListener("touchstart", begin);
+      node.removeEventListener("touchmove", change);
+      node.removeEventListener("touchend", finish);
+      node.removeEventListener("touchcancel", finish);
+    };
+  }, [failure]);
+
+  /** As in a chapter of pages: the sides turn the page, the middle shows or hides the bars. */
+  const onPress = (event: React.MouseEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const across = box.width === 0 ? 0.5 : (event.clientX - box.left) / box.width;
+    const turn = settings.pdfZoom > 1 ? 0 : (across < 1 / 3 ? -1 : across > 2 / 3 ? 1 : 0) * (direction === "rtl" ? -1 : 1);
+    if (turn === 0) { setHidden((current) => !current); return; }
+    if (document_ !== null && page + turn >= 1 && page + turn <= count) setPage(page + turn);
+  };
 
   if (failure !== null) {
-    return <div className="reader reader--white">
-      <p className="notice notice--problem" role="alert">{failure}</p>
-      <button type="button" className="button" onClick={() => {
-        setFailure(null);
-        setDocument(null);
-        setAttempt(current => current + 1);
-      }}>{t("reader.retry")}</button>
-      <Link className="button" to={workLink(workId, trackId)} onClick={onLeave}>{t("reader.backToWork")}</Link>
-    </div>;
+    return <CannotRead title={book.title} unit={book.chapter} back={workLink(workId, book.trackId)} onLeave={onLeave} message={failure} retry={() => {
+      setFailure(null);
+      setDocument(null);
+      setAttempt(current => current + 1);
+    }} />;
   }
 
+  const bigger = { label: t("reader.zoomIn"), disabled: settings.pdfZoom >= ZOOM_MAX, go: () => zoom(ZOOM_STEP) };
+  const smaller = { label: t("reader.zoomOut"), disabled: settings.pdfZoom <= ZOOM_MIN, go: () => zoom(1 / ZOOM_STEP) };
   return (
-    <div className="reader reader--dark book">
-      <div role="toolbar" aria-label={t("reader.controls")} className="reader__bar reader__bar--top">
-        <Link className="reader__button" to={workLink(workId, trackId)} onClick={onLeave}>
-          {t("reader.back")}
-        </Link>
-        <button type="button" className="reader__button" onClick={() => setPanel("search")}>
-          {t("pdf.search")}
-        </button>
-        <button type="button" className="reader__button"
-                onClick={() => void markSave.save((operationId) => marks.addBookmark({ page },
-                  t("pdf.page", { page }), operationId))}>
-          {t("book.bookmark")}
-        </button>
-        <button type="button" className="reader__button" onClick={() => setPanel("highlight")}>
-          {t("book.highlight")}
-        </button>
-        <button type="button" className="reader__button" onClick={() => setPanel("marks")}>
-          {t("pdf.marks")}
-        </button>
-        <button type="button" className="reader__button" onClick={() => zoom(ZOOM_STEP)}>
-          {t("reader.zoomIn")}
-        </button>
-        <button type="button" className="reader__button" onClick={() => zoom(1 / ZOOM_STEP)}>
-          {t("reader.zoomOut")}
-        </button>
-        <button type="button" className="reader__button" aria-pressed={settings.pdfFit === "width"}
-                onClick={() => fit("width")}>
-          {t("pdf.fitWidth")}
-        </button>
-        <button type="button" className="reader__button" aria-pressed={settings.pdfFit === "page"}
-                onClick={() => fit("page")}>
-          {t("pdf.fitPage")}
-        </button>
-      </div>
-
-      <MarkSaveNotice {...markSave} />
-
+    <BookChrome book={book} marks={marks} parts={parts} at={document_ === null ? null : page} section={book.chapter} onGo={setPage} onLeave={onLeave}
+                text={text} noText={t("pdf.noText")} theme="dark" hidden={hidden}
+                settings={(close) => <PdfSettings settings={settings} onChange={changeSettings} onClose={close} />}
+                actions={<>
+                  <IconButton icon="zoomOut" label={smaller.label} disabled={smaller.disabled} onClick={smaller.go} />
+                  <IconButton icon="zoomIn" label={bigger.label} disabled={bigger.disabled} onClick={bigger.go} />
+                </>}
+                entries={[{ ...bigger, icon: "zoomIn", onSelect: bigger.go }, { ...smaller, icon: "zoomOut", onSelect: smaller.go }]}>
       {/* Zooming makes this pane scroll, so the keyboard must be able to reach it (WCAG 2.1.1). */}
-      <div className="book__pdf" ref={frame} tabIndex={0} aria-label={t("pdf.pane")}>
-        <canvas ref={canvas} aria-label={t("book.content")} role="img" />
+      <div className="book__pdf" ref={frame} tabIndex={0} role="group" aria-label={t("pdf.pane")} dir="ltr" onClick={onPress}
+           data-page-colors={settings.pageColors} data-night={settings.nightLight ? "on" : undefined}>
+        {drawn === null && <PageWaiting />}
+        <div ref={sheet} className="book__sheet" role="img" aria-label={t("book.content")} hidden={drawn === null} />
       </div>
-
-      <div role="toolbar" aria-label={t("reader.progressBar")} className="reader__bar reader__bar--bottom">
-        <button type="button" className="reader__button" onClick={() => move(-1)}>{t("pdf.previous")}</button>
-        <span role="status">
-          {document_ === null ? t("state.loading")
-            : t("book.position", { index: page, total: document_.numPages })}
-        </span>
-        <button type="button" className="reader__button" onClick={() => move(1)}>{t("pdf.next")}</button>
-      </div>
-
-      {panel === "search" && document_ !== null && (
-        <PdfSearch document_={document_} onClose={() => setPanel(null)}
-                   onGo={(target) => { setPage(target); setPanel(null); }} />
-      )}
-
-      {panel === "highlight" && (
-        text === "" ? (
-          <Drawer title={t("book.highlight")} onClose={() => setPanel(null)}>
-            <p>{t("pdf.noText")}</p>
-          </Drawer>
-        ) : (
-          <HighlightPane text={text} onClose={() => setPanel(null)}
-                         onKeep={(selection) => {
-                           void markSave.save((operationId) => marks.addHighlight({ page,
-                             start: selection.start, end: selection.end }, selection.text, operationId));
-                           setPanel(null);
-                         }} />
-        )
-      )}
-
-      {panel === "marks" && (
-        <Drawer title={t("pdf.marks")} onClose={() => setPanel(null)}>
-          <ul className="drawer__units">
-            {marks.bookmarks.map((bookmark) => (
-              <li key={bookmark.id}>
-                <button type="button" className="drawer__unit"
-                        onClick={() => { setPage(bookmark.locator.page ?? 1); setPanel(null); }}>
-                  <span className="drawer__unitTitle">{bookmark.label}</span>
-                </button>
-                <button type="button" className="chip" onClick={() => void marks.removeBookmark(bookmark.id)}>
-                  {t("book.removeMark")}
-                </button>
-              </li>
-            ))}
-            {marks.bookmarks.length === 0 && <li className="shelf__empty">{t("book.noBookmarks")}</li>}
-          </ul>
-          <ul className="drawer__units">
-            {marks.highlights.map((highlight) => (
-              <li key={highlight.id}>
-                <button type="button" className="drawer__unit"
-                        onClick={() => { setPage(highlight.locator.page ?? 1); setPanel(null); }}>
-                  <span className="drawer__unitTitle">{highlight.text}</span>
-                </button>
-                <button type="button" className="chip" onClick={() => void marks.removeHighlight(highlight.id)}>
-                  {t("book.removeMark")}
-                </button>
-              </li>
-            ))}
-            {marks.highlights.length === 0 && <li className="shelf__empty">{t("book.noHighlights")}</li>}
-          </ul>
-        </Drawer>
-      )}
-    </div>
+    </BookChrome>
   );
 }
 
-function PdfSearch({ document_, onGo, onClose }: {
-  document_: PdfDocument;
-  onGo: (page: number) => void;
-  onClose: () => void;
-}) {
-  const { t } = useI18n();
-  const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<{ page: number; excerpt: string }[]>([]);
-  const [searched, setSearched] = useState(false);
-  const pages = useMemo(() => Array.from({ length: document_.numPages }, (_, index) => index + 1), [document_]);
-
-  useEffect(() => {
-    const needle = query.trim().toLowerCase();
-    if (needle.length < 2) {
-      setHits([]);
-      setSearched(false);
-      return;
-    }
-    let live = true;
-    void (async () => {
-      const found: { page: number; excerpt: string }[] = [];
-      for (const number of pages) {
-        const content = await pageText(document_, number);
-        const position = content.toLowerCase().indexOf(needle);
-        if (position >= 0) {
-          found.push({ page: number, excerpt: content.slice(Math.max(0, position - 40), position + 60) });
-        }
-      }
-      if (!live) return;
-      setHits(found);
-      setSearched(true);
-    })();
-    return () => { live = false; };
-  }, [document_, pages, query]);
-
-  return (
-    <Drawer title={t("pdf.search")} onClose={onClose}>
-      <p className="cards__meta">{t("pdf.searchHelp")}</p>
-      <input type="search" className="field" aria-label={t("pdf.search")} value={query}
-             onChange={(event) => setQuery(event.target.value)} placeholder={t("pdf.search")} />
-      {searched && hits.length === 0 && <p className="shelf__empty">{t("pdf.noMatches")}</p>}
-      <ul className="drawer__units">
-        {hits.map((hit) => (
-          <li key={hit.page}>
-            <button type="button" className="drawer__unit" onClick={() => onGo(hit.page)}>
-              <span className="drawer__unitTitle">{t("pdf.page", { page: hit.page })}</span>
-              <span className="drawer__unitState">{hit.excerpt}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Drawer>
-  );
+/** Lays a page that is drawn on the pane: a new page from its top, the same one where it was being looked at. */
+function place(pane: HTMLElement, sheet: HTMLElement, canvas: HTMLCanvasElement, fresh: boolean) {
+  const was = { width: pane.scrollWidth, height: pane.scrollHeight, left: pane.scrollLeft + pane.clientWidth / 2, top: pane.scrollTop + pane.clientHeight / 2 };
+  sheet.hidden = false;
+  sheet.replaceChildren(canvas);
+  pane.scrollLeft = (was.left / was.width) * pane.scrollWidth - pane.clientWidth / 2;
+  pane.scrollTop = fresh ? 0 : (was.top / was.height) * pane.scrollHeight - pane.clientHeight / 2;
 }

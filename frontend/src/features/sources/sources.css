@@ -1,0 +1,33 @@
+.sourcefilter { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.sourcefilter > .formfield__box { flex: 2 1 260px; }
+.sourcefilter > .field { flex: 1 1 130px; inline-size: auto; min-inline-size: 0; }
+.sourcegroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+
+.sourcelist { border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
+.sourcelist__row { display: flex; align-items: center; gap: var(--space-2); padding-inline-end: var(--space-3); }
+.sourcelist__row + .sourcelist__row { border-block-start: 1px solid var(--line); }
+.sourcelist__row > .button { flex: none; }
+.sourcelist__row--plain { gap: var(--space-4); padding: var(--space-3) 20px; }
+.fold .sourcelist__row--plain { padding-inline: 0; }
+.fold .sourcelist { border-radius: 0; }
+.sourcelist__open { display: flex; flex: 1; align-items: center; gap: var(--space-3); min-inline-size: 0; min-block-size: 64px; padding-block: var(--space-3); padding-inline: 20px var(--space-3); text-align: start; cursor: pointer; }
+.sourcelist__open:focus-visible { outline-offset: -4px; }
+.sourcelist__open > svg { flex: none; color: var(--muted); }
+@media (hover: hover) { .sourcelist__open:hover { background: var(--hover); } }
+.sourcelist__words { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); gap: 2px; min-inline-size: 0; }
+.sourcelist__name { font-weight: 500; }
+.sourcelist__facts { display: flex; flex-wrap: wrap; gap: 2px var(--space-4); min-block-size: 1.5em; color: var(--muted); font-size: var(--text-s); }
+.sourcelist__facts:empty { display: none; }
+.sourcelist__state[data-state="down"], .sourcelist__state[data-state="signin"], .sourcelist__state[data-state="failed"] { color: var(--danger); }
+@media (max-width: 599px) {
+  .sourcelist__row--plain { padding-inline: var(--space-4); }
+  .sourcelist__open { padding-inline-start: var(--space-4); }
+}
+
+.package__part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.permissions { display: grid; gap: var(--space-3); }
+.permissions li { display: grid; gap: 2px; }
+.permissions code { color: var(--muted); font-size: var(--text-s); overflow-wrap: anywhere; }
+.permissions__new { color: var(--pine); font-weight: 600; }
+
+.login__frame { inline-size: 100%; border-radius: var(--radius-control); outline: 1px solid var(--line); cursor: crosshair; touch-action: none; }

@@ -174,7 +174,7 @@ def test_uninstall_preserves_library_and_provenance_and_allows_reinstall(manager
     db.execute("INSERT INTO works (id, display_title, created_at, updated_at) VALUES (?, 'W', ?, ?)", (work, NOW, NOW))
     db.execute("INSERT INTO source_tracks (id, work_id, source_id, language, kind, created_at) VALUES (?, ?, 'example.books', 'en', 'source', ?)",
                (track, work, NOW))
-    db.execute("INSERT INTO shelf_entries (work_id, added_at) VALUES (?, ?)", (work, NOW))
+    db.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES ('first', ?, ?)", (work, NOW))
     manager.uninstall("example.books")
     record = manager.get("example.books")
     assert record.state == "uninstalled" and record.name == "Example Books"

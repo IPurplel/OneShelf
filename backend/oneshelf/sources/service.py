@@ -14,10 +14,11 @@ from oneshelf.plugins.manager import PluginManager, PluginUnavailable
 from oneshelf.plugins.package import PluginPackage
 from oneshelf.plugins.schema import is_text_reader
 from oneshelf.plugins.results import ListResult
-from oneshelf.plugins.runtime import AuthRequired, CapabilityError, RateLimited, RecipeRuntime
+from oneshelf.plugins.runtime import AuthRequired, CapabilityError, RateLimited, RecipeRuntime, TrafficDeferred
 from oneshelf.sessions.manager import SessionManager
 from oneshelf.sources.fetcher import DevHostsResolver, SourceFetcher, raise_for_rate_limit
 from oneshelf.sources.health import record_signal
+from oneshelf.sources.shared import SharedAnswers
 from oneshelf.net.policy import TEST_SOURCE_ID
 from oneshelf.sessions.manager import cookie_header_from_state
 from oneshelf.sessions.store import SessionState
@@ -60,6 +61,7 @@ class SourceService:
         self._clients: dict[tuple[str, str], HttpClient] = {}
         self._ech_clients = {}
         self._ech_lock = asyncio.Lock()
+        self._shared = SharedAnswers(governor)
 
     async def __aenter__(self) -> SourceService:
         return self
@@ -68,6 +70,7 @@ class SourceService:
         await self.aclose()
 
     async def aclose(self) -> None:
+        self._shared.close()
         for client in self._clients.values():
             await client.__aexit__(None, None, None)
         self._clients.clear()
@@ -98,13 +101,22 @@ class SourceService:
             self._clients[key] = await client.__aenter__()
         return self._clients[key]
 
+    def _configure_governor(self, package: PluginPackage) -> None:
+        """What the package declares, handed to the governor before every request: its rate and burst for the
+        site's own pages, and (plugin API 1.4) an optional separate budget for images and files."""
+        limits = package.source.rate_limit
+        resources = limits.resources
+        self.governor.configure_source(
+            package.id, concurrency=limits.concurrency, requests_per_minute=limits.requests_per_minute,
+            burst=limits.burst,
+            resource_concurrency=resources.concurrency if resources is not None else None,
+            resource_requests_per_minute=resources.requests_per_minute if resources is not None else None)
+
     async def _native_provider(self, package, priority):
         from oneshelf.net.ech import EchClient
         from oneshelf.plugins.native.noorbook import NoorBookProvider
 
-        limits = package.source.rate_limit
-        self.governor.configure_source(package.id, concurrency=limits.concurrency,
-                                       requests_per_minute=limits.requests_per_minute)
+        self._configure_governor(package)
         key = (package.id, package.sha256)
         policy = self.policy_for(package)
         async with self._ech_lock:
@@ -117,20 +129,21 @@ class SourceService:
         return NoorBookProvider(self._ech_clients[key], self.browser, self.governor, policy, priority,
                                 resolver_backend=self.resolver_for(package, policy))
 
-    async def _fetcher(self, plugin_id: str, priority: Priority) -> tuple[PluginPackage, SourceFetcher]:
+    async def _fetcher(self, plugin_id: str, priority: Priority, *,
+                       fresh: bool = False) -> tuple[PluginPackage, SourceFetcher]:
         package = self.plugins.load_active(plugin_id)
-        limits = package.source.rate_limit
-        self.governor.configure_source(plugin_id, concurrency=limits.concurrency,
-                                       requests_per_minute=limits.requests_per_minute)
-        return package, self._make_fetcher(package, await self._client(package), self.sessions, priority)
+        self._configure_governor(package)
+        return package, self._make_fetcher(package, await self._client(package), self.sessions, priority,
+                                           shared=self._shared, fresh=fresh)
 
-    def _make_fetcher(self, package: PluginPackage, client: HttpClient, sessions, priority: Priority) -> SourceFetcher:
+    def _make_fetcher(self, package: PluginPackage, client: HttpClient, sessions, priority: Priority,
+                      **sharing) -> SourceFetcher:
         browser_fetcher = None
         if self.browser is not None:
             policy = self.policy_for(package)
             browser_fetcher = BrowserFetcher(package, self.browser, policy, self.resolver_for(package, policy),
                                              self.governor, sessions, priority)
-        return SourceFetcher(package, client, self.governor, sessions, priority, browser=browser_fetcher)
+        return SourceFetcher(package, client, self.governor, sessions, priority, browser=browser_fetcher, **sharing)
 
     async def validate_candidate(self, plugin_id: str, session: SessionState) -> bool | None:
         """Check a not-yet-stored session with the plugin's check_session capability (None = cannot check)."""
@@ -163,7 +176,7 @@ class SourceService:
         if previous is not None and previous[0] == outcome and now - previous[1] < HEALTH_EVENT_INTERVAL:
             return
         self._health_published[source_id] = (outcome, now)
-        self.events.publish("source.health", {"source_id": source_id})
+        self.events.publish("source.health", {"source_id": source_id}, profile_id=None)
 
     def _auth_failed(self, plugin_id: str) -> None:
         if self.sessions is not None and self.sessions.state(plugin_id) == "connected":
@@ -215,6 +228,15 @@ class SourceService:
             return False
         return "reader" in package.manifest.capabilities
 
+    def resource_places(self, plugin_id: str) -> int:
+        """How many of this source's images may be on their way at once, as its package declares: in its own
+        budget for resources when it has one, else in the one everything shares."""
+        try:
+            limits = self.plugins.load_active(plugin_id).source.rate_limit
+        except PluginUnavailable:
+            return 1
+        return limits.resources.concurrency if limits.resources is not None else limits.concurrency
+
     def supports_download(self, plugin_id: str) -> bool:
         """Whether the active source supports Core's permanent download pipeline."""
         try:
@@ -235,13 +257,17 @@ class SourceService:
         return self.sources_with_capability("search")
 
     async def run(self, plugin_id: str, capability: str, inputs: dict[str, Any], *,
-                  priority: Priority = Priority.INTERACTIVE, pages: tuple[int, int] | None = None):
+                  priority: Priority = Priority.INTERACTIVE, pages: tuple[int, int] | None = None,
+                  fresh: bool = False):
+        """`fresh`: ask the site even when it answered the same request a moment ago (sources/shared.py). Checks
+        for something new (Follow, health) always do."""
+        fresh = fresh or priority >= Priority.FOLLOW
         package = self.plugins.load_active(plugin_id)
-        native = None
+        native = fetcher = None
         if package.manifest.native_profile is not None:
             native = await self._native_provider(package, priority)
         else:
-            package, fetcher = await self._fetcher(plugin_id, priority)
+            package, fetcher = await self._fetcher(plugin_id, priority, fresh=fresh)
         recipe = package.recipes.get(capability)
         if recipe is not None:
             # The core offers context (a track's language, for instance); a source that does not declare
@@ -255,15 +281,23 @@ class SourceService:
             else:
                 result = await RecipeRuntime(package, fetcher).run(capability, inputs, pages=pages)
         except AuthRequired:
+            self._shared.forget(plugin_id)
             self._auth_failed(plugin_id)
             self._record(package, capability, "failure", "auth_failure")
             raise
+        except TrafficDeferred:
+            raise                 # Core held it back itself: nothing the source did (see TrafficDeferred)
         except RateLimited as exc:
             self._record(package, capability, "failure", "rate_limit")
             raise
         except CapabilityError as exc:
+            self._shared.forget(plugin_id)
             self._record(package, capability, "failure", exc.category)
             raise
+        if isinstance(result, ListResult) and (result.evidence.issues or not result.complete):
+            self._shared.forget(plugin_id)
+        if fetcher is not None and not fetcher.is_evidence:
+            return result         # the same answer again: it was counted when it was first read
         if isinstance(result, ListResult) and result.evidence.issues:
             categories = [i.category for i in result.evidence.issues]
             failures = [c for c in categories if c != "not_found"]
@@ -317,7 +351,7 @@ class SourceService:
         declared = dict(recipe.resource_headers) if recipe is not None else {}
         declared.update(headers or {})
         response = await fetcher.request(url, capability=capability, auth_mode=auth_mode, max_bytes=max_bytes,
-                                         headers=declared or None)
+                                         headers=declared or None, lane="resource")
         if response.status == 429:
             self._record(package, capability, "failure", "rate_limit")
             raise_for_rate_limit(response)

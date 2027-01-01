@@ -1,121 +1,48 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
-import { api } from "@/api/client";
-import { useResource } from "@/api/useApi";
+import { Button } from "@/components/Button";
+import { Notice } from "@/components/Notice";
+import { Switch } from "@/components/Switch";
+import { PageSettings } from "@/features/reader/PageSettings";
+import { chooseForAll, chosenForAll, DEFAULT_SETTINGS, type ReaderSettings } from "@/features/reader/settings";
 import { useI18n } from "@/i18n/i18n";
-import type { StringKey } from "@/i18n/strings";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "@/features/reader/settings";
-import type { ReaderSettings } from "@/features/reader/settings";
-import { NumberSetting } from "./NumberSetting";
 import { Advanced } from "./Advanced";
+import { NumberSetting } from "./NumberSetting";
+import { Panel, Waiting } from "./Panel";
+import { useSettings } from "./useSettings";
 
-type LibraryReader = {
-  auto_mark_read_threshold: number;
-  smart_controls_hide_after_ms: number;
-  remember_per_work: boolean;
-  preload_next: number;
-  preload_previous: number;
-};
-
-const MODES = ["long_strip", "single", "double"] as const;
-const DIRECTIONS = ["ltr", "rtl", "vertical"] as const;
-const FITS = ["smart", "width", "height", "original"] as const;
-const BACKGROUNDS = ["black", "dark", "white"] as const;
+type Account = { auto_mark_read_threshold: number; remember_per_work: boolean; preload_next: number; preload_previous: number };
 
 /**
- * Reader settings (Master §32.14, §45).
- *
- * The normal ones first — how a work is read — then the technical ones behind Advanced: preload,
- * the auto-read threshold, whether a work remembers its own settings. The defaults for how pages are
- * shown live with the reader; the numbers the engine acts on live in the library (§42/D2).
+ * How a work opens that has no settings of its own. How pages look is kept with the reader on this device; the numbers
+ * the library acts on are kept with the account.
  */
 export function ReaderSettingsPanel() {
-  const { t, errorText } = useI18n();
-  const { data: loaded, error, reload } = useResource<LibraryReader>("/api/reader/settings");
-  const [reader, setReader] = useState<ReaderSettings>(() => loadSettings(null, null) ?? DEFAULT_SETTINGS);
+  const { t } = useI18n();
+  const { data: account, error, reload, saving, problem, write, choose } = useSettings<Account>("/api/reader/settings");
+  const [chosen, setChosen] = useState<Partial<ReaderSettings>>(chosenForAll);
+  const keep = (next: Partial<ReaderSettings>) => { setChosen(next); chooseForAll(next); };
+  const byKind = chosen.mode === undefined && chosen.direction === undefined;
 
-  const [saved, setSaved] = useState<LibraryReader | null>(null);
-  const library = saved ?? loaded;
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const pending = useRef(false);
-
-  const change = (update: Partial<ReaderSettings>) => {
-    const merged = { ...reader, ...update };
-    setReader(merged);
-    saveSettings(null, merged);          // the global default, which a work may still override (§26.17)
-  };
-
-  const write = async (body: Record<string, number | boolean>) => {
-    if (pending.current) return;
-    pending.current = true;
-    setSaving(true);
-    setProblem(null);
-    try {
-      setSaved(await api.post<LibraryReader>("/api/reader/settings", body));
-    } finally {
-      pending.current = false;
-      setSaving(false);
-    }
-  };
-
-  const choice = <T extends string>(label: StringKey, name: string, values: readonly T[], current: T,
-                                    apply: (value: T) => Partial<ReaderSettings>) => (
-    <fieldset className="panel__group" role="radiogroup" aria-label={t(label)}>
-      <legend>{t(label)}</legend>
-      {values.map((value) => (
-        <label key={value} className="panel__choice">
-          <input type="radio" name={name} value={value} checked={current === value}
-                 onChange={() => change(apply(value))} />
-          <span>{t(`reader.${name}.${value}` as StringKey)}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-
-  return (
-    <section className="paper">
-      <h2 className="display">{t("settings.reader")}</h2>
-      <p className="firstrun__lede">{t("settings.reader.help")}</p>
-
-      {choice("reader.mode", "mode", MODES, reader.mode, (mode) => ({ mode }))}
-      {choice("reader.direction", "direction", DIRECTIONS, reader.direction, (direction) => ({ direction }))}
-      {choice("reader.fit", "fit", FITS, reader.fit, (fit) => ({ fit }))}
-      {choice("reader.background", "background", BACKGROUNDS, reader.background, (background) => ({ background }))}
-
-      <NumberSetting label={t("settings.reader.gap")} value={reader.gap} min={0} max={64}
-        onSave={gap => change({ gap })} />
-
-      <label className="panel__choice">
-        <input type="checkbox" checked={reader.coverAlone}
-               onChange={() => change({ coverAlone: !reader.coverAlone })} />
-        <span>{t("reader.coverAlone")}</span>
-      </label>
-
-      <Advanced label={t("settings.reader")}>
-        {problem && <p className="notice notice--problem" role="alert">{problem}</p>}
-        {library === null ? error ? <div>
-          <p role="alert">{error === "offline" ? t("state.offline") : error}</p>
-          <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button>
-        </div> : <p>{t("state.loading")}</p> : (
-          <>
-            <NumberSetting label={t("settings.reader.preloadNext")} min={1} max={50}
-              value={library.preload_next} disabled={saving} onSave={value => write({ preload_next: value })} />
-            <NumberSetting label={t("settings.reader.preloadPrevious")} min={0} max={50}
-              value={library.preload_previous} disabled={saving} onSave={value => write({ preload_previous: value })} />
-            <NumberSetting label={t("settings.reader.threshold")} min={50} max={100}
-              value={Math.round(library.auto_mark_read_threshold * 100)} disabled={saving}
-              onSave={value => write({ auto_mark_read_threshold: value / 100 })} />
-            <label className="panel__choice">
-              <input type="checkbox" checked={library.remember_per_work} disabled={saving}
-                     onChange={() => void write({ remember_per_work: !library.remember_per_work }).catch(error => {
-                       setProblem(t("settings.notSaved", { message: errorText(error) }));
-                     })} />
-              <span>{t("settings.reader.rememberPerWork")}</span>
-            </label>
-          </>
-        )}
-      </Advanced>
-    </section>
-  );
+  return <>
+    <Panel title={t("settings.reader.pages")} help={t("settings.reader.help")}>
+      {byKind ? <p className="panel__help">{t("settings.reader.byKind")}</p>
+        : <div><Button onClick={() => { const { mode: _mode, direction: _direction, ...rest } = chosen; keep(rest); }}>{t("settings.reader.byKind.back")}</Button></div>}
+      <PageSettings settings={{ ...DEFAULT_SETTINGS, mode: undefined, direction: undefined, ...chosen }} onChange={(update) => keep({ ...chosen, ...update })} />
+    </Panel>
+    <Panel title={t("settings.reader.progress")}>
+      {account === null ? <Waiting error={error} retry={reload} /> : <>
+        {problem && <Notice kind="problem">{problem}</Notice>}
+        <Switch label={t("settings.reader.rememberPerWork")} hint={t("settings.reader.rememberPerWork.hint")} on={account.remember_per_work} disabled={saving}
+                onChange={(remember_per_work) => choose({ remember_per_work }, { ...account, remember_per_work })} />
+        <NumberSetting label={t("settings.reader.threshold")} unit="%" min={50} max={100} value={Math.round(account.auto_mark_read_threshold * 100)} disabled={saving}
+                       onSave={(value) => write({ auto_mark_read_threshold: value / 100 })} />
+        <Advanced label={t("settings.reader.ahead")}>
+          <p className="panel__help">{t("settings.reader.ahead.help")}</p>
+          <NumberSetting label={t("settings.reader.preloadNext")} min={1} max={50} value={account.preload_next} disabled={saving} onSave={(value) => write({ preload_next: value })} />
+          <NumberSetting label={t("settings.reader.preloadPrevious")} min={0} max={50} value={account.preload_previous} disabled={saving} onSave={(value) => write({ preload_previous: value })} />
+        </Advanced>
+      </>}
+    </Panel>
+  </>;
 }

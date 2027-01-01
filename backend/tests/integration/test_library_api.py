@@ -108,6 +108,18 @@ def test_reading_online_is_not_a_download(api):
     assert client.get("/api/downloads").json()["batches"] == []   # INV-07
 
 
+def test_reading_ahead_is_asked_for_and_never_waited_for(api):
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit = unit_ids(client, tmp_path, ["irr-1"])[0]
+    assert client.post(f"/api/reader/units/{unit}/read-ahead", json={"page": 2, "limit": 1}).status_code == 202
+    deadline = time.monotonic() + 10
+    while client.get(f"/api/reader/units/{unit}/pages/2?prefetch=1").headers["X-OneShelf-Origin"] != "cache":
+        assert time.monotonic() < deadline
+    assert client.post("/api/reader/units/nope/read-ahead", json={}).status_code == 404
+    assert client.post(f"/api/reader/units/{unit}/read-ahead", json={"page": 0}).status_code == 422
+
+
 def test_i73_reader_page_indices_are_one_based_over_http(api):
     client, tmp_path = api
     prepare(client, tmp_path)
@@ -118,6 +130,33 @@ def test_i73_reader_page_indices_are_one_based_over_http(api):
         response = client.get(f"/api/reader/units/{unit}/pages/{index}")
         assert response.status_code == 404
         assert response.json()["error"]["code"] == "PAGE_NOT_FOUND"
+
+
+def test_what_shows_reading_progress_waits_for_a_position_being_saved(api, monkeypatch):
+    """The position is written off the event loop; going back to the Work right after a page turn still shows it."""
+    from oneshelf.reader import service as reader_module
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit = unit_ids(client, tmp_path, ["irr-1"])[0]
+    work = client.get(f"/api/reader/units/{unit}/context").json()["work_id"]
+    in_worker, writing = reader_module.in_worker, threading.Event()
+
+    async def slow(conn, function):
+        writing.set()
+        await asyncio.sleep(0.2)
+        return await in_worker(conn, function)
+
+    monkeypatch.setattr(reader_module, "in_worker", slow)
+    for path, shown in ((f"/api/works/{work}", lambda body: next(u for u in body["units"] if u["id"] == unit)["fraction"]),
+                        (f"/api/reader/units/{unit}/progress", lambda body: body["fraction"])):
+        for fraction in (0.25, 0.5):
+            writing.clear()
+            saving = threading.Thread(target=client.post, args=(f"/api/reader/units/{unit}/progress",),
+                                      kwargs={"json": {"locator": {"page": 2}, "fraction": fraction}})
+            saving.start()
+            assert writing.wait(5)
+            assert shown(client.get(path).json()) == fraction
+            saving.join()
 
 
 def test_progress_endpoints_and_stale_writes(api):
@@ -154,6 +193,9 @@ def test_batch_controls_and_history_clearing(api):
 
     removed = client.delete("/api/downloads/history").json()["removed"]
     assert removed == 3
+    # The finished batch leaves the Downloads list too: clearing used to empty a table that list never read,
+    # so every finished download stayed on screen (found 2026-11-09).
+    assert client.get("/api/downloads").json()["batches"] == []
     page = client.get(f"/api/reader/units/{units[0]}/pages/1")
     assert page.status_code == 200 and page.headers["x-oneshelf-origin"] == "local"  # content survived (INV-23)
 
@@ -237,3 +279,109 @@ def test_i107_a_disabled_source_is_reported_as_unavailable_not_as_download_only(
     pages = client.get(f"/api/reader/units/{unit}/pages")
     assert pages.status_code == 409 and pages.json()["error"]["code"] == "SOURCE_UNAVAILABLE"
     assert client.get(f"/api/reader/units/{unit}/pages/1").json()["error"]["code"] == "SOURCE_UNAVAILABLE"
+
+
+
+def test_clearing_history_keeps_a_batch_that_is_still_working(api):
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    units = unit_ids(client, tmp_path, ["irr-1", "irr-2"])
+    batch = client.post("/api/downloads", json={"unit_ids": units}).json()
+    client.post(f"/api/downloads/{batch['batch_id']}/pause")
+    client.delete("/api/downloads/history")
+    assert [b["batch_id"] for b in client.get("/api/downloads").json()["batches"]] == [batch["batch_id"]]
+
+
+def _register_root(tmp_path):
+    from oneshelf.db.connection import open_database
+    from oneshelf.storage.roots import list_roots, register_root
+
+    library = tmp_path / "library"
+    library.mkdir(exist_ok=True)
+    with open_database(tmp_path / "data" / "oneshelf.db") as conn:
+        if not list_roots(conn):
+            register_root(conn, "Library", library)
+
+
+def _search_result(client, q, title):
+    import json as _json
+    raw = client.get("/api/search", params={"q": q}).text
+    final = _json.loads([l for l in raw.splitlines() if l.startswith("data: ")][-1][6:])
+    return next(r for r in final["results"] if r["title"] == title)
+
+
+def test_a_search_result_downloads_whole_in_one_tap(api):
+    # A result could only be downloaded after opening it and finding the chapters (asked for 2026-11-09):
+    # one tap now binds the listing, brings its catalogue and queues everything not already here.
+    client, tmp_path = api
+    _register_root(tmp_path)
+    result = _search_result(client, "chronicle", "The Irregular Chronicle")
+    provenance = result["provenance"][0]
+    assert provenance["downloadable"] is True
+    body = {k: provenance[k] for k in ("source_id", "listing_key", "title", "url", "language")}
+    first = client.post("/api/listings/download", json=body)
+    assert first.status_code == 200, first.text
+    queued = first.json()
+    assert queued["work_id"] and queued["track_id"] and queued["queued"] == 9 and len(queued["batch_ids"]) == 1
+    done = wait_for_state(client, queued["batch_ids"][0], "completed")
+    assert done["completed"] == 9
+    again = client.post("/api/listings/download", json=body).json()
+    assert again["queued"] == 0 and again["batch_ids"] == []      # nothing downloaded twice
+
+
+def test_one_tap_download_says_when_there_is_nowhere_to_keep_files(api):
+    client, _ = api
+    provenance = _search_result(client, "chronicle", "The Irregular Chronicle")["provenance"][0]
+    body = {k: provenance[k] for k in ("source_id", "listing_key", "title", "url", "language")}
+    response = client.post("/api/listings/download", json=body)
+    assert response.status_code == 409 and response.json()["error"]["code"] == "NO_STORAGE_LOCATION"
+
+
+def test_going_back_to_a_page_costs_no_bytes(api):
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit = unit_ids(client, tmp_path, ["irr-1"])[0]
+    url = f"/api/reader/units/{unit}/pages/1"
+    first = client.get(url)
+    etag = first.headers["ETag"]
+    assert "stale-while-revalidate" in first.headers["Cache-Control"] and "private" in first.headers["Cache-Control"]
+    for sent in (etag, f'W/{etag}, "other"'):
+        same = client.get(url, headers={"If-None-Match": sent})
+        assert same.status_code == 304 and same.content == b"" and same.headers["ETag"] == etag
+        assert "sandbox" in same.headers["Content-Security-Policy"]
+    other = client.get(url, headers={"If-None-Match": '"another page"'})
+    assert other.status_code == 200 and other.content == first.content and other.headers["ETag"] == etag
+    assert client.get(f"/api/reader/units/{unit}/pages/2").status_code == 200
+
+
+def test_a_downloaded_page_that_was_replaced_is_sent_again(api):
+    import os
+
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit = unit_ids(client, tmp_path, ["irr-1"])[0]
+    client.post("/api/downloads", json={"unit_ids": [unit]})
+    deadline = time.monotonic() + 20
+    url = f"/api/reader/units/{unit}/pages/1"
+    while (first := client.get(url)).headers["X-OneShelf-Origin"] != "local":
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    sent = {"If-None-Match": first.headers["ETag"]}
+    assert client.get(url, headers=sent).status_code == 304
+    file = next((tmp_path / "library").rglob("*.cbz"))
+    os.utime(file, ns=(1, 1))                                # another file under the same name
+    again = client.get(url, headers=sent)
+    assert again.status_code == 200 and again.headers["ETag"] != first.headers["ETag"]
+
+
+def test_read_ahead_takes_how_much_of_the_next_unit_to_have_ready(api):
+    client, tmp_path = api
+    prepare(client, tmp_path)
+    unit, following = unit_ids(client, tmp_path, ["irr-1", "irr-2"])
+    path = f"/api/reader/units/{unit}/read-ahead"
+    for wrong in (-1, 4, "many"):
+        assert client.post(path, json={"next_pages": wrong}).status_code == 422
+    assert client.post(path, json={"page": 1, "next_pages": 1}).status_code == 202
+    deadline = time.monotonic() + 10
+    while client.get(f"/api/reader/units/{following}/pages/1?prefetch=1").headers["X-OneShelf-Origin"] != "cache":
+        assert time.monotonic() < deadline

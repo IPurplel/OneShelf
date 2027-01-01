@@ -18,6 +18,8 @@ from oneshelf.text.container import TEXT_MIMETYPE, open_text_container
 from testsource.build import build_package
 from tests.integration.downloads.conftest import run
 
+from ...fixtures.people import FIRST
+
 
 @pytest.fixture
 def plugins(db, tmp_path):
@@ -39,7 +41,7 @@ def test_a_text_unit_downloads_into_a_validated_text_container(environment):
     async def scenario():
         async with environment() as env:
             await env.add_work("novel", "A Quiet Novel", content_type="novel")
-            batch = env.engine.enqueue([env.unit_id("nov-1"), env.unit_id("nov-2")])
+            batch = env.engine.enqueue([env.unit_id("nov-1"), env.unit_id("nov-2")], profile_id=FIRST)
             report = await env.engine.run_until_idle()
             return report, env.job_rows(batch), env.assets(), env.files()
 
@@ -63,7 +65,7 @@ def test_text_with_nothing_left_after_sanitising_is_never_stored(environment):
     async def scenario():
         async with environment() as env:
             await env.add_work("novel", "A Quiet Novel", content_type="novel")
-            batch = env.engine.enqueue([env.unit_id("nov-empty")])
+            batch = env.engine.enqueue([env.unit_id("nov-empty")], profile_id=FIRST)
             report = await env.engine.run_until_idle()
             return report, env.job_rows(batch)[0], env.assets(), env.files()
 
@@ -83,7 +85,7 @@ def test_a_crash_after_sections_recovers_without_duplicates(environment):
     async def scenario():
         async with environment(fault=fault) as env:
             await env.add_work("novel", "A Quiet Novel", content_type="novel")
-            batch = env.engine.enqueue([env.unit_id("nov-3")])
+            batch = env.engine.enqueue([env.unit_id("nov-3")], profile_id=FIRST)
             with pytest.raises(Crash):
                 await env.engine.run_until_idle()
             env.engine.fault = lambda _point: None
@@ -104,7 +106,7 @@ def test_the_reader_serves_text_online_then_from_the_download(environment):
             unit_id = env.unit_id("nov-1")
             before = await reader_context(request_for(reader), unit_id)
             online = await reader_text(request_for(reader), unit_id)
-            env.engine.enqueue([unit_id])
+            env.engine.enqueue([unit_id], profile_id=FIRST)
             await env.engine.run_until_idle()
             after = await reader_context(request_for(reader), unit_id)
             local = await reader_text(request_for(reader), unit_id)
@@ -142,3 +144,20 @@ def test_image_pages_are_refused_for_a_text_unit(environment):
                 await reader_for(env).pages(env.unit_id("nov-1"))
 
     run(scenario())
+
+
+def test_the_next_text_unit_is_ready_before_it_is_opened(environment):
+    async def scenario():
+        async with environment() as env:
+            await env.add_work("novel", "A Quiet Novel", content_type="novel")
+            reader = reader_for(env)
+            await reader.text(env.unit_id("nov-1"))
+            reader.read_ahead.follow(env.unit_id("nov-1"), profile_id=FIRST)
+            await reader.read_ahead.settled()
+            asked = len(env.server.scenario.request_log)
+            unit, _ = await reader.text(env.unit_id("nov-2"))
+            again = len(env.server.scenario.request_log) - asked
+            await reader.text(env.unit_id("nov-3"))              # one ahead, not the whole book
+            return unit.sections[0].title, again, len(env.server.scenario.request_log) - asked
+
+    assert run(scenario()) == ("Chapter 2", 0, 1)

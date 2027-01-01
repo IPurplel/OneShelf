@@ -290,7 +290,7 @@ def test_reader_writes_for_missing_units_return_404(api, path, body):
 def test_reader_page_reports_source_failures(api, monkeypatch, failure, status, code):
     client, _ = api
 
-    async def failing_page(_unit_id, _index, *, prefetch=False):
+    async def failing_page(_unit_id, _index, *, prefetch=False, known=(), opened_by=None):
         raise failure
 
     monkeypatch.setattr(client.app.state.services.reader, "page", failing_page)
@@ -302,6 +302,20 @@ def test_reader_page_reports_source_failures(api, monkeypatch, failure, status, 
         assert response.json()["error"]["category"] == "transport"
         assert "transport" not in response.json()["error"]["message"]
         assert "source failed" not in response.json()["error"]["message"]
+
+
+def test_a_failed_source_is_explained_by_what_happened():
+    import json
+
+    from oneshelf.api.sources import source_failed
+
+    def said(category):
+        return json.loads(source_failed(CapabilityError(category, "engine words")).body)["error"]["message"]
+
+    assert "your network may block it" in said("transport")
+    assert "members only" in said("access_refused") and "in a moment" not in said("access_refused")
+    assert "in a moment" in said("server_error")
+    assert all("engine words" not in said(c) and c not in said(c) for c in ("transport", "access_refused", "server_error"))
 
 
 def test_local_pdf_pages_report_unavailable_instead_of_server_error(api):

@@ -13,6 +13,7 @@ from typing import Literal
 
 from oneshelf.db.connection import transaction
 from oneshelf.domain.clock import utcnow_iso
+from oneshelf.profiles.settings import is_personal
 from oneshelf.settings.defaults import DEFAULTS
 
 METHODS = ("direct", "html_api", "reader_media", "browser")
@@ -21,7 +22,7 @@ SCOPES = ("global", "source", "work", "content_type")
 
 # Failures that a different extraction method could plausibly fix.
 METHOD_SPECIFIC = {"parser_failure", "selector_missing", "media_invalid", "not_found", "unexpected_response",
-                   "resource_missing"}
+                   "access_refused", "resource_missing"}
 WAITING = {"auth_failure": "wait_for_session", "rate_limit": "wait_for_rate_limit"}
 # Failures that the same request cannot fix: retrying only repeats them (§16.3).
 TERMINAL = {"source_unlinked", "too_large", "format_unavailable"}
@@ -80,7 +81,7 @@ class FallbackDecision:
 
 
 class Settings:
-    """Scoped settings storage; §42 defaults stay in the defaults registry and are overridden here."""
+    """Scoped settings storage of the household; §42 defaults stay in the defaults registry and are overridden here."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
@@ -88,6 +89,8 @@ class Settings:
     def set(self, scope: str, scope_id: str | None, key: str, value) -> None:
         if scope not in SCOPES:
             raise ValueError(f"unknown settings scope {scope!r}")
+        if is_personal(key):
+            raise ValueError(f"{key!r} belongs to a person: see profiles/settings.py")
         if key == "extraction.method" and value not in METHODS:
             raise ValueError(f"unknown extraction method {value!r}")
         if key == "extraction.mode" and value not in MODES:

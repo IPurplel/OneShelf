@@ -1,0 +1,31 @@
+.queue { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.queue__list { border-radius: var(--radius-panel); background: var(--surface); }
+.queue__row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-4) 20px; }
+.queue__row + .queue__row { border-block-start: 1px solid var(--line); }
+.queue__name { font-weight: 500; }
+.queue__name a { text-decoration: none; }
+.queue__name a:hover { text-decoration: underline; }
+.queue__others { color: var(--muted); font-weight: 400; }
+.queue__facts, .batchparts__facts { display: flex; flex-wrap: wrap; gap: 2px var(--space-4); color: var(--muted); font-size: var(--text-s); font-variant-numeric: tabular-nums; }
+.queue__bad { color: var(--danger); }
+.queue__why { max-inline-size: 65ch; }
+.queue__bar { --bar: var(--mark); appearance: none; inline-size: 100%; block-size: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--sunken); }
+.queue__bar[data-still] { --bar: var(--edge); }
+.queue__bar::-webkit-progress-bar { background: var(--sunken); }
+.queue__bar::-webkit-progress-value { background: var(--bar); border-radius: 4px; }
+.queue__bar::-moz-progress-bar { background: var(--bar); border-radius: 4px; }
+.queue__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-start: var(--space-1); }
+.queue__actions > .iconbutton { margin-inline-start: auto; }
+/* What is done has one button at most: it stands beside the words. */
+.queue__row[data-group="done"] { grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-3); }
+.queue__row[data-group="done"] > * { grid-column: 1 / -1; }
+.queue__row[data-group="done"] > .queue__name, .queue__row[data-group="done"] > .queue__facts { grid-column: 1; }
+.queue__row[data-group="done"] > .queue__actions { grid-area: 1 / 2 / 3 / 3; align-self: center; margin: 0; }
+.batchparts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding-block-start: var(--space-2); }
+.batchparts__row { display: flex; align-items: center; gap: var(--space-3); min-block-size: var(--target); padding-block: 6px; border-block-start: 1px solid var(--line); }
+.batchparts__words { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); gap: 2px; min-inline-size: 0; }
+/* As tall as a finger, without making the row taller. */
+.batchparts__open { display: flex; align-items: center; min-block-size: var(--target); margin-block: -10px; color: var(--pine); font-weight: 500; text-decoration: none; }
+.batchparts__open:hover { text-decoration: underline; }
+.batchparts__note { color: var(--muted); font-size: var(--text-s); max-inline-size: 65ch; }
+@media (max-width: 599px) { .queue__row { padding-inline: var(--space-4); } }

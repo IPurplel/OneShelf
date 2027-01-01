@@ -22,11 +22,11 @@ const EMPTY: Marks = { bookmarks: [], highlights: [] };
  */
 export function useBookMarks(unitId: string) {
   const owner = useMemo(() => ({ live: true }), [unitId]);
-  const [state, setState] = useState<{ owner: typeof owner; marks: Marks }>({ owner, marks: EMPTY });
+  const [state, setState] = useState<{ owner: typeof owner; marks: Marks; settled: boolean }>({ owner, marks: EMPTY, settled: false });
   const marks = state.owner === owner ? state.marks : EMPTY;
   const setMarks = useCallback((update: Marks | ((current: Marks) => Marks)) => {
     if (!owner.live) return;
-    setState((current) => ({ owner, marks: typeof update === "function"
+    setState((current) => ({ owner, settled: true, marks: typeof update === "function"
       ? update(current.owner === owner ? current.marks : EMPTY) : update }));
   }, [owner]);
 
@@ -58,6 +58,7 @@ export function useBookMarks(unitId: string) {
       { locator, text, operation_id: operationId });
     setMarks((current) => current.highlights.some((entry) => entry.id === made.id)
       ? current : { ...current, highlights: [...current.highlights, made] });
+    return made;
   }, [unitId, setMarks]);
 
   const removeBookmark = useCallback(async (id: string) => {
@@ -70,5 +71,6 @@ export function useBookMarks(unitId: string) {
     setMarks((current) => ({ ...current, highlights: current.highlights.filter((entry) => entry.id !== id) }));
   }, [setMarks]);
 
-  return { ...marks, addBookmark, addHighlight, removeBookmark, removeHighlight, reload };
+  return { ...marks, /** Whether the library has answered, or could not. */ settled: state.owner === owner && state.settled,
+           addBookmark, addHighlight, removeBookmark, removeHighlight, reload };
 }

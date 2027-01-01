@@ -1,23 +1,29 @@
 capability: catalog
 inputs: [listing_key, page]
-# The site's own episode XHR. It answers with a JSON envelope whose `body` is the episode list markup,
-# so the markup is read where it actually is instead of rendering the page to get at it.
+# The site's own episode XHR. Its JSON carries the list twice, as markup (`body`) and as data (`episodes`), with
+# the same episodes in the same order (four series compared 2027-01-01, one with episodes for sale). The data is
+# read, because only there does the answer say whether another page follows: a series of up to nineteen episodes
+# takes one request, not two. A page of twenty is never believed to be the last on that word alone.
+# Twenty is the most the site gives: max_limit=50 and 100 both answer HTTP 500.
 request:
   url: "{base_url}/series/{listing_key:path}/episodes?page={page}&sort=OLDEST&max_limit=20"
   headers: {Accept: application/json, X-Requested-With: XMLHttpRequest}
 response:
   format: json
-  markup_at: "$.data.body"
 extract:
-  items: {css: "li.body__item"}
+  items: {json: "$.data.episodes[*]"}
   order: source_listed          # sort=OLDEST is already reading order
+  item_values:
+    episode_id: {json: "$.id"}
   fields:
-    unit_key: {css: "::attr(data-id)", required: true}
-    title: {css: "a.info__title::text", transforms: [trim]}
-    number: {css: "a.info__label::text", transforms: [extract_number]}
-    url: {css: "::attr(data-permalink)", transforms: [normalize_url]}
+    unit_key: {json: "$.id", required: true}
+    title: {json: "$.title", transforms: [trim]}
+    number: {json: "$.scene"}   # what the site shows as "Episode 20"
+    url: {template: "https://tapas.io/episode/{episode_id}"}
 pagination:
   mode: page_number
   start: 1
+  step: 20
   max_pages: 200
-  stop_when: empty_items
+  stop_when: no_next
+  next: {json: "$.data.pagination.has_next", transforms: [{regex_extract: {pattern: "^true$"}}]}

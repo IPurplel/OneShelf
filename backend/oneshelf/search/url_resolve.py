@@ -77,7 +77,7 @@ class UrlResolver:
         self.plugins = plugins
         self.sources = sources
 
-    async def preview(self, url: str) -> UrlPreview:
+    async def preview(self, url: str, *, profile_id: str) -> UrlPreview:
         resolved = resolve_url(self.plugins, url)
         details: WorkDetails | None = None
         if "work" in resolved.package.manifest.capabilities:
@@ -92,4 +92,4 @@ class UrlResolver:
             original_title=details.original_title if details else None,
             available_languages=getattr(details, "available_languages", None),
         ), resolved.package.manifest.defaults)
-        return UrlPreview(resolved, group_results(self.conn, [listing])[0], details)
+        return UrlPreview(resolved, group_results(self.conn, [listing], profile_id=profile_id)[0], details)

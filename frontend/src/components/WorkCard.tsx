@@ -1,128 +1,141 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 
 import { languageName } from "@/i18n/language";
 import { useI18n } from "@/i18n/i18n";
-import { CoverPlaceholder } from "@/components/CoverPlaceholder";
-import { Icon } from "@/components/Icon";
 import { typeLabel } from "@/lib/contentType";
-import { bytes } from "@/lib/format";
+import { Cover } from "./Cover";
+import { IconButton } from "./Button";
+import { Ledge } from "./Ledge";
+import { Menu, type MenuEntry } from "./Menu";
 
 export type CardWork = {
   work_id: string | null;
   title: string;
   cover_url?: string | null;
   content_type?: string | null;
+  /** How far it has been read, 0 to 1. */
   fraction?: number | null;
+  /** Listings per language; the keys are its languages. */
   availability?: Record<string, number>;
-  /** How many different sources offer it. `availability` counts listings per language, not sources. */
-  source_count?: number;
-  /** It has files on this device, so it opens without a source. */
-  downloaded?: boolean;
-  /** How much those files take, when it is worth saying. */
-  downloadedSize?: number;
 };
 
-// A crowded card says which languages, not every one of them: the rest are counted.
-const SHOWN_LANGUAGES = 3;
+/** The one line a card says when its page has nothing better: how far it is read, or what it is and in which language. */
+export function useCardLine(): (work: CardWork) => string {
+  const { t, tn, language, percent } = useI18n();
+  return (work) => {
+    if (work.fraction && work.fraction >= 1) return t("card.finished");
+    if (work.fraction) return t("card.read", { percent: percent(work.fraction) });
+    // A source that does not say a work's language says nothing worth a line.
+    const languages = Object.keys(work.availability ?? {}).filter((code) => code !== "und");
+    const kind = work.content_type ? typeLabel(work.content_type, t) : "";
+    const spoken = languages.length === 1 ? languageName(languages[0]!, language) : languages.length > 1 ? tn("card.languages", languages.length) : "";
+    return kind && spoken ? t("card.kindLanguage", { kind, language: spoken }) : kind || spoken;
+  };
+}
+
+const HOLD_MS = 450;
+const MOVED = 10;
+
+/** A long press, where there is no pointer to hover with. The tap that ends it must not also open the work. */
+function useHold(onHold: () => void, enabled: boolean) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const from = useRef({ x: 0, y: 0 });
+  const held = useRef(false);
+  const stop = () => { if (timer.current !== null) clearTimeout(timer.current); timer.current = null; };
+  useEffect(() => stop, []);
+  if (!enabled) return {};
+  return {
+    onPointerDown: (event: PointerEvent) => {
+      held.current = false;
+      if (event.pointerType === "mouse") return;
+      from.current = { x: event.clientX, y: event.clientY };
+      stop();
+      timer.current = setTimeout(() => { held.current = true; onHold(); }, HOLD_MS);
+    },
+    onPointerMove: (event: PointerEvent) => {
+      if (Math.hypot(event.clientX - from.current.x, event.clientY - from.current.y) > MOVED) stop();
+    },
+    onPointerUp: stop,
+    onPointerCancel: stop,                       // the page began to scroll
+    // The browser's own menu for a held link; a right click with a mouse keeps it.
+    onContextMenu: (event: MouseEvent) => { if (timer.current !== null || held.current) event.preventDefault(); },
+    onClickCapture: (event: MouseEvent) => {
+      if (!held.current) return;
+      held.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  };
+}
 
 /**
- * One logical Work, in three sizes (Master §32.6, and the approved reference).
- *
- * The cover stays dominant and stands on the shelf; below the front edge come the title, the kind of work,
- * and — when there is progress — a slim olive bar with its percentage. Availability stays concise: a
- * language and a source count, never every internal state.
+ * One work: its cover on the ledge, its title, one useful line. The whole card is the link (or the button `onOpen`, for
+ * a result that is not a work yet); everything else it can do is in `menu`, behind the button or a long press.
  */
-export function WorkCard({ work, size = "standard", onOpen, busy = false, problem }: {
+export function WorkCard({ work, line, fresh = 0, menu, onOpen, busy = false, problem, status, chosen, onChoose }: {
   work: CardWork;
-  size?: "compact" | "standard" | "detailed";
-  /** For a result with no Work yet: the card is a button that opens it (see ResultCard). */
+  /** Replaces the line under the title, where the page knows something more useful. */
+  line?: ReactNode;
+  /** How many new chapters, for the flag on the cover. */
+  fresh?: number;
+  menu?: readonly MenuEntry[];
   onOpen?: () => void;
   busy?: boolean;
+  /** What went wrong with this one, in place of the line. */
   problem?: string | null;
+  /** What just happened to it ("Added to downloads"), said politely in place of the line. */
+  status?: string | null;
+  /** With `onChoose` the card is a checkbox: for doing one thing to several works. */
+  chosen?: boolean;
+  onChoose?: (chosen: boolean) => void;
 }) {
-  const { t, language, tn } = useI18n();
-  // A cover that fails to load becomes the placeholder; the card itself never becomes unusable (INV-28).
-  const [failed, setFailed] = useState<string | null>(null);
-  const coverRef = useRef<HTMLSpanElement>(null);
-  const [nearViewport, setNearViewport] = useState(false);
-  // Native lazy loading fetches well beyond the viewport. A crowded Search can otherwise start many
-  // cover requests at once, all competing for the same source's limited request slots.
-  useEffect(() => {
-    if (!work.cover_url || nearViewport) return;
-    const node = coverRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") {
-      setNearViewport(true);
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setNearViewport(true);
-        observer.disconnect();
-      }
-    }, { rootMargin: "240px 0px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [work.cover_url, nearViewport]);
-  const showCover = work.cover_url && failed !== work.cover_url;
-  const languages = Object.entries(work.availability ?? {});
-  const sources = work.source_count ?? languages.reduce((total, [, count]) => total + count, 0);
-  const shownLanguages = languages.slice(0, SHOWN_LANGUAGES).map(([code]) => languageName(code, language));
-  const moreLanguages = languages.length - shownLanguages.length;
-  const href = work.work_id ? `/works/${work.work_id}` : undefined;
-  const percent = work.fraction === null || work.fraction === undefined ? null : Math.round(work.fraction * 100);
-  const kind = work.content_type ? typeLabel(work.content_type, t) : "";
+  const { t, tn } = useI18n();
+  const cardLine = useCardLine();
+  const more = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const choosing = onChoose !== undefined;
+  const hasMenu = !choosing && menu !== undefined && menu.length > 0;
+  const hold = useHold(() => setMenuOpen(true), hasMenu);
 
-  const cover = (
-    <span className="workcard__cover" ref={coverRef}>
-      <span className="workcard__pages" aria-hidden="true" />
-      <span className="workcard__face">
-        <CoverPlaceholder title={work.title} className="workcard__blank" />
-        {showCover && nearViewport &&
-          <img src={work.cover_url!} alt="" loading="lazy" decoding="async" fetchPriority="high"
-               onError={() => setFailed(work.cover_url ?? null)}
-               // A lazy-loading placeholder (a 1×1 pixel) is not a cover: show the designed placeholder.
-               onLoad={(event) => { if (event.currentTarget.naturalWidth <= 1) setFailed(work.cover_url ?? null); }} />}
-      </span>
+  // In its own direction, so that what does not fit is cut off at its end; styles/works.css keeps it on the card's side.
+  const title = { title: work.title, dir: "auto" } as const;
+  const name = work.title;
+  const words = { ...title, className: "workcard__title workcard__open" };
+  const inside = <>
+    <span className="workcard__stand">
+      <Cover url={work.cover_url} title={work.title} />
+      {fresh > 0 && <span className="workcard__new">{tn("card.new", fresh)}</span>}
+      <Ledge read={work.fraction} />
     </span>
-  );
-
-  const caption = (
-    <span className="workcard__caption">
-      <span className="workcard__title" dir="auto">{work.title}</span>
-      {size !== "compact" && (kind || languages.length > 0 || sources > 0) && (
-        <span className="workcard__meta">
-          {kind && <span className="workcard__kind">{kind}</span>}
-          {languages.length > 0 && (
-            <span title={moreLanguages > 0 ? languages.map(([code]) => languageName(code, language)).join(" · ") : undefined}>
-              {shownLanguages.join(" · ")}{moreLanguages > 0 && ` · ${t("work.moreLanguages", { count: moreLanguages })}`}
-            </span>
-          )}
-          {sources > 0 && <span>{tn("work.sources", sources)}</span>}
-        </span>
-      )}
-      {work.downloaded && size !== "compact" && (
-        <span className="workcard__saved">
-          <Icon name="downloads" size={13} />{t("work.card.downloaded")}
-          {work.downloadedSize ? <> · <bdi>{bytes(work.downloadedSize)}</bdi></> : null}
-        </span>
-      )}
-      {problem && <span className="notice notice--problem resultcard__problem" role="alert">{problem}</span>}
-      {percent !== null && (
-        <span className="workcard__progress">
-          <span className="workcard__track"><span style={{ inlineSize: `${percent}%` }} /></span>
-          <span className="workcard__percent">{`${percent}%`}</span>
-        </span>
-      )}
+    <span className="workcard__text">
+      {choosing ? <span {...title} className="workcard__title">{name}</span>
+        : work.work_id ? <Link {...words} to={`/works/${work.work_id}`}>{name}</Link>
+        : onOpen ? <button type="button" {...words} aria-disabled={busy || undefined} onClick={() => { if (!busy) onOpen(); }}>{name}</button>
+        : <span {...title} className="workcard__title">{name}</span>}
+      {problem ? <span className="workcard__line workcard__line--wrap workcard__line--problem" role="alert">{problem}</span>
+        : status ? <span className="workcard__line workcard__line--wrap" role="status">{status}</span>
+        : <span className="workcard__line">{line ?? cardLine(work)}</span>}
     </span>
-  );
+  </>;
 
-  if (href) return <Link to={href} className={`workcard workcard--${size}`}>{cover}{caption}</Link>;
-  if (onOpen) {
+  if (choosing) {
     return (
-      <button type="button" className={`workcard workcard--${size} workcard--open`} onClick={onOpen}
-              aria-busy={busy || undefined} disabled={busy}>{cover}{caption}</button>
+      <label className={chosen ? "workcard workcard--choosing workcard--chosen" : "workcard workcard--choosing"}>
+        {inside}
+        <input type="checkbox" className="workcard__check" aria-label={work.title} checked={chosen ?? false}
+               onChange={(event) => onChoose(event.target.checked)} />
+      </label>
     );
   }
-  return <span className={`workcard workcard--${size}`}>{cover}{caption}</span>;
+  return (
+    <article className="workcard" aria-busy={busy || undefined} {...hold}>
+      {inside}
+      {hasMenu && <>
+        <IconButton ref={more} icon="more" size={20} className="workcard__menu" label={t("card.more", { title: work.title })}
+                    aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)} />
+        {menuOpen && <Menu title={work.title} entries={menu} anchor={more.current!} onClose={() => setMenuOpen(false)} />}
+      </>}
+    </article>
+  );
 }

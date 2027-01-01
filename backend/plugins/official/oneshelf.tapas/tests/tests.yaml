@@ -15,7 +15,18 @@ cases:
   expect:
     min_items: 4
     fields_present: [unit_key, title, url, number]
-    first: {unit_key: '3477', number: '1'}
+    first: {unit_key: '3477', number: '1', title: NEW UNDERWEAR, url: 'https://tapas.io/episode/3477'}
+# A whole series on one page (captured 2027-01-01): the answer says nothing follows, so nothing more is asked for.
+- capability: catalog
+  inputs: {listing_key: '183526'}
+  fixtures:
+  - url: https://tapas.io/series/183526/episodes?page=1&sort=OLDEST&max_limit=20
+    file: fixtures/episodes-single.json
+  expect:
+    min_items: 1
+    complete: true
+    fields_present: [unit_key, title, url, number]
+    first: {unit_key: '1857895', number: '1', url: 'https://tapas.io/episode/1857895'}
 - capability: reader
   inputs: {url: 'https://tapas.io/episode/1857895'}
   fixtures:

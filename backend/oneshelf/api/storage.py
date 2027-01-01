@@ -8,20 +8,23 @@ from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from oneshelf.services.worker import in_worker, rebound
 from oneshelf.api.sources import error, services
 from oneshelf.backup.service import BackupError
+from oneshelf.domain.container import in_container
 from oneshelf.domain.ids import new_id
-from oneshelf.export.service import ExportBlocked, ExportContract, ExportError
+from oneshelf.export.service import DestinationRefused, ExportBlocked, ExportContract, ExportError
 from oneshelf.importer.service import ChooseWork, CreateLocalWork, ImportRejected, import_file, inspect_import
 from oneshelf.importer.suggest import suggest_targets
+from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.restore.service import RestoreBlocked, RestoreError
 from oneshelf.storage.migration import MigrationError
-from oneshelf.storage.roots import RootError, check_availability, get_root, list_roots, register_root, root_space, set_default_root
+from oneshelf.storage.places import places
+from oneshelf.storage.roots import RootError, RootRefused, check_availability, get_root, list_roots, register_root, root_space, set_default_root
 from oneshelf.storage.scanner import reconcile
 
 router = APIRouter(prefix="/api")
@@ -71,8 +74,8 @@ async def storage_overview(request: Request):
 
 
 @router.get("/storage/browse")
-async def browse_directories(path: str = Query(default="", max_length=4096)):
-    """List subdirectories of a path on the server for the folder picker."""
+async def browse_directories(request: Request, path: str = Query(default="", max_length=4096)):
+    """List subdirectories of a path on the server for the folder picker. Without a path: where to begin."""
     if not path:
         if os.name == "nt":
             import string
@@ -82,8 +85,9 @@ async def browse_directories(path: str = Query(default="", max_length=4096)):
                 if os.path.isdir(drive):
                     drives.append({"name": f"{letter}:", "path": drive})
             return {"parent": None, "entries": drives}
-        else:
-            path = "/"
+        config = request.app.state.config
+        own = [Path(config.data_dir), *([Path(config.session_key_file).parent] if config.session_key_file else [])]
+        return {"parent": None, "entries": places(services(request).conn, own=[each.absolute() for each in own])}
 
     target = Path(path).resolve()
     if not target.is_dir():
@@ -114,13 +118,19 @@ class RootBody(BaseModel):
 async def add_root(request: Request, body: RootBody):
     try:
         root = register_root(services(request).conn, body.name, body.path)
-    except RootError as exc:
-        return error(422, "ROOT_REJECTED", str(exc))
+    except RootRefused as exc:
+        return error(422, "ROOT_REJECTED", str(exc), category=exc.category)
     return {"id": root.id, "name": root.name, "path": root.path, "is_default": root.is_default}
 
 
 class PathBody(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
+
+
+class BackupChoice(BaseModel):
+    """Which archive: the id of one in the list, or the full path of one no list knows, carried here from elsewhere."""
+    backup_id: str | None = Field(default=None, min_length=1, max_length=64)
+    path: str | None = Field(default=None, min_length=1, max_length=4096)
 
 
 @router.post("/storage/roots/{root_id}/default")
@@ -214,7 +224,8 @@ async def scan(request: Request, verify_checksums: bool = False, background: boo
 # -- import ----------------------------------------------------------------------------------------
 
 @router.post("/import/uploads")
-async def upload_import(request: Request, filename: str | None = Query(default=None, max_length=300)):
+async def upload_import(request: Request, filename: str | None = Query(default=None, max_length=300),
+                        who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     directory = Path(request.app.state.config.data_dir) / "uploads" / "import"
     directory.mkdir(parents=True, exist_ok=True)
@@ -233,7 +244,7 @@ async def upload_import(request: Request, filename: str | None = Query(default=N
         info = inspect_import(path, display_name=PurePosixPath(filename).name if filename else None)
         if not info.valid:
             return error(422, "UNSUPPORTED_FILE", info.reason or "unsupported file")
-        suggestions = suggest_targets(s.conn, info.suggested_title)
+        suggestions = suggest_targets(s.conn, info.suggested_title, profile_id=who.id)
         keep_upload = True
         return {"upload_id": upload_id, "format": info.format, "suggested_title": info.suggested_title,
                 "language": info.language, "page_count": info.page_count, "warnings": info.warnings,
@@ -256,7 +267,7 @@ class ImportBody(BaseModel):
 
 
 @router.post("/import")
-async def run_import(request: Request, body: ImportBody):
+async def run_import(request: Request, body: ImportBody, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     path = Path(request.app.state.config.data_dir) / "uploads" / "import" / body.upload_id
     if not body.upload_id.isalnum() or not path.is_file():
@@ -265,7 +276,7 @@ async def run_import(request: Request, body: ImportBody):
         title=body.title or path.name, content_type=body.content_type, language=body.language)
     try:
         outcome = await in_worker(s.conn, lambda conn: import_file(
-            conn, path, decision=decision, mode="copy", language=body.language, unit_id=body.unit_id,
+            conn, path, decision=decision, profile_id=who.id, mode="copy", language=body.language, unit_id=body.unit_id,
             unit_label=body.unit_label, add_to_shelf=body.add_to_shelf))
     except ImportRejected as exc:
         return error(422, "IMPORT_REJECTED", str(exc))
@@ -302,6 +313,13 @@ async def diagnostics_summary(request: Request):
     return services(request).diagnostics.summary()
 
 
+@router.get("/diagnostics/traffic")
+async def diagnostics_traffic(request: Request):
+    """Requests sent to each source and host since start, what they answered, the time spent queueing,
+    and each host's current backoff. Counters only: never a URL, a header or a body (§43)."""
+    return services(request).governor.snapshot()
+
+
 @router.get("/diagnostics/recent")
 async def diagnostics_recent(request: Request, limit: int = Query(default=100, ge=1, le=500)):
     return {"entries": services(request).diagnostics.recent(limit=limit)}
@@ -316,6 +334,8 @@ async def clear_diagnostics(request: Request):
 async def list_backups(request: Request):
     s = services(request)
     return {"backups": [_backup_view(b) for b in s.backups.list_backups()], "due": s.backups.due(),
+            # A container knows its folder by another path than the computer does.
+            "folder": None if in_container() else str(Path(s.backups.backup_dir).absolute()),
             "location_warning": s.backups.location_warning(s.backups.backup_dir)}
 
 
@@ -334,38 +354,60 @@ async def create_backup(request: Request, body: BackupBody, background: bool = F
     return await _answer(request, "backup", background, job)
 
 
+def _archive(request: Request, choice: BackupChoice) -> str | JSONResponse:
+    """The place of the chosen archive, or the answer that says why there is none."""
+    if choice.backup_id is not None and choice.path is None:
+        record = next((r for r in services(request).backups.list_backups() if r.id == choice.backup_id), None)
+        if record is None:
+            return error(404, "BACKUP_NOT_FOUND", "There is no such backup in the list any more.")
+        if not Path(record.path).is_file():
+            return error(422, "BACKUP_FILE_GONE", "The file of this backup is no longer where it was written."
+                                                  " If it is on a disk that is not connected, connect it and try again.")
+        return record.path
+    # A name alone would be looked for wherever the server happened to be started.
+    if choice.backup_id is not None or choice.path is None or not Path(choice.path).is_absolute():
+        return error(422, "BACKUP_PATH_INCOMPLETE",
+                     "Name the backup by its backup_id from the list, or by the full path of its file.")
+    return choice.path
+
+
 @router.post("/backups/verify")
-async def verify_backup(request: Request, body: PathBody):
+async def verify_backup(request: Request, body: BackupChoice):
+    if isinstance(path := _archive(request, body), JSONResponse):
+        return path
     backups = services(request).backups
-    result = await in_worker(backups.conn, lambda conn: rebound(backups, conn).verify(body.path))
+    result = await in_worker(backups.conn, lambda conn: rebound(backups, conn).verify(path))
     return {"ok": result.ok, "reason": result.reason}
 
 
 @router.post("/restore/preflight")
-async def restore_preflight(request: Request, body: PathBody):
+async def restore_preflight(request: Request, body: BackupChoice):
+    if isinstance(path := _archive(request, body), JSONResponse):
+        return path
     try:
         restore_service = services(request).restore
         preflight = await in_worker(restore_service.conn,
-                                    lambda conn: rebound(restore_service, conn).preflight(body.path))
+                                    lambda conn: rebound(restore_service, conn).preflight(path))
     except RestoreError as exc:
         return error(422, "BACKUP_UNREADABLE", str(exc))
     return {**asdict(preflight), "plugins": [asdict(p) for p in preflight.plugins]}
 
 
-class RestoreBody(BaseModel):
-    path: str = Field(min_length=1, max_length=4096)
+class RestoreBody(BackupChoice):
     mode: Literal["merge", "replace"] = "merge"
     approve_new_permissions: bool = False
 
 
 @router.post("/restore")
 async def restore(request: Request, body: RestoreBody, background: bool = False):
+    if isinstance(path := _archive(request, body), JSONResponse):
+        return path
     restore_service = services(request).restore
 
     async def job():
         try:
             report = await in_worker(restore_service.conn, lambda conn: rebound(restore_service, conn).restore(
-                body.path, mode=body.mode, approve_new_permissions=body.approve_new_permissions))
+                path, mode=body.mode, approve_new_permissions=body.approve_new_permissions))
         except RestoreBlocked as exc:
             return _failure(409, "PERMISSION_REVIEW_REQUIRED", str(exc))
         except RestoreError as exc:
@@ -411,13 +453,18 @@ def _contracts(body: ExportBody) -> list[ExportContract]:
                            conflict=body.conflict) for w in selections]
 
 
+def _export_refused(exc: ExportError) -> JSONResponse:
+    extra = {"category": exc.category} if isinstance(exc, DestinationRefused) else {}
+    return error(422, "EXPORT_REFUSED", str(exc), **extra)
+
+
 @router.post("/export/preview")
 async def export_preview(request: Request, body: ExportBody):
     s = services(request)
     try:
         plan = s.exports.plan_selection(_contracts(body))
     except ExportError as exc:
-        return error(422, "EXPORT_REFUSED", str(exc))
+        return _export_refused(exc)
     return {"files": len(plan.files), "total_bytes": plan.total_bytes, "missing_units": plan.missing_units,
             "choices": plan.choices, "disclosure": s.exports.disclosure(plan) if plan.missing_units else None}
 
@@ -437,7 +484,7 @@ async def start_export(request: Request, body: ExportBody, background: bool = Fa
     except ExportBlocked as exc:
         return error(409, "PERMANENT_DOWNLOAD_NOTICE_REQUIRED", str(exc))
     except ExportError as exc:
-        return error(422, "EXPORT_REFUSED", str(exc))
+        return _export_refused(exc)
 
     async def job():
         try:

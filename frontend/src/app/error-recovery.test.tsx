@@ -6,7 +6,9 @@ import { get, mockApi } from "@/test/http";
 import { renderWithProviders } from "@/test/render";
 import { HomeScreen } from "@/features/home/HomeScreen";
 import { ShelfScreen } from "@/features/shelf/ShelfScreen";
-import { FollowingScreen } from "@/features/following/FollowingScreen";
+import { Following } from "@/features/following/Following";
+import type { Follow } from "@/features/following/follows";
+import { useResource } from "@/api/useApi";
 import { DownloadsScreen } from "@/features/downloads/DownloadsScreen";
 import { SourcesScreen } from "@/features/sources/SourcesScreen";
 import { StoragePanel } from "@/features/storage/StoragePanel";
@@ -15,12 +17,17 @@ import { WorkScreen } from "@/features/work/WorkScreen";
 import { ExportWizard } from "@/features/export/ExportWizard";
 import { NotificationsDrawer } from "@/features/notifications/NotificationsDrawer";
 
+/** As the New chapters tab of the shelf shows it. */
+function WhatYouFollow() {
+  return <Following resource={useResource<{ follows: Follow[] }>("/api/follows")} onDone={() => {}} />;
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 it.each([
   ["Home", "/api/home", <HomeScreen />],
   ["Shelf", "/api/shelf", <ShelfScreen />],
-  ["Following", "/api/follows", <FollowingScreen />],
+  ["Following", "/api/follows", <WhatYouFollow />],
   ["Downloads", "/api/downloads", <DownloadsScreen />],
   ["Sources", "/api/sources", <SourcesScreen />],
   ["Storage", "/api/storage", <StoragePanel />],

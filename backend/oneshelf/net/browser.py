@@ -7,14 +7,19 @@ non-proxied WebRTC UDP are disabled, downloads and service workers are off.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from playwright.async_api import Browser, BrowserContext, Playwright, Route, async_playwright
+from playwright.async_api import Error as PlaywrightError
 
+from oneshelf.diagnostics.redact import redact_text
 from oneshelf.net.egress_proxy import EgressProxy
 from oneshelf.net.policy import EgressPolicy
+
+logger = logging.getLogger(__name__)
 
 CHROMIUM_ARGS = [
     "--proxy-bypass-list=<-loopback>",
@@ -30,6 +35,10 @@ CHROMIUM_ARGS = [
     "--no-pings",
     "--disable-features=DnsOverHttps,NetworkPrediction",
 ]
+
+
+class BrowserUnavailable(RuntimeError):
+    """No browser can be started on this machine."""
 
 
 @dataclass
@@ -64,14 +73,18 @@ class BrowserManager:
         self._playwright = await async_playwright().start()
         try:
             self._browser = await self._playwright.chromium.launch(headless=self.headless, args=CHROMIUM_ARGS)
-        except BaseException:
+        except BaseException as exc:
             try:
                 if self._playwright is not None:
                     await self._playwright.stop()
             finally:
                 self._playwright = None
+            if isinstance(exc, PlaywrightError):
+                logger.error("no browser could be started: %s", redact_text(str(exc)))
+                raise BrowserUnavailable("OneShelf could not start a browser on its machine.") from exc
             raise
         return self
+
     async def __aexit__(self, *exc) -> None:
         if self._browser is not None:
             await self._browser.close()

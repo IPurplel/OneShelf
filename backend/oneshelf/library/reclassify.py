@@ -107,7 +107,8 @@ def apply(conn: sqlite3.Connection, plugins, *, snapshot_dir: str | Path) -> Rep
 def _relabel(conn: sqlite3.Connection, track_id: str, language: str) -> None:
     conn.execute("UPDATE source_tracks SET language = ? WHERE id = ?", (language, track_id))
     conn.execute("UPDATE follows SET language = ? WHERE track_id = ? AND NOT EXISTS"
-                 " (SELECT 1 FROM follows f WHERE f.work_id = follows.work_id AND f.language = ?)",
+                 " (SELECT 1 FROM follows f WHERE f.profile_id = follows.profile_id AND f.work_id = follows.work_id"
+                 " AND f.language = ?)",
                  (language, track_id, language))
 
 
@@ -129,17 +130,19 @@ def _merge_unit(conn: sqlite3.Connection, old: str, new: str) -> None:
         # A second copy of the same format is kept, under its own variant, rather than forgotten.
         variant = asset["variant"] if clash is None else f"{asset['variant']}merged-{asset['id']}"
         conn.execute("UPDATE assets SET reading_unit_id = ?, variant = ? WHERE id = ?", (new, variant, asset["id"]))
-    theirs = conn.execute("SELECT * FROM reading_state WHERE reading_unit_id = ?", (old,)).fetchone()
-    ours = conn.execute("SELECT * FROM reading_state WHERE reading_unit_id = ?", (new,)).fetchone()
-    if theirs is not None:
-        if ours is None:
-            conn.execute("UPDATE reading_state SET reading_unit_id = ? WHERE reading_unit_id = ?", (new, old))
-        else:
-            if _more_advanced(theirs, ours):      # progress never regresses (§33.7 spirit, INV-23)
-                conn.execute("UPDATE reading_state SET read_state = ?, fraction = ?, locator_json = ?,"
-                             " revision = revision + 1, updated_at = ? WHERE reading_unit_id = ?",
-                             (theirs["read_state"], theirs["fraction"], theirs["locator_json"], utcnow_iso(), new))
-            conn.execute("DELETE FROM reading_state WHERE reading_unit_id = ?", (old,))
+    for twin in conn.execute("SELECT * FROM reading_state WHERE reading_unit_id = ?", (old,)).fetchall():
+        person = twin["profile_id"]               # each reader's two places are compared with each other only
+        kept = conn.execute("SELECT * FROM reading_state WHERE profile_id = ? AND reading_unit_id = ?",
+                            (person, new)).fetchone()
+        if kept is None:
+            conn.execute("UPDATE reading_state SET reading_unit_id = ? WHERE profile_id = ? AND reading_unit_id = ?",
+                         (new, person, old))
+            continue
+        if _more_advanced(twin, kept):            # progress never regresses (§33.7 spirit, INV-23)
+            conn.execute("UPDATE reading_state SET read_state = ?, fraction = ?, locator_json = ?,"
+                         " revision = revision + 1, updated_at = ? WHERE profile_id = ? AND reading_unit_id = ?",
+                         (twin["read_state"], twin["fraction"], twin["locator_json"], utcnow_iso(), person, new))
+        conn.execute("DELETE FROM reading_state WHERE profile_id = ? AND reading_unit_id = ?", (person, old))
     for table in ("reading_bookmarks", "reading_highlights", "download_jobs", "download_history", "export_items",
                   "release_events"):
         _repoint(conn, table, "reading_unit_id", old, new)
@@ -166,10 +169,9 @@ def _merge(conn: sqlite3.Connection, old_track: str, new_track: str, language: s
             conn.execute("DELETE FROM catalog_snapshots WHERE id = ?", (snap["id"],))
         else:
             conn.execute("UPDATE catalog_snapshots SET track_id = ? WHERE id = ?", (new_track, snap["id"]))
-    follow = conn.execute("SELECT * FROM follows WHERE track_id = ?", (old_track,)).fetchone()
-    if follow is not None:
-        kept = conn.execute("SELECT id FROM follows WHERE work_id = ? AND language = ? AND id != ?",
-                            (follow["work_id"], language, follow["id"])).fetchone()
+    for follow in conn.execute("SELECT * FROM follows WHERE track_id = ?", (old_track,)).fetchall():
+        kept = conn.execute("SELECT id FROM follows WHERE profile_id = ? AND work_id = ? AND language = ? AND id != ?",
+                            (follow["profile_id"], follow["work_id"], language, follow["id"])).fetchone()
         if kept is None:
             conn.execute("UPDATE follows SET track_id = ?, language = ? WHERE id = ?", (new_track, language, follow["id"]))
         else:

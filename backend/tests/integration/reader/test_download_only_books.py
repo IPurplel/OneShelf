@@ -19,6 +19,7 @@ from oneshelf.net.governor import TrafficGovernor
 from oneshelf.plugins.bundled import build_package
 from oneshelf.plugins.manager import PluginManager
 from oneshelf.plugins.package import load_package
+from oneshelf.profiles.current import CurrentProfile
 from oneshelf.reader.cache import ReaderCache
 from oneshelf.reader.service import DownloadRequired, ReaderService
 from oneshelf.sources.service import SourceService
@@ -68,8 +69,12 @@ def _add_pdf(env) -> None:
         (new_id(), env.unit, env.root.id, relative, len(content), hashlib.sha256(content).hexdigest(), now, now))
 
 
+async def _still_there():
+    return False
+
+
 def _request(reader):
-    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(services=SimpleNamespace(reader=reader))))
+    return SimpleNamespace(headers={}, is_disconnected=_still_there, app=SimpleNamespace(state=SimpleNamespace(services=SimpleNamespace(reader=reader))))
 
 
 def _reader_signals(db) -> list:
@@ -101,7 +106,7 @@ def test_pages_of_an_undownloaded_book_say_download_required_not_unsupported(boo
             assert response.status_code == 409
             assert b"DOWNLOAD_REQUIRED" in response.body
             assert b"unsupported" not in response.body
-            page = await reader_page(_request(env.reader), env.unit, 1)
+            page = await reader_page(_request(env.reader), env.unit, 1, who=CurrentProfile("first", True))
             assert page.status_code == 409
     asyncio.run(scenario())
 

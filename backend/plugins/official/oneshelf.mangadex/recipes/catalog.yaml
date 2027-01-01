@@ -1,7 +1,10 @@
 capability: catalog
 inputs: [listing_key, language, offset]
+# 500 is the most MangaDex allows for a feed, and offset + limit may not pass 10,000 (its documentation, "Collection
+# result sizes", read 2027-01-01), hence 20 pages. It asks clients to use one large request, not many small ones.
+# Should it ever send fewer than asked for, the total is not reached and the list is reported as incomplete.
 request:
-  url: "{base_url}/manga/{listing_key:path}/feed?limit=100&offset={offset}&translatedLanguage[]={language}&order[chapter]=asc&order[volume]=asc&includeExternalUrl=0"
+  url: "{base_url}/manga/{listing_key:path}/feed?limit=500&offset={offset}&translatedLanguage[]={language}&order[chapter]=asc&order[volume]=asc&includeExternalUrl=0"
   headers: {Accept: application/json}
 response:
   format: json
@@ -17,7 +20,7 @@ extract:
 pagination:
   mode: offset
   start: 0
-  step: 100
-  max_pages: 40
+  step: 500
+  max_pages: 20
   stop_when: total_count
   total: {json: "$.total"}

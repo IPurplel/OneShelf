@@ -1,0 +1,15 @@
+.notes { display: grid; grid-template-columns: minmax(0, 1fr); }
+.notes__row { position: relative; display: grid; gap: var(--space-1); padding-block: var(--space-4); }
+.notes__row + .notes__row { border-block-start: 1px solid var(--line); }
+/* New ones carry the mark, and their title is heavier: two signs, not only a colour. */
+.notes__row[data-seen="false"] { padding-inline-start: 20px; }
+.notes__row[data-seen="false"]::before { content: ""; position: absolute; inset-block-start: 24px; inset-inline-start: 0; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--mark); }
+.notes__title { font-weight: 500; text-align: match-parent; overflow-wrap: anywhere; }
+.notes__row[data-seen="false"] .notes__title { font-weight: 600; }
+.notes__line { color: var(--muted); text-align: match-parent; overflow-wrap: anywhere; }
+.notes__when { display: flex; gap: var(--space-3); color: var(--muted); font-size: var(--text-s); }
+.notes__needs { color: var(--danger); font-weight: 500; }
+.notes__solved { color: var(--pine); font-weight: 500; }
+.notes__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+.notes__panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.notes__tidy { display: flex; flex-wrap: wrap; gap: var(--space-2); }

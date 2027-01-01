@@ -4,18 +4,38 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" />
+    <!-- Added to a phone's home screen, OneShelf opens full-screen like an app. The manifest asks with
+         credentials so that it is also found by someone signed in from outside the home network. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="OneShelf" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- The letters, and whose shelf this is: both are needed before the first page can be drawn. -->
+    <link rel="preload" href="/node_modules/@fontsource-variable/readex-pro/files/readex-pro-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/node_modules/@fontsource-variable/readex-pro/files/readex-pro-arabic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/api/profiles" as="fetch" crossorigin />
+    <!-- Before anything is drawn: the language, its direction and the theme, chosen as i18n.tsx and theme.tsx choose them. -->
     <script>
-      try {
-        const saved = localStorage.getItem("oneshelf.theme");
-        const choice = saved === "light" || saved === "dark" ? saved : "system";
-        document.documentElement.dataset.theme = choice;
-        document.documentElement.dataset.resolvedTheme = choice === "system"
-          ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : choice;
-      } catch {
-        document.documentElement.dataset.theme = "system";
-        document.documentElement.dataset.resolvedTheme = matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark" : "light";
-      }
+      (() => {
+        const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+        const page = document.documentElement;
+        const language = kept("oneshelf.language"), theme = kept("oneshelf.theme");
+        page.lang = language === "ar" || language === "en" ? language : navigator.language?.startsWith("ar") ? "ar" : "en";
+        page.dir = page.lang === "ar" ? "rtl" : "ltr";
+        page.dataset.theme = theme === "light" || theme === "dark" ? theme : "system";
+        const dark = page.dataset.theme === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : theme === "dark";
+        page.dataset.resolvedTheme = dark ? "dark" : "light";
+        // The words of that language, together with the app. Their addresses are filled in by the build (vite.config.ts).
+        const words = {};
+        if (words[page.lang]) document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", crossOrigin: "", href: words[page.lang] }));
+        // The empty page before the styles are here, and the browser's own bar.
+        document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", page.dataset.resolvedTheme);
+        if (dark) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#22302a");
+      })();
     </script>
     <title>OneShelf</title>
   </head>

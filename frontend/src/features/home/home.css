@@ -1,0 +1,23 @@
+/* The greeting stands on the line of the first shelf's name, and its quiet line beside it. */
+.home__greeting { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-3); min-inline-size: 0; }
+.home__greeting > .screen__title { overflow-wrap: anywhere; }
+.home__streak { color: var(--muted); }
+/* On a phone that line is only said, and the book you are in has its shelf to itself. */
+@media (max-width: 899px) {
+  .workrow__head:has(> .visually-hidden:first-child), .home__head--waiting { min-block-size: 0; }
+  .workrow:has(> .workrow__head > .visually-hidden:first-child), .workrow:has(> .home__head--waiting) { margin-block-start: -18px; }
+  .workrow__item--lead:only-child { inline-size: calc(100vw - 2 * var(--page-pad)); }
+}
+@media (max-width: 359px) { .workrow__item--lead > .worklead { grid-template-columns: 108px minmax(0, 1fr); } .worklead .button { padding-inline: var(--space-4); } }
+.home__words--waiting { inline-size: min(260px, 100%); justify-items: stretch; }
+
+.firstworks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); inline-size: min(100%, 560px); margin-inline: auto; padding-block-start: var(--space-5); }
+.firstworks__title { font-size: var(--text-xxl); line-height: 1.35; }
+.firstworks__body { color: var(--muted); }
+.firstworks__search { display: flex; gap: var(--space-2); margin-block-start: var(--space-3); }
+.firstworks__search > :first-child { flex: 1; min-inline-size: 0; }
+.firstworks__works { margin-block-start: var(--space-5); }
+/* Three covers, as wide as the field above them. */
+.firstworks__works .workgrid__list { --cols: 3; }
+.firstworks__from { margin-block-end: var(--space-2); font-size: var(--text-m); font-weight: 500; }
+.firstworks__import { display: inline-flex; align-items: center; justify-self: start; min-block-size: var(--target); color: var(--pine); font-weight: 500; }

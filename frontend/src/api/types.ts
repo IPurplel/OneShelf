@@ -1,7 +1,10 @@
+import type { AccountColour, AccountIcon } from "@/components/AccountBook";
 /** Shapes the API actually returns; kept close to the backend rather than re-modelled. */
 /** `cover_url` is always a same-origin /api/covers path: presentation only, never identity (INV-28). */
 export type Provenance = { source_id: string; listing_key: string; language: string; title: string; url: string | null;
-                           cover_url?: string | null };
+                           cover_url?: string | null;
+                           /** This listing can be kept in one tap (its source offers downloads). */
+                           downloadable?: boolean };
 
 export type ResultWork = {
   work_id: string | null;
@@ -11,6 +14,21 @@ export type ResultWork = {
   availability: Record<string, number>;
   provenance: Provenance[];
   cover_url?: string | null;
+  /** On the shelf of who asks, and how far they have read it. */
+  on_shelf?: boolean;
+  read_fraction?: number;
+};
+
+/** The chapter somebody is at: the one they have open, else the next one. Pages only for what is read in pages. */
+export type Place = {
+  unit_id: string;
+  track_id: string;
+  unit_type: string;
+  number: string | null;
+  title: string | null;
+  volume: string | null;
+  page: number | null;
+  pages: number | null;
 };
 
 export type LibraryItem = {
@@ -19,6 +37,17 @@ export type LibraryItem = {
   cover_url: string | null;
   fraction: number | null;
   content_type?: string | null;
+  place?: Place | null;
+};
+
+/** A work with chapters that came out since this person followed it and that they have neither seen nor opened. */
+export type FreshItem = {
+  work_id: string;
+  title: string;
+  cover_url: string | null;
+  content_type: string | null;
+  count: number;
+  newest_at: string;
 };
 
 export type HeroChoice = {
@@ -33,6 +62,7 @@ export type HeroChoice = {
 export type HomeResponse = {
   hero: HeroChoice | null;
   continue_reading: LibraryItem[];
+  new_chapters: FreshItem[];
   trending: ResultWork[];
   latest: ResultWork[];
   recently_added: LibraryItem[];
@@ -52,6 +82,10 @@ export type ShelfEntry = {
   total_bytes: number;
   content_type?: string | null;
   downloaded_units?: number;
+  place?: Place | null;
+  new_chapters?: number;
+  newest_chapter_at?: string | null;
+  tag_ids?: string[];
 };
 
 export type ShelfResponse = { view: string; entries: ShelfEntry[] };
@@ -67,6 +101,13 @@ export type Notification = {
   summary: string;
   actions: string[];
   payload: Record<string, unknown>;
+  /** Unsolved, and this account can do something about it. */
+  needs_attention?: boolean;
+  /** The names behind the ids in `payload`, as they are now. */
+  about?: {
+    work_title: string | null; unit: { title: string | null; number: string | null } | null;
+    source_name: string | null; storage_root_name: string | null;
+  };
   created_at: string;
   updated_at: string;
 };
@@ -134,6 +175,8 @@ export type WorkDetails = {
     track_id: string | null;
     language: string | null;
     last_successful_at: string | null;
+    /** New chapters download by themselves (ADR 0005). */
+    auto_download?: boolean;
   };
   tracks: Track[];
   selected_track_id: string | null;
@@ -157,3 +200,17 @@ export type SearchUpdate = {
   sources_done: number;
   sources_failed: number;
 };
+
+/** A person who reads here. In the code and the API it is a profile, in the interface an account. */
+export type Account = {
+  id: string;
+  name: string;
+  icon: AccountIcon;
+  color: AccountColour;
+  is_manager: boolean;
+  /** It asks for a password. */
+  is_protected: boolean;
+};
+export type AccountsResponse = { profiles: Account[]; current: string | null; setup_required: boolean; can_create: boolean; limit: number;
+  /** An account manager has to set a password before someone else can join. */
+  manager_password_required?: boolean };

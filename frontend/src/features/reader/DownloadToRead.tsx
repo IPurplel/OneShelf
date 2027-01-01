@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useLive } from "@/app/live";
-import { apiErrorText } from "@/i18n/apiErrors";
+import { Button } from "@/components/Button";
+import { Empty } from "@/components/Empty";
+import { Notice } from "@/components/Notice";
 import { useI18n } from "@/i18n/i18n";
+import { BackToWork } from "./BackToWork";
 import { workLink } from "./links";
+import { ReaderSays } from "./ReaderWaiting";
 
 export type DownloadState = { state: string | null; error: string | null };
 
@@ -18,10 +21,10 @@ const LIVE = ["download.job", "download.batch"] as const;
  * asking the source for pages it does not have. Nothing downloads until the reader asks (Master §19);
  * when the file arrives the route reloads its context and opens the Book Reader.
  */
-export function DownloadToRead({ unitId, workId, trackId, download, onChange }: {
-  unitId: string; workId: string; trackId: string; download: DownloadState; onChange: () => void;
+export function DownloadToRead({ title, unitId, workId, trackId, download, onChange }: {
+  title: string; unitId: string; workId: string; trackId: string; download: DownloadState; onChange: () => void;
 }) {
-  const { t, language } = useI18n();
+  const { t, errorText } = useI18n();
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useLive(LIVE, onChange);
@@ -33,7 +36,7 @@ export function DownloadToRead({ unitId, workId, trackId, download, onChange }: 
       await api.post("/api/downloads", { unit_ids: [unitId] });
       onChange();
     } catch (error) {
-      setProblem(apiErrorText(error, language, t));
+      setProblem(errorText(error));
     } finally {
       setStarting(false);
     }
@@ -41,18 +44,19 @@ export function DownloadToRead({ unitId, workId, trackId, download, onChange }: 
 
   const active = download.state !== null && ACTIVE.has(download.state);
   const failed = download.state === "FAILED";
+  const back = workLink(workId, trackId);
   return (
-    <section className="screen">
-      <h1 className="screen__title">{t("reader.download.title")}</h1>
-      <p className="screen__subtitle">{t("reader.download.body")}</p>
-      {failed && <p className="notice notice--problem" role="alert">{t("reader.download.failed")}</p>}
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {active
-        ? <p className="notice" role="status">{t("reader.download.inProgress")}</p>
-        : <button className="button button--primary" type="button" disabled={starting} onClick={() => void start()}>
-            {t(failed ? "reader.download.retry" : "reader.download.action")}
-          </button>}
-      <Link className="button" to={workLink(workId, trackId)}>{t("reader.backToWork")}</Link>
-    </section>
+    <ReaderSays title={title} back={back}>
+      {failed && !starting && <Notice kind="problem" title={t("reader.download.failed")} />}
+      {problem !== null && <Notice kind="problem" title={problem} />}
+      <Empty title={t("reader.download.title")} action={<>
+        {active
+          ? <p className="reader__coming" role="status">{t("reader.download.inProgress")}</p>
+          : <Button variant="primary" large icon="downloads" busy={starting} onClick={() => void start()}>
+              {t(failed ? "reader.download.retry" : "reader.download.action")}
+            </Button>}
+        <BackToWork to={back} />
+      </>}>{t("reader.download.body")}</Empty>
+    </ReaderSays>
   );
 }

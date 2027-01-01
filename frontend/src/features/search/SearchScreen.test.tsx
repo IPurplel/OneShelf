@@ -1,4 +1,5 @@
 /** Master §6, §31, §32.7: search is local-first, streams, and is truthful about sources. */
+import type { ReactElement } from "react";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Routes, Route, useNavigate } from "react-router-dom";
 import { SearchScreen } from "./SearchScreen";
 import { ApiError, api } from "@/api/client";
-import { renderWithProviders } from "@/test/render";
+import { get, mockApi } from "@/test/http";
+import { renderWithProviders as renderAt, type TestOptions } from "@/test/render";
+import { setViewport } from "@/test/viewport";
+import { SearchBox } from "./SearchBox";
+import { setTyped } from "./typed";
 
 type Handler = (event: { data: string }) => void;
 
@@ -43,62 +48,77 @@ const COMPLETE = {
   sources_done: 1, sources_failed: 1,
 };
 
-beforeEach(() => { FakeEventSource.last = null; vi.stubGlobal("EventSource", FakeEventSource); });
+/** Explore on a phone, where the field is on the page itself. */
+const renderWithProviders = (page: ReactElement, options: TestOptions = {}) => renderAt(page, { route: "/discover", ...options });
+
+beforeEach(() => { setViewport("mobile"); setTyped(""); FakeEventSource.last = null; vi.stubGlobal("EventSource", FakeEventSource); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("Search", () => {
+  it("asks why when the search is refused: this page may belong to another account by now", async () => {
+    const asked = vi.spyOn(api, "get").mockRejectedValue(new ApiError(409, "PROFILE_CHANGED", "another account"));
+    renderWithProviders(<SearchScreen />, { route: "/discover?q=sun" });
+    act(() => FakeEventSource.last!.emit("error", {}));
+    await waitFor(() => expect(asked).toHaveBeenCalledWith("/api/profiles"));
+  });
   it.each(["en", "ar"] as const)("switches streamed results between grid and list without changing the search in %s", async language => {
-    renderWithProviders(<SearchScreen />, { route: "/search?q=irregular&language=AR", language });
+    renderWithProviders(<SearchScreen />, { route: "/discover?q=irregular&language=AR", language });
     const source = FakeEventSource.last!;
     act(() => source.emit("local", LOCAL));
     const user = userEvent.setup();
-    const list = screen.getByRole("button", { name: language === "ar" ? /عرض قائمة/ : /list view/i });
+    const list = screen.getByRole("button", { name: language === "ar" ? "قائمة" : "List" });
     await user.click(list);
     expect(list).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector(".search__results")).toHaveAttribute("data-layout", "list");
+    expect(document.querySelector(".workgrid")).toHaveAttribute("data-view", "list");
     expect(screen.getByText("The Irregular Chronicle")).toBeInTheDocument();
     act(() => source.emit("partial", { ...LOCAL, stage: "partial" }));
-    expect(document.querySelector(".search__results")).toHaveAttribute("data-layout", "list");
+    expect(document.querySelector(".workgrid")).toHaveAttribute("data-view", "list");
     expect(source.closed).toBe(false);
     expect(source.url).toContain("language=AR");
   });
-  it("applies a quick scope without losing text being typed", async () => {
+  it("applies a filter without losing text being typed", async () => {
     const user = userEvent.setup();
-    renderWithProviders(<SearchScreen />);
+    renderWithProviders(<SearchScreen />, { route: "/discover?q=sun" });
     const box = screen.getByRole("searchbox", { name: /search/i });
+    await user.clear(box);
+    await user.type(box, "sun{Enter}");
     await user.type(box, "moon");
     await user.click(screen.getByRole("button", { name: /^Manga$/i }));
-    expect(box).toHaveValue("moon");
+    expect(box).toHaveValue("sunmoon");
+    expect(FakeEventSource.last!.url).toContain("q=sun&");
     expect(screen.getByRole("button", { name: /^Manga$/i })).toHaveAttribute("aria-pressed", "true");
     await user.type(box, "{Enter}");
-    expect(FakeEventSource.last!.url).toContain("q=moon");
+    expect(FakeEventSource.last!.url).toContain("q=sunmoon");
     expect(FakeEventSource.last!.url).toContain("category=Manga");
   });
 
-  it("shows scoped and available source counts supplied by the search stream", async () => {
-    renderWithProviders(<SearchScreen />, { route: "/search?q=moon&language=AR" });
+  it("says how many sources are still to answer, not how many there are", async () => {
+    renderWithProviders(<SearchScreen />, { route: "/discover?q=moon&language=AR" });
     act(() => FakeEventSource.last!.emit("local", { ...LOCAL, sources_total: 3, sources_available: 41 }));
-    expect(screen.getByRole("status")).toHaveTextContent(/searching 3 of 41 sources/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/^Still looking in 3 sources$/);
   });
 
   it("explains when filters exclude every source without suggesting installation", async () => {
-    renderWithProviders(<SearchScreen />, { route: "/search?q=moon&language=AR" });
+    renderWithProviders(<SearchScreen />, { route: "/discover?q=moon&language=AR" });
     act(() => FakeEventSource.last!.emit("complete", {
       ...LOCAL, stage: "complete", results: [], sources_total: 0, sources_available: 41,
     }));
-    expect(screen.getByText(/no sources match these filters/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "No source fits these filters" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /add a source/i })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Search without filters" }));
+    expect(FakeEventSource.last!.url).toBe("/api/search?q=moon");
   });
 
-  it("turns typed category and language scopes into URL parameters and removable chips", async () => {
+  it("turns typed category and language scopes into URL parameters and filters that can be taken off", async () => {
     const user = userEvent.setup();
     renderWithProviders(<SearchScreen />);
     await user.type(screen.getByRole("searchbox"), "category:manga lang:ar moon{Enter}");
     expect(FakeEventSource.last!.url).toContain("q=moon");
     expect(FakeEventSource.last!.url).toContain("category=Manga");
     expect(FakeEventSource.last!.url).toContain("language=AR");
-    expect(screen.getByRole("button", { name: /manga.*remove/i })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /manga.*remove/i }));
+    expect(screen.getByRole("searchbox")).toHaveValue("moon");
+    expect(screen.getByRole("button", { name: "Arabic" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Manga", pressed: true }));
     expect(FakeEventSource.last!.url).not.toContain("category=");
     expect(FakeEventSource.last!.url).toContain("language=AR");
   });
@@ -106,9 +126,9 @@ describe("Search", () => {
   it("retries a failed source inside the active scope", async () => {
     const user = userEvent.setup();
     const retry = vi.spyOn(api, "post").mockResolvedValue(COMPLETE);
-    renderWithProviders(<SearchScreen />, { route: "/search?q=moon&category=Manga&language=AR" });
+    renderWithProviders(<SearchScreen />, { route: "/discover?q=moon&category=Manga&language=AR" });
     act(() => FakeEventSource.last!.emit("complete", COMPLETE));
-    await user.click(screen.getByRole("button", { name: /try tapas again/i }));
+    await user.click(screen.getByRole("button", { name: /^try again$/i }));
     expect(retry).toHaveBeenCalledWith("/api/search/retry", {
       query: "moon", source_id: "tapas", categories: ["Manga"], languages: ["AR"],
     });
@@ -121,6 +141,14 @@ describe("Search", () => {
     expect(FakeEventSource.last!.url).toContain("category=Manga");
     expect(FakeEventSource.last!.url).toContain("category=Academic+books");
     expect(FakeEventSource.last!.url).toContain("q=%D9%83%D8%AA%D8%A7%D8%A8");
+  });
+
+  it("looks for the name of a kind when it is all that was written", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<SearchScreen />);
+    await user.type(screen.getByRole("searchbox"), "كتب{Enter}");
+    expect(new URLSearchParams(FakeEventSource.last!.url.split("?")[1]).get("q")).toBe("كتب");
+    expect(FakeEventSource.last!.url).not.toContain("category=");
   });
 
   it("accepts a quoted multiword category", async () => {
@@ -138,9 +166,9 @@ describe("Search", () => {
     act(() => FakeEventSource.last!.emit("complete", {
       stage: "complete", results: [], source_status: {}, sources_total: 0, sources_done: 0, sources_failed: 0,
     }));
-    expect(screen.getByText(/no sources are available/i)).toBeInTheDocument();
+    expect(screen.getByText(/no source is switched on/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /add a source/i })).toHaveAttribute("href", "/sources");
-    expect(screen.queryByText(/nothing matched/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/nothing found/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/0 of 0/i)).not.toBeInTheDocument();
   });
 
@@ -152,7 +180,7 @@ describe("Search", () => {
       ...LOCAL, stage: "complete", sources_total: 0, sources_done: 0,
     }));
     expect(screen.getByText("The Irregular Chronicle")).toBeInTheDocument();
-    expect(screen.getByText(/no sources are available/i)).toBeInTheDocument();
+    expect(screen.getByText(/no source is switched on/i)).toBeInTheDocument();
   });
   it("shows what the library already knows before any source answers", async () => {
     const user = userEvent.setup();
@@ -171,11 +199,14 @@ describe("Search", () => {
 
     FakeEventSource.last!.emit("local", LOCAL);
     await screen.findByText("The Irregular Chronicle");
-    expect(screen.getByRole("status")).toHaveTextContent(/0 of 2/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/still looking in 2 sources/i);
 
     FakeEventSource.last!.emit("complete", COMPLETE);
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/1 source could not answer/i));
-    expect(screen.getByRole("button", { name: /try tapas again/i })).toBeInTheDocument();
+    const line = await screen.findByText(/^.?tapas.? did not answer$/);
+    expect(screen.getByRole("status")).toHaveTextContent("1 result");
+    // After the works, never above them.
+    expect(screen.getByText("The Irregular Chronicle").compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByRole("button", { name: /^try again$/i })).toBeInTheDocument();
     expect(screen.getByText("The Irregular Chronicle")).toBeInTheDocument();
   });
 
@@ -190,13 +221,44 @@ describe("Search", () => {
     expect(first.closed).toBe(true);
   });
 
-  it("offers the plain empty state before anything is typed", () => {
-    renderWithProviders(<SearchScreen />);
-    expect(screen.getByText(/search your library and your sources/i)).toBeInTheDocument();
+  it("shows what the sources have until something is asked for", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<SearchScreen><p>Latest from the sources</p></SearchScreen>);
+    expect(screen.getByText("Latest from the sources")).toBeInTheDocument();
+    expect(FakeEventSource.last).toBeNull();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: /search/i }), "moon{Enter}");
+    expect(screen.queryByText("Latest from the sources")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByText("Latest from the sources")).toBeInTheDocument();
   });
 
-  it("shows a result's languages and source count rather than a fake score", async () => {
+  it("shows what the shelf has while the words are being written, and asks the sources only when told to", async () => {
+    const entry = { work_id: "w7", title: "Moon Library", added_at: "", is_favorite: false, is_pinned: false, completed_at: null,
+      releases_since_completion: 0, last_read_at: null, read_fraction: 0.5, total_bytes: 0 };
+    mockApi([{ match: (url) => url.startsWith("/api/shelf?"), payload: { view: "search", entries: [entry] } }, get("/api/sources", { sources: [] })]);
+    const user = userEvent.setup();
+    renderWithProviders(<SearchScreen><p>Latest from the sources</p></SearchScreen>);
+    await user.type(screen.getByRole("searchbox"), "moon");
+    expect(await screen.findByRole("link", { name: "Moon Library" })).toHaveAttribute("href", "/works/w7");
+    expect(screen.queryByText("Latest from the sources")).toBeNull();
+    expect(FakeEventSource.last).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Look for .*moon.* in the sources$/ }));
+    expect(FakeEventSource.last!.url).toContain("q=moon");
+  });
+
+  it("is found in the bar on a desk, and nowhere else on the page", async () => {
+    setViewport("desktop");
+    const user = userEvent.setup();
+    renderWithProviders(<><SearchBox /><SearchScreen /></>, { route: "/discover?q=sun&language=AR" });
+    const box = screen.getByRole("searchbox");
+    expect(box).toHaveValue("sun");
+    await user.clear(box);
+    await user.type(box, "moon{Enter}");
+    expect(FakeEventSource.last!.url).toBe("/api/search?q=moon&language=AR");      // the filters stay
+  });
+
+  it("shows what a result is and in which language rather than a fake score", async () => {
     const user = userEvent.setup();
     renderWithProviders(<SearchScreen />);
     await user.type(screen.getByRole("searchbox", { name: /search/i }), "irregular{Enter}");
@@ -204,7 +266,7 @@ describe("Search", () => {
 
     const card = (await screen.findByText("The Irregular Chronicle")).closest(".workcard");
     expect(card).not.toBeNull();
-    expect(within(card as HTMLElement).getByText(/1 source/i)).toBeInTheDocument();
+    expect(within(card as HTMLElement).getByText("Manga in English")).toBeInTheDocument();
     expect(screen.queryByText(/%|score|rank/i)).not.toBeInTheDocument();
   });
 });
@@ -219,13 +281,36 @@ async function startSearch(stage = "complete") {
 }
 
 describe("Search regressions", () => {
-  it("offers Retry only for failed API status objects", async () => {
-    await startSearch("partial");
+  it("asks only the sources that failed again", async () => {
+    const retry = vi.spyOn(api, "post").mockResolvedValue(COMPLETE);
+    const { user } = await startSearch("partial");
     act(() => FakeEventSource.last!.emit("partial", { ...COMPLETE, source_status: {
       working: { state: "pending" }, cached: { state: "cached" }, done: { state: "done", complete: true },
       failed: { state: "failed", category: "transport" },
     } }));
-    expect(document.querySelector(".search__retries")?.textContent).toBe("Try failed again");
+    expect(screen.getByText(/^.?failed.? did not answer$/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry.mock.calls.map(([, body]) => (body as { source_id: string }).source_id)).toEqual(["failed"]);
+  });
+
+  it("says why each source failed when asked, one line per reason", async () => {
+    const { user } = await startSearch("partial");
+    act(() => FakeEventSource.last!.emit("partial", { ...COMPLETE, source_status: {
+      noor: { state: "failed", category: "transport" }, other: { state: "failed", category: "transport" },
+      standard: { state: "failed", category: "access_refused" }, odd: { state: "failed", category: "parser_failure" },
+    } }));
+    expect(screen.getByText("4 sources did not answer")).toBeInTheDocument();
+    const details = screen.getByRole("button", { name: "Details" });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    expect(document.querySelector(".silent__reasons")).not.toBeVisible();
+    await user.click(details);
+    expect(document.querySelector(".silent__reasons")).toBeVisible();
+    const lines = [...document.querySelectorAll(".silent__reasons li")].map(line => line.textContent!.replace(/[\u2068\u2069]/g, ""));
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^noor and other: the connection failed.*your network may block it/);
+    expect(lines[1]).toMatch(/^standard: the site refused the request/);
+    expect(lines[2]).toMatch(/^odd: OneShelf couldn't read the answer/);
+    expect(document.querySelector(".silent__reasons")?.textContent).not.toMatch(/transport|access_refused|parser_failure/);
   });
 
   it("clears results and status on empty submission, and ignores late stream events", async () => {
@@ -245,7 +330,7 @@ describe("Search regressions", () => {
     let fail!: (reason: Error) => void;
     vi.spyOn(api, "post").mockImplementation(() => new Promise((yes, no) => { resolve = yes; fail = no; }));
     const { user, box } = await startSearch();
-    await user.click(screen.getByRole("button", { name: /try tapas/i }));
+    await user.click(screen.getByRole("button", { name: /^try again$/i }));
     await user.clear(box);
     await user.type(box, "two{Enter}");
     await user.clear(box);
@@ -259,11 +344,11 @@ describe("Search regressions", () => {
     vi.spyOn(api, "post").mockRejectedValueOnce(new ApiError(503, "OFFLINE", "Source unavailable"))
       .mockResolvedValueOnce({ ...COMPLETE, source_status: { tapas: { state: "done" } }, sources_failed: 0 });
     const { user } = await startSearch();
-    await user.click(screen.getByRole("button", { name: /try tapas/i }));
+    await user.click(screen.getByRole("button", { name: /^try again$/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Source unavailable/);
     expect(screen.getByText("The Irregular Chronicle")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /try tapas/i }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: /try tapas/i })).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /^try again$/i }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^try again$/i })).not.toBeInTheDocument());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
@@ -271,7 +356,7 @@ describe("Search regressions", () => {
 
 describe("Search navigation and transport failures", () => {
   it("starts from a bookmarked query", () => {
-    renderWithProviders(<SearchScreen />, { route: "/search?q=irregular" });
+    renderWithProviders(<SearchScreen />, { route: "/discover?q=irregular" });
     expect(screen.getByRole("searchbox")).toHaveValue("irregular");
     expect(FakeEventSource.last!.url).toContain("q=irregular");
     expect(screen.getByRole("status")).toHaveTextContent(/loading/i);
@@ -280,8 +365,8 @@ describe("Search navigation and transport failures", () => {
   it("restores a submitted search after opening a result and going back", async () => {
     function Work() { const navigate = useNavigate(); return <button onClick={() => navigate(-1)}>Back</button>; }
     const user = userEvent.setup();
-    renderWithProviders(<Routes><Route path="/search" element={<SearchScreen />} />
-      <Route path="/works/:id" element={<Work />} /></Routes>, { route: "/search" });
+    renderWithProviders(<Routes><Route path="/discover" element={<SearchScreen />} />
+      <Route path="/works/:id" element={<Work />} /></Routes>, { route: "/discover" });
     await user.type(screen.getByRole("searchbox"), "irregular{Enter}");
     act(() => FakeEventSource.last!.emit("complete", COMPLETE));
     await user.click(screen.getByRole("link", { name: /Irregular Chronicle/i }));
@@ -328,16 +413,16 @@ describe("Source links in Search", () => {
     expect(await screen.findByText("The Irregular Chronicle")).toBeInTheDocument();
     expect(post).toHaveBeenCalledWith("/api/resolve-url", { url });
     expect(FakeEventSource.last).toBeNull();
-    expect(screen.queryByText(/sources answered/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/source|1 result/i)).not.toBeInTheDocument();
   });
 
   it("shows a link failure and can retry the same link", async () => {
     const post = vi.spyOn(api, "post")
       .mockRejectedValueOnce(new ApiError(422, "UNSUPPORTED_URL", "Enable the matching source first."))
       .mockResolvedValueOnce({ result: LOCAL.results[0] });
-    renderWithProviders(<SearchScreen />, { route: `/search?q=${encodeURIComponent(url)}` });
+    renderWithProviders(<SearchScreen />, { route: `/discover?q=${encodeURIComponent(url)}` });
     expect(await screen.findByRole("alert")).toHaveTextContent("Enable the matching source first.");
-    expect(screen.queryByText(/nothing matched/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/nothing found/i)).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: /try again/i }));
     expect(await screen.findByText("The Irregular Chronicle")).toBeInTheDocument();
     expect(post).toHaveBeenCalledTimes(2);
@@ -346,7 +431,7 @@ describe("Source links in Search", () => {
   it("ignores a late link preview after submitting a text query", async () => {
     let resolve!: (value: unknown) => void;
     vi.spyOn(api, "post").mockReturnValue(new Promise(done => { resolve = done; }));
-    renderWithProviders(<SearchScreen />, { route: `/search?q=${encodeURIComponent(url)}` });
+    renderWithProviders(<SearchScreen />, { route: `/discover?q=${encodeURIComponent(url)}` });
     const user = userEvent.setup();
     await user.clear(screen.getByRole("searchbox"));
     await user.type(screen.getByRole("searchbox"), "moon{Enter}");

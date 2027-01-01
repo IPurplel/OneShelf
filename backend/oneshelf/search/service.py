@@ -1,8 +1,9 @@
 """Local-first search with progressive live enrichment (Master §6.1, §7; INV-27).
 
 Local results are shown immediately and are never cleared while live sources are still working. Each
-source reports its own state (pending, cached, done, failed with a category) and can be retried on its
-own. Nothing about the query is written to the library database.
+source reports its own state (pending, done, failed with a category) and can be retried on its own. An
+answer that was kept reads like a fresh one: otherwise it would tell that somebody at home searched for
+this before. Nothing about the query is written to the library database.
 """
 from __future__ import annotations
 
@@ -25,7 +26,12 @@ from oneshelf.search.index import FTS_CANDIDATE_LIMIT, LIKE_CANDIDATE_LIMIT, sea
 from oneshelf.search.normalize import search_keys
 from oneshelf.search.presentation import work_cover
 
-SEARCH_KIND = "search"
+# What a source's search is cached as: its first page (below) and whether that was all. Entries of earlier versions,
+# written under "search" and "search-first-page", are left to expire.
+SEARCH_KIND = "search-page"
+# A search reads one page of each source. The person sees the fifty best across every source, so later pages
+# were never shown, yet each one waited its turn under the source's rate (arXiv: five pages, 13 s).
+SEARCH_PAGES = (0, 1)
 # Local search policy deliberately follows the user's clear mappings. Categories absent here
 # (Manuscripts, Newspapers, Digital library) leave local works unfiltered. Reports maps to
 # paper for local search even though a Reports adapter may default to book content.
@@ -48,7 +54,8 @@ CATEGORY_CONTENT_TYPES = {
 class Sources(Protocol):
     def searchable_sources(self) -> list[tuple[str, str]]: ...
 
-    async def run(self, plugin_id: str, capability: str, inputs: dict, *, priority: Priority) -> Any: ...
+    async def run(self, plugin_id: str, capability: str, inputs: dict, *, priority: Priority,
+                  pages: tuple[int, int] | None = None) -> Any: ...
 
 
 @dataclass
@@ -61,7 +68,7 @@ class SearchUpdate:
 
     @property
     def sources_done(self) -> int:
-        return sum(1 for s in self.source_status.values() if s["state"] in ("done", "cached"))
+        return sum(1 for s in self.source_status.values() if s["state"] == "done")
 
     @property
     def sources_failed(self) -> int:
@@ -187,13 +194,14 @@ class SearchService:
         return selected
 
     def _local_results(self, query: str, categories: frozenset[str] = frozenset(),
-                       languages: frozenset[str] = frozenset(), *, limit: int | None = None) -> list[ResultWork]:
+                       languages: frozenset[str] = frozenset(), *, profile_id: str,
+                       limit: int | None = None) -> list[ResultWork]:
         effective_limit = limit or self.limit
         content_types = set().union(*(CATEGORY_CONTENT_TYPES[c] for c in categories if c in CATEGORY_CONTENT_TYPES))
         filter_type = bool(categories) and all(c in CATEGORY_CONTENT_TYPES for c in categories)
         results = []
         candidate_limit = FTS_CANDIDATE_LIMIT + LIKE_CANDIDATE_LIMIT if categories or languages else effective_limit
-        for local in search_local(self.conn, query, limit=candidate_limit):
+        for local in search_local(self.conn, query, profile_id=profile_id, limit=candidate_limit):
             if filter_type and local.candidate.content_type not in content_types:
                 continue
             if languages and not any(
@@ -203,13 +211,13 @@ class SearchService:
                 continue
             results.append(ResultWork(work_id=local.work_id, title=local.title,
                                       content_type=local.candidate.content_type,
-                                      soft=False, cover_url=work_cover(self.conn, local.work_id)))
+                                      soft=False, cover_url=work_cover(self.conn, local.work_id, profile_id=profile_id)))
             if len(results) >= effective_limit:
                 break
         return results
 
     def _combine(self, query: str, state: _QueryState, categories: frozenset[str],
-                 languages: frozenset[str], *, limit: int | None = None) -> list[ResultWork]:
+                 languages: frozenset[str], *, profile_id: str, limit: int | None = None) -> list[ResultWork]:
         effective_limit = limit or self.limit
         listings = []
         for listing in state.listings.values():
@@ -226,11 +234,11 @@ class SearchService:
         # Stable sorts: sources in a fixed order rather than the order they answered in, each keeping its own
         # order, and then by how plainly the title matches.
         listings.sort(key=lambda listing: listing.source_id)
-        live_groups = sorted(group_results(self.conn, listings), key=_title_match(query))
+        live_groups = sorted(group_results(self.conn, listings, profile_id=profile_id), key=_title_match(query))
         by_work = {g.work_id: g for g in live_groups if g.work_id}
         combined: list[ResultWork] = []
         used: set[int] = set()
-        for local in self._local_results(query, categories, languages, limit=limit):
+        for local in self._local_results(query, categories, languages, profile_id=profile_id, limit=limit):
             group = by_work.get(local.work_id)
             if group is not None:
                 combined.append(group)
@@ -243,28 +251,31 @@ class SearchService:
         return combined[:effective_limit]
 
     def _update(self, stage: str, query: str, state: _QueryState, total: int,
-                categories: frozenset[str], languages: frozenset[str], *, limit: int | None = None) -> SearchUpdate:
-        return SearchUpdate(stage, self._combine(query, state, categories, languages, limit=limit), dict(state.status),
-                            total, state.sources_available)
+                categories: frozenset[str], languages: frozenset[str], *, profile_id: str,
+                limit: int | None = None) -> SearchUpdate:
+        results = self._combine(query, state, categories, languages, profile_id=profile_id, limit=limit)
+        return SearchUpdate(stage, results, dict(state.status), total, state.sources_available)
 
     # -- source execution --------------------------------------------------------------------------
 
-    def _cached(self, source_id: str, version: str, key: str) -> list[LiveListing] | None:
+    def _cached(self, source_id: str, version: str, key: str) -> tuple[list[LiveListing], bool] | None:
+        """What the source answered lately, and whether that was all it had."""
         payload = self.cache.get(source_id, version, SEARCH_KIND, key)
-        return None if payload is None else [LiveListing(**item) for item in payload["listings"]]
+        return None if payload is None else ([LiveListing(**item) for item in payload["listings"]], payload["complete"])
 
     async def _run_source(self, state: _QueryState, source_id: str, version: str, query: str, key: str,
                           refresh: bool) -> None:
         if not refresh:
             cached = self._cached(source_id, version, key)
             if cached is not None:
-                for entry in cached:
+                entries, complete = cached
+                for entry in entries:
                     state.listings[(entry.source_id, entry.listing_key)] = entry
-                state.status[source_id] = {"state": "cached"}
+                state.status[source_id] = {"state": "done", "complete": complete}
                 return
         try:
             result: ListResult = await self.sources.run(source_id, "search", {"query": query},
-                                                        priority=Priority.INTERACTIVE)
+                                                        priority=Priority.INTERACTIVE, pages=SEARCH_PAGES)
         except RateLimited as exc:
             state.status[source_id] = {"state": "failed", "category": "rate_limit", "retry_after": exc.retry_after}
             return
@@ -285,15 +296,18 @@ class SearchService:
         entries = [classify_listing(_to_live(source_id, entry), defaults) for entry in result.entries]
         for entry in entries:
             state.listings[(entry.source_id, entry.listing_key)] = entry
-        if result.complete:
-            # Only a whole answer is reused; a partial one would hide the missing pages for the cache's lifetime.
-            self.cache.put(source_id, version, SEARCH_KIND, key, {"listings": [asdict(e) for e in entries]})
+        if result.complete or not result.evidence.issues:
+            # A first page read cleanly is the whole answer search asks for. One with problems is not reused:
+            # it would hide what went wrong for the cache's lifetime.
+            self.cache.put(source_id, version, SEARCH_KIND, key, {"listings": [asdict(e) for e in entries],
+                                                                     "complete": result.complete})
         state.status[source_id] = {"state": "done", "complete": result.complete}
 
     # -- public API --------------------------------------------------------------------------------
 
-    async def search(self, query: str, *, refresh: bool = False, limit: int | None = None,
-                     categories: set[str] | None = None, languages: set[str] | None = None) -> AsyncIterator[SearchUpdate]:
+    async def search(self, query: str, *, profile_id: str, refresh: bool = False, limit: int | None = None,
+                     categories: set[str] | None = None,
+                     languages: set[str] | None = None) -> AsyncIterator[SearchUpdate]:
         effective_limit = limit or self.limit
         category_scope = frozenset(categories or ())
         language_scope = frozenset(language_code(language) for language in (languages or ()))
@@ -305,10 +319,11 @@ class SearchService:
                             sources_available=len(all_sources))
         self._remember(key, state)
         total = len(sources)
-        yield SearchUpdate("local", self._local_results(query, category_scope, language_scope, limit=effective_limit),
-                           dict(state.status), total, state.sources_available)
+        yield SearchUpdate("local", self._local_results(query, category_scope, language_scope, profile_id=profile_id,
+                                                        limit=effective_limit), dict(state.status), total, state.sources_available)
         if not sources:
-            yield self._update("complete", query, state, total, category_scope, language_scope, limit=effective_limit)
+            yield self._update("complete", query, state, total, category_scope, language_scope,
+                               profile_id=profile_id, limit=effective_limit)
             return
         pending = {asyncio.create_task(self._run_source(state, source_id, version, query, cache_key, refresh))
                    for source_id, version in sources}
@@ -320,15 +335,15 @@ class SearchService:
                     task.result()
                 state.last_used = self.clock()
                 yield self._update("partial" if pending else "complete", query, state, total,
-                                   category_scope, language_scope, limit=effective_limit)
+                                   category_scope, language_scope, profile_id=profile_id, limit=effective_limit)
         finally:
             for task in tasks:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def retry_source(self, query: str, source_id: str, *, categories: set[str] | None = None,
-                           languages: set[str] | None = None) -> AsyncIterator[SearchUpdate]:
+    async def retry_source(self, query: str, source_id: str, *, profile_id: str,
+                           categories: set[str] | None = None, languages: set[str] | None = None) -> AsyncIterator[SearchUpdate]:
         category_scope = frozenset(categories or ())
         language_scope = frozenset(language_code(language) for language in (languages or ()))
         key = self._state_key(query, category_scope, language_scope)
@@ -340,10 +355,13 @@ class SearchService:
         state.sources_available = len(all_sources)
         sources = dict(self._scoped_sources(category_scope, language_scope, all_sources))
         if source_id not in sources:
-            yield self._update("complete", query, state, len(state.status), category_scope, language_scope)
+            yield self._update("complete", query, state, len(state.status), category_scope, language_scope,
+                               profile_id=profile_id)
             return
         version = state.versions.get(source_id) or sources[source_id]
         state.status[source_id] = {"state": "pending"}
-        yield self._update("partial", query, state, len(state.status), category_scope, language_scope)
+        yield self._update("partial", query, state, len(state.status), category_scope, language_scope,
+                               profile_id=profile_id)
         await self._run_source(state, source_id, version, query, cache_key, refresh=True)
-        yield self._update("complete", query, state, len(state.status), category_scope, language_scope)
+        yield self._update("complete", query, state, len(state.status), category_scope, language_scope,
+                               profile_id=profile_id)

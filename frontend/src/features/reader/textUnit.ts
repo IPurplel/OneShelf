@@ -1,4 +1,4 @@
-import { ApiError } from "@/api/client";
+import { ApiError, apiFetch } from "@/api/client";
 
 import { sanitiseDocument, stripTags } from "./epub";
 import type { Epub } from "./epub";
@@ -26,7 +26,7 @@ export type TextUnitPayload = {
 export type TextBook = Epub & { direction: "ltr" | "rtl" };
 
 export async function fetchTextUnit(unitId: string): Promise<TextUnitPayload> {
-  const response = await fetch(`/api/reader/units/${unitId}/text`, { credentials: "same-origin" });
+  const response = await apiFetch(`/api/reader/units/${unitId}/text`, { credentials: "same-origin" });
   const payload = await response.json().catch(() => null);
   if (!response.ok || payload === null) {
     throw new ApiError(response.status, payload?.error?.code ?? "TEXT_NOT_AVAILABLE",
@@ -35,11 +35,11 @@ export async function fetchTextUnit(unitId: string): Promise<TextUnitPayload> {
   return payload as TextUnitPayload;
 }
 
-/** A section without a heading of its own is named after its unit and place: "Chapter 7 · 2". */
+/** A section without a heading of its own is named after its unit and place: "Chapter 7 (2)". */
 function sectionTitle(payload: TextUnitPayload, index: number): string {
   const title = payload.sections[index]?.title;
   if (title) return title;
-  return payload.title ? `${payload.title} · ${index + 1}` : String(index + 1);
+  return payload.title ? `${payload.title} (${index + 1})` : String(index + 1);
 }
 
 export function textBook(payload: TextUnitPayload): TextBook {

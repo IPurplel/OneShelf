@@ -1,6 +1,5 @@
 {
  "result": "ok",
- "response": "collection",
  "data": [
   {
    "id": "0b531d71-f321-462d-b7ca-d056564bf8b3",
@@ -13,39 +12,21 @@
     "description": {
      "en": "5 friends gather to play a tabletop RPG."
     },
-    "isLocked": false,
-    "links": {},
-    "officialLinks": null,
     "originalLanguage": "en",
-    "lastVolume": "",
-    "lastChapter": "",
-    "publicationDemographic": null,
-    "status": "completed",
-    "year": 2023,
-    "contentRating": "safe",
-    "tags": [],
-    "state": "published",
-    "chapterNumbersResetOnNewVolume": false,
-    "createdAt": "2023-10-28T18:06:46+00:00",
-    "updatedAt": "2023-10-28T18:06:54+00:00",
-    "version": 2,
     "availableTranslatedLanguages": [
      "en"
-    ],
-    "latestUploadedChapter": "dc3cbd95-c448-4996-b056-0c22752a89ae"
+    ]
    },
    "relationships": [
+    {
+     "id": "bd6af85d-b5a4-4b76-a30a-879b99643ff2",
+     "type": "author"
+    },
     {
      "id": "5bfe87f2-23d9-43c1-a848-e8d22eab66cd",
      "type": "cover_art",
      "attributes": {
-      "description": "",
-      "volume": "1",
-      "fileName": "26dcf98a-8837-49b5-a911-702e964a5a54.png",
-      "locale": "en",
-      "createdAt": "2023-10-28T18:06:49+00:00",
-      "updatedAt": "2023-10-28T18:06:49+00:00",
-      "version": 1
+      "fileName": "26dcf98a-8837-49b5-a911-702e964a5a54.png"
      }
     }
    ]
@@ -66,52 +47,90 @@
      }
     ],
     "description": {
-     "ja": "目を覚ますと玉座の間にいた『俺』が見つけた一冊の魔導書『ダンジョンを造ろう』。その魔導書は混乱する俺に自身の正体が魔王であることと、己の使命を告げてきた。\n\n「世界を征服してください」\n\n本に導かれるままダンジョンを築造、人間の駆逐、世界征服――――とはいかず、俺こと魔王は平和に自給自足＆ちょっとグルメで快適な生活を模索し始めるのだが……。"
+     "ja": "目を覚ますと玉座の間にいた『俺』が見つけた一冊の魔導書『ダンジョンを造ろう』。その魔導書は混乱する俺に自身の正体が魔王であることと、己の使命を告げてきた。\n\n「世界を征服してください」\n\n本に導かれるままダンジョンを築造、人間の駆逐、世界征服――――とはいかず、俺こと魔王は平和に自給自足＆ちょっとグルメで快適な生活を模"
     },
-    "isLocked": false,
-    "links": {
-     "al": "185464",
-     "bw": "series/514583/list",
-     "mu": "yj7b40l",
-     "amz": "https://www.amazon.co.jp/dp/B0DZ3V1LR6",
-     "ebj": "https://ebookjapan.yahoo.co.jp/books/882368",
-     "raw": "https://www.comic-valkyrie.com/dungeonwotukurou/"
-    },
-    "officialLinks": null,
     "originalLanguage": "ja",
-    "lastVolume": "",
-    "lastChapter": "",
-    "publicationDemographic": "shounen",
-    "status": "ongoing",
-    "year": 2024,
-    "contentRating": "safe",
-    "tags": [],
-    "state": "published",
-    "chapterNumbersResetOnNewVolume": false,
-    "createdAt": "2025-03-16T22:18:14+00:00",
-    "updatedAt": "2025-04-06T07:16:24+00:00",
-    "version": 3,
-    "availableTranslatedLanguages": [],
-    "latestUploadedChapter": null
+    "availableTranslatedLanguages": []
    },
    "relationships": [
+    {
+     "id": "d12c4ea4-bb74-424a-a23d-682de19b3e0c",
+     "type": "author"
+    },
     {
      "id": "06ce6c21-aa48-46dc-a248-a4006b40941d",
      "type": "cover_art",
      "attributes": {
-      "description": "Volume 1 Cover from BookLive",
-      "volume": "1",
-      "fileName": "b935a272-4b35-4f04-aa56-2bda71f7ccb0.jpg",
-      "locale": "ja",
-      "createdAt": "2025-03-16T22:18:30+00:00",
-      "updatedAt": "2025-03-16T22:18:30+00:00",
-      "version": 1
+      "fileName": "b935a272-4b35-4f04-aa56-2bda71f7ccb0.jpg"
      }
+    }
+   ]
+  },
+  {
+   "id": "9985aa58-d294-4d9c-bb28-1d8bdc09cd52",
+   "type": "manga",
+   "attributes": {
+    "title": {
+     "en": "Dark Dungeon Holy Swordsman Ankoku Evil God Toumaden"
+    },
+    "altTitles": [
+     {
+      "ja-ro": "Dark Dungeon - Seikenshi Ankoku Jashin Toumaden"
+     },
+     {
+      "ja": "ダークダンジョン 聖剣士暗黒邪神討魔伝"
+     }
+    ],
+    "description": {
+     "en": "Diluge country was in danger of being invaded by monsters. Princess Lina asked for a holy swordsman to save the country. Swordsman Night Earth, who rushed there"
+    },
+    "originalLanguage": "ja",
+    "availableTranslatedLanguages": []
+   },
+   "relationships": [
+    {
+     "id": "90186798-7f31-400a-bb83-e96928867bf6",
+     "type": "author"
+    },
+    {
+     "id": "6bd57692-d199-4f5e-864f-38dfd153ba3a",
+     "type": "cover_art",
+     "attributes": {
+      "fileName": "99152868-c99d-438f-8859-48f5fc9cdba5.jpg"
+     }
+    }
+   ]
+  },
+  {
+   "id": "0297d3d8-b20d-4a5c-8bd8-25f86425ba1f",
+   "type": "manga",
+   "attributes": {
+    "title": {
+     "en": "From Cursed House to Isekai Dungeon"
+    },
+    "altTitles": [
+     {
+      "ja": "事故物件に呪われて死んだおじさん、異世界でダンジョン平定する"
+     },
+     {
+      "ja-ro": "Jiko Bukken ni Norowarete Shinda Oji-san, Isekai de Dungeon Heitei suru"
+     }
+    ],
+    "description": {
+     "en": "\"The floor plan of this dungeon looks familiar.\" \n\nI fell into a trap right as I was reaching the place of my reincarnation?! And the key to victory is my knowl"
+    },
+    "originalLanguage": "ja",
+    "availableTranslatedLanguages": []
+   },
+   "relationships": [
+    {
+     "id": "e540464e-7e73-469e-8311-4f1d79eddaf4",
+     "type": "author"
     }
    ]
   }
  ],
- "limit": 2,
+ "limit": 20,
  "offset": 0,
- "total": 258
+ "total": 4
 }

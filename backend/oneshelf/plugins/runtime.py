@@ -6,6 +6,7 @@ filesystem paths or raw session material.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import Mapping
@@ -37,6 +38,7 @@ MAX_TOTAL_ITEMS = 100_000
 PAGINATION_INPUTS = {"page", "offset"}
 # The furthest page a window may start at: far enough to browse, never a crawl of a whole site.
 MAX_WINDOW_START = 200
+PARSE_OFF_LOOP_BYTES = 64 * 1024
 CONTENT_TYPES = {"manga", "manhwa", "manhua", "comic", "book", "novel", "paper", "other"}
 UNIT_TYPES = {"chapter", "special", "extra", "prologue", "epilogue", "one_shot", "other"}
 _LANGUAGE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
@@ -75,6 +77,14 @@ class RateLimited(CapabilityError):
     def __init__(self, retry_after: float | None) -> None:
         super().__init__("rate_limit", "source rate limit reached")
         self.retry_after = retry_after
+
+
+class TrafficDeferred(RateLimited):
+    """Core itself held back background work (a cover, a prefetch) because the host is under pressure.
+
+    It is a rate limit to the caller, but it is not the source's answer, so it is never recorded against
+    the source's health.
+    """
 
 
 @dataclass(frozen=True)
@@ -215,9 +225,13 @@ def required_fields(recipe: Recipe) -> list[str]:
 
 def resolve_values(document: Any, extract) -> dict[str, Any]:
     """Document-level values a template may use; read once per page, never per item."""
+    return _first_values(document, extract.values)
+
+
+def _first_values(node: Any, specs: dict[str, Any]) -> dict[str, Any]:
     resolved: dict[str, Any] = {}
-    for name, spec in extract.values.items():
-        raw = _raw_for(document, spec)
+    for name, spec in specs.items():
+        raw = _raw_for(node, spec)
         resolved[name] = raw[0] if raw else None
     return {k: v for k, v in resolved.items() if v is not None}
 
@@ -322,8 +336,17 @@ class RecipeRuntime:
             raise AuthRequired()
         if response.status not in recipe.response.expect_status:
             category = ("server_error" if response.status >= 500 else "not_found" if response.status in (404, 410)
-                        else "unexpected_response")
+                        else "access_refused" if response.status in (401, 403) else "unexpected_response")
             raise _PageFailure(category, f"HTTP {response.status}")
+        if len(response.body) >= PARSE_OFF_LOOP_BYTES:
+            # A large page takes tens of milliseconds to parse; on a worker thread the server keeps answering.
+            document = await asyncio.to_thread(self._parse, recipe, response)
+        else:
+            document = self._parse(recipe, response)
+        return response, document
+
+    @staticmethod
+    def _parse(recipe: Recipe, response: FetchedResponse) -> Any:
         try:
             if recipe.response.format == "json":
                 document: Any = json.loads(response.body)
@@ -339,7 +362,7 @@ class RecipeRuntime:
                 document = parse_document(response.body.decode("utf-8", errors="replace"), url=response.url)
         except (ValueError, UnicodeDecodeError) as exc:
             raise _PageFailure("parser_failure", f"could not parse {recipe.response.format}: {exc}") from exc
-        return response, document
+        return document
 
     # -- extraction -----------------------------------------------------------------------------
 
@@ -499,8 +522,11 @@ class RecipeRuntime:
             page_fields = []
             for node in item_nodes:
                 position += 1
+                known = page_values
+                if recipe.extract.item_values:
+                    known = {**page_values, **_first_values(node, recipe.extract.item_values)}
                 fields = self._extract_fields(recipe, node, response.url, recipe.extract.fields, evidence.issues,
-                                              page_values, inputs=values, position=position)
+                                              known, inputs=values, position=position)
                 if text_units and isinstance(fields.get("html"), str):
                     # Sanitised here, so no caller ever holds unsanitised source markup (Master §27).
                     try:
@@ -539,6 +565,16 @@ class RecipeRuntime:
             if pagination.stop_when == "empty_items" and not item_nodes:
                 complete, evidence.stop_reason = True, "empty_page"
                 break
+            if pagination.stop_when == "no_next" and pagination.mode in ("page_number", "offset"):
+                if not item_nodes:
+                    complete, evidence.stop_reason = True, "empty_page"
+                    break
+                # Two signs, not one: no link onwards and a page that is not full. A site that changes its page
+                # markup then costs the usual extra request instead of silently cutting a long list short.
+                if (len(item_nodes) < pagination.step
+                        and not self._field(document, pagination.next, response.url, evidence.issues)):
+                    complete, evidence.stop_reason = True, "last_page"
+                    break
             if pagination.stop_when == "total_count":
                 if evidence.total_expected is None:
                     total = self._field(document, pagination.total, response.url, evidence.issues)

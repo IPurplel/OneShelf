@@ -5,14 +5,14 @@ import json
 import sys
 import time
 import zipfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from multidict import CIMultiDict
 
-from oneshelf.downloads.contract import Settings
+from oneshelf.profiles.settings import ProfileSettings
 from oneshelf.downloads.engine import DownloadEngine
 from oneshelf.net.governor import Priority, TrafficGovernor
 from oneshelf.net.http import HttpResponse
@@ -34,6 +34,13 @@ from tests.fixtures.builders import png_bytes
 from tests.fixtures.library import library  # noqa: F401
 
 
+def _request():
+    async def is_disconnected():
+        return False
+
+    return SimpleNamespace(headers={}, is_disconnected=is_disconnected)
+
+
 @pytest.fixture
 def reading(db, tmp_path):
     @asynccontextmanager
@@ -52,7 +59,7 @@ def reading(db, tmp_path):
                                      dev_hosts=server.hosts()) as service:
                 engine = DownloadEngine(db, service, manager, governor, backoff_base_seconds=1.05)
                 env = Environment(db, service, engine, server, sessions, governor, root)
-                reader = ReaderService(db, service, cache, engine, settings=Settings(db))
+                reader = ReaderService(db, service, cache, engine)
                 yield env, reader, cache
         cache.close()
         store.close()
@@ -100,7 +107,7 @@ def test_incomplete_reader_group_is_never_served_or_cached(reading, monkeypatch)
             assert cache.count() == 0
             from oneshelf.api import library as library_api
             monkeypatch.setattr(library_api, "services", lambda request: SimpleNamespace(reader=reader))
-            response = await library_api.reader_pages(None, unit)
+            response = await library_api.reader_pages(_request(), unit)
             assert response.status_code == 502
             body = json.loads(response.body)
             assert "incomplete_result" in str(body) and "pages" not in body
@@ -431,25 +438,24 @@ def test_queued_preload_is_promoted_without_refetching_when_page_turns(reading, 
     assert calls == 1 and origin == "online" and cached == 1
 
 
-def test_cache_eviction_protects_the_current_unit_and_permanent_files(reading):
+def test_eviction_leaves_the_open_unit_and_its_neighbours_and_takes_the_rest(reading):
     async def scenario():
-        async with reading(cap_bytes=300) as (env, reader, cache):
+        async with reading() as (env, reader, cache):
             await env.add_work("irregular", "The Irregular Chronicle")
-            current, other = env.unit_id("irr-1"), env.unit_id("irr-2")
-            for index in (1, 2, 3):
-                await reader.page(other, index)
-            reader.set_open_units([current])
-            for index in (1, 2, 3):
-                await reader.page(current, index)
+            # In the source's own order: prologue, 1, 2, special, 3.5, 3.
+            for key in ("irr-1", "irr-3", "irr-2"):
+                await reader.page(env.unit_id(key), 1, opened_by=FIRST)
+            await reader.page(env.unit_id("irr-1"), 1, opened_by=FIRST)         # back to the first: prologue, 1 and 2 are kept
+            cache.cap_bytes = 1
             cache.evict()
-            protected = [k for k in cache.keys() if "irr-1" in k]
-            evicted = [k for k in cache.keys() if "irr-2" in k]
-            return protected, evicted, cache.total_bytes()
+            near = sorted(key.split("|")[1] for key in cache.keys())
+            await reader.leaving_work(reader.context(env.unit_id("irr-1"))["work_id"], profile_id=FIRST)
+            cache.evict()
+            return near, cache.count(), cache.total_bytes()
 
-    protected, evicted, total = run(scenario())
-    # the open unit's pages survive even though that keeps the cache above its cap (§42)
-    assert len(protected) == 3 and evicted == []
-    assert total > 0
+    near, left, total = run(scenario())
+    # what is being read survives even though that keeps the cache above its cap (§42), until it is left
+    assert near == ["irr-1", "irr-2"] and left == 0 and total == 0
 
 
 def test_downloaded_units_are_read_locally_without_network(reading):
@@ -457,7 +463,7 @@ def test_downloaded_units_are_read_locally_without_network(reading):
         async with reading() as (env, reader, cache):
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            env.engine.enqueue([unit])
+            env.engine.enqueue([unit], profile_id=FIRST)
             await env.engine.run_until_idle()
             before = len(env.server.scenario.request_log)
             pages = await reader.pages(unit)
@@ -474,7 +480,7 @@ def test_auto_download_is_off_by_default(reading):
         async with reading() as (env, reader, cache):
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            queued = await reader.record_engagement(unit, fraction=0.9, interacted=True)
+            queued = await reader.record_engagement(unit, fraction=0.9, interacted=True, profile_id=FIRST)
             return queued, env.db.execute("SELECT count(*) FROM download_jobs").fetchone()[0]
 
     queued, jobs = run(scenario())
@@ -485,12 +491,12 @@ def test_engagement_threshold_and_genuine_interaction(reading):
     async def scenario():
         async with reading() as (env, reader, cache):
             await env.add_work("irregular", "The Irregular Chronicle")
-            reader.settings.set("global", None, "reader.auto_download.enabled", True)
+            ProfileSettings(env.db, profile_id=FIRST).set("reader.auto_download.enabled", True)
             unit = env.unit_id("irr-1")
-            below = await reader.record_engagement(unit, fraction=0.05, interacted=True)
-            without_interaction = await reader.record_engagement(unit, fraction=0.5, interacted=False)
-            triggered = await reader.record_engagement(unit, fraction=0.12, interacted=True)
-            again = await reader.record_engagement(unit, fraction=0.5, interacted=True)
+            below = await reader.record_engagement(unit, fraction=0.05, interacted=True, profile_id=FIRST)
+            without_interaction = await reader.record_engagement(unit, fraction=0.5, interacted=False, profile_id=FIRST)
+            triggered = await reader.record_engagement(unit, fraction=0.12, interacted=True, profile_id=FIRST)
+            again = await reader.record_engagement(unit, fraction=0.5, interacted=True, profile_id=FIRST)
             return below, without_interaction, triggered, again, env.db.execute(
                 "SELECT count(*) FROM download_jobs").fetchone()[0]
 
@@ -504,9 +510,9 @@ def test_read_ahead_is_bounded_and_follows_track_order(reading):
     async def scenario():
         async with reading() as (env, reader, cache):
             await env.add_work("irregular", "The Irregular Chronicle")
-            reader.settings.set("global", None, "reader.auto_download.enabled", True)
-            reader.settings.set("global", None, "reader.auto_download.mode", "current_plus_read_ahead")
-            queued = await reader.record_engagement(env.unit_id("irr-prologue"), fraction=0.2, interacted=True)
+            ProfileSettings(env.db, profile_id=FIRST).set("reader.auto_download.enabled", True)
+            ProfileSettings(env.db, profile_id=FIRST).set("reader.auto_download.mode", "current_plus_read_ahead")
+            queued = await reader.record_engagement(env.unit_id("irr-prologue"), fraction=0.2, interacted=True, profile_id=FIRST)
             keys = [env.db.execute("SELECT source_unit_key FROM reading_units WHERE id = ?", (u,)).fetchone()[0]
                     for u in queued]
             return keys
@@ -519,12 +525,12 @@ def test_leaving_the_work_cancels_unstarted_read_ahead_only(reading):
     async def scenario():
         async with reading() as (env, reader, cache):
             binding = await env.add_work("irregular", "The Irregular Chronicle")
-            reader.settings.set("global", None, "reader.auto_download.enabled", True)
-            reader.settings.set("global", None, "reader.auto_download.mode", "current_plus_read_ahead")
-            queued = await reader.record_engagement(env.unit_id("irr-prologue"), fraction=0.2, interacted=True)
+            ProfileSettings(env.db, profile_id=FIRST).set("reader.auto_download.enabled", True)
+            ProfileSettings(env.db, profile_id=FIRST).set("reader.auto_download.mode", "current_plus_read_ahead")
+            queued = await reader.record_engagement(env.unit_id("irr-prologue"), fraction=0.2, interacted=True, profile_id=FIRST)
             jobs = env.db.execute("SELECT id, reading_unit_id FROM download_jobs ORDER BY queue_position").fetchall()
             env.db.execute("UPDATE download_jobs SET state = 'DOWNLOADING' WHERE id = ?", (jobs[1]["id"],))
-            canceled = await reader.leaving_work(binding.work_id)
+            canceled = await reader.leaving_work(binding.work_id, profile_id=FIRST)
             states = {r["state"] for r in env.db.execute("SELECT state FROM download_jobs")}
             current_state = env.db.execute("SELECT state FROM download_jobs WHERE reading_unit_id = ?",
                                            (queued[0],)).fetchone()[0]
@@ -540,17 +546,17 @@ def test_progress_writes_reject_stale_tabs_but_allow_explicit_changes(reading):
         async with reading() as (env, reader, cache):
             await env.add_work("irregular", "The Irregular Chronicle")
             unit = env.unit_id("irr-1")
-            first = reader.set_progress(unit, locator={"page": 2}, fraction=0.2)
-            second = reader.set_progress(unit, locator={"page": 6}, fraction=0.6, revision=first.revision)
+            first = reader.set_progress(unit, locator={"page": 2}, fraction=0.2, profile_id=FIRST)
+            second = reader.set_progress(unit, locator={"page": 6}, fraction=0.6, revision=first.revision, profile_id=FIRST)
             stale = None
             try:
-                reader.set_progress(unit, locator={"page": 3}, fraction=0.3, revision=first.revision)
+                reader.set_progress(unit, locator={"page": 3}, fraction=0.3, revision=first.revision, profile_id=FIRST)
             except StaleProgress as exc:
                 stale = exc
-            state = reader.progress(unit)
-            reader.mark_unread(unit)
-            after_unread = reader.progress(unit)
-            auto = reader.set_progress(unit, locator={"page": 10}, fraction=0.98, revision=after_unread.revision)
+            state = reader.progress(unit, profile_id=FIRST)
+            reader.mark_unread(unit, profile_id=FIRST)
+            after_unread = reader.progress(unit, profile_id=FIRST)
+            auto = reader.set_progress(unit, locator={"page": 10}, fraction=0.98, revision=after_unread.revision, profile_id=FIRST)
             return second, stale, state, after_unread, auto
 
     second, stale, state, after_unread, auto = run(scenario())
@@ -567,7 +573,7 @@ def test_reader_stays_responsive_while_downloads_saturate_the_governor(reading):
             await env.add_work("paged", "Paged Archive", content_type="comic")
             units = [r[0] for r in env.db.execute(
                 "SELECT id FROM reading_units WHERE source_unit_key LIKE 'pg-%' ORDER BY source_order LIMIT 40")]
-            env.engine.enqueue(units)
+            env.engine.enqueue(units, profile_id=FIRST)
             downloads = asyncio.create_task(env.engine.run_until_idle(max_seconds=10))
             await asyncio.sleep(0.2)
             import time
@@ -588,6 +594,8 @@ from oneshelf.plugins.results import Evidence, ListResult
 from oneshelf.plugins.runtime import CapabilityError
 from oneshelf.reader import service as reader_module
 from oneshelf.reader.service import SourceUnavailable
+
+from ...fixtures.people import FIRST
 
 
 def page_list_requests(env, unit_key):
@@ -668,7 +676,7 @@ def test_i107_a_disabled_source_says_so_and_its_cached_pages_stay_readable(readi
             unit = env.unit_id("irr-1")
             await reader.page(unit, 1)                                     # read once, so page 1 is cached
             env.service.plugins.disable(TS)
-            fresh = ReaderService(env.db, env.service, cache, env.engine, settings=Settings(env.db))  # a restart
+            fresh = ReaderService(env.db, env.service, cache, env.engine)  # a restart
             listed = await fresh.pages(unit)
             cached = await fresh.page(unit, 1)
             with pytest.raises(SourceUnavailable):
@@ -857,10 +865,11 @@ def test_failed_public_renewal_does_not_fan_out_queued_browser_flows(reading, mo
 
 def test_reader_api_keeps_authenticated_failures_separate(monkeypatch):
     from oneshelf.api import library as library_api
+    from oneshelf.profiles.current import CurrentProfile
     from oneshelf.plugins.runtime import AuthRequired
     async def page(*args, **kwargs): raise AuthRequired()
     monkeypatch.setattr(library_api,"services",lambda request: SimpleNamespace(reader=SimpleNamespace(page=page)))
-    response = run(library_api.reader_page(None,"unit",1))
+    response = run(library_api.reader_page(_request(),"unit",1,who=CurrentProfile(FIRST, True)))
     assert response.status_code == 409
     assert json.loads(response.body)["error"]["code"] == "SESSION_REQUIRED"
 
@@ -886,3 +895,218 @@ def test_public_cooldown_prevents_expired_or_evicted_descriptor_reload(reading, 
             with pytest.raises(PageTemporarilyRefused): await reader.page(unit,2)
             assert not calls
     run(scenario())
+
+
+def test_checking_a_page_image_does_not_hold_up_other_requests(reading, monkeypatch):
+    # Every page is fully decoded to prove it is an image (10-17 ms for a real 1-2 MB manga page, measured
+    # 2026-11-09). On the event loop that stalled every request while the reader preloaded fifteen pages.
+    from oneshelf.integrity import validators
+
+    real_validate = validators._validate_image
+
+    def slow_validate(data):
+        time.sleep(0.3)
+        return real_validate(data)
+
+    monkeypatch.setattr(validators, "_validate_image", slow_validate)
+
+    async def scenario():
+        async with reading() as (env, reader, cache):
+            await env.add_work("irregular", "The Irregular Chronicle")
+            unit = env.unit_id("irr-1")
+            await reader.pages(unit)
+            gaps, done = [], asyncio.Event()
+
+            async def ticker():
+                last = time.monotonic()
+                while not done.is_set():
+                    await asyncio.sleep(0.01)
+                    now = time.monotonic()
+                    gaps.append(now - last)
+                    last = now
+
+            tick = asyncio.create_task(ticker())
+            page = await reader.page(unit, 1)
+            done.set()
+            await tick
+            return page, max(gaps)
+
+    page, worst_gap = run(scenario())
+    assert page.data[:8] == b"\x89PNG\r\n\x1a\n" and worst_gap < 0.15
+
+
+def test_a_unit_read_before_reopens_from_its_kept_page_list_and_refreshes_in_the_background(reading, monkeypatch):
+    """PERFORMANCE_STUDY §3.3: after the in-memory list expires, the kept list opens the unit at once."""
+    from oneshelf.net.governor import Priority
+
+    async def scenario():
+        async with reading() as (env, reader, cache):
+            await env.add_work("irregular", "The Irregular Chronicle")
+            unit = env.unit_id("irr-1")
+            await reader.page(unit, 1)
+            reader._descriptors.clear()                    # a restart, some hours later
+            cache.clock = lambda: time.time() + 3 * 3600
+            original = env.service.run
+            priorities = []
+            gate = asyncio.Event()
+
+            async def watched(source, capability, inputs, *, priority, **kwargs):
+                priorities.append(priority)
+                await gate.wait()                          # the source is slow: the reader must not wait for it
+                return await original(source, capability, inputs, priority=priority, **kwargs)
+
+            monkeypatch.setattr(env.service, "run", watched)
+            page = await asyncio.wait_for(reader.page(unit, 1), timeout=1)
+            gate.set()
+            await asyncio.gather(*reader._background)
+            again = await reader.page(unit, 1)              # within the TTL: no second background request
+            return page.origin, again.origin, priorities
+    origin, again, priorities = run(scenario())
+    assert origin == again == "cache"
+    assert priorities == [Priority.READ_AHEAD]
+
+
+def test_an_expired_link_still_renews_the_page_list_in_the_foreground(reading, monkeypatch):
+    async def scenario():
+        async with reading() as (env, reader, cache):
+            await env.add_work("irregular", "The Irregular Chronicle")
+            unit = env.unit_id("irr-1")
+            listed = await reader._online_descriptors(unit)
+            calls = []
+            original = env.service.run
+
+            async def watched(source, capability, inputs, *, priority, **kwargs):
+                calls.append(priority)
+                return await original(source, capability, inputs, priority=priority, **kwargs)
+
+            monkeypatch.setattr(env.service, "run", watched)
+            await reader._online_descriptors(unit, stale=listed)
+            return calls
+    from oneshelf.net.governor import Priority
+    assert run(scenario()) == [Priority.READER]
+
+
+# -- the path of one page: what is kept, what is given up, and what the browser already has --------------------
+
+def test_a_page_the_cache_cannot_keep_is_shown_all_the_same(reading, monkeypatch):
+    async def scenario():
+        async with reading() as (env, reader, cache):
+            await env.add_work("irregular", "The Irregular Chronicle")
+
+            def full(*args, **kwargs):
+                raise OSError(28, "No space left on device")
+
+            monkeypatch.setattr(cache, "put", full)
+            return await reader.page(env.unit_id("irr-1"), 1), cache.count()
+
+    page, kept = run(scenario())
+    assert page.origin == "online" and page.data and page.etag is None and kept == 0
+
+
+def test_a_page_that_has_arrived_is_kept_though_its_reader_left_while_it_was_checked(reading, monkeypatch):
+    async def scenario():
+        async with reading() as (env, reader, cache):
+            await env.add_work("irregular", "The Irregular Chronicle")
+            unit = env.unit_id("irr-1")
+            await reader.pages(unit)
+            checking, checked = asyncio.Event(), asyncio.Event()
+
+            async def slow_check(data):
+                checking.set()
+                await checked.wait()
+
+            monkeypatch.setattr(reader_module, "validate_image_off_loop", slow_check)
+            preload = asyncio.create_task(reader.page(unit, 1, prefetch=True))
+            await checking.wait()
+            preload.cancel()
+            await asyncio.sleep(0.3)                             # past the hand-over window
+            checked.set()
+            while reader._page_fetches:
+                await asyncio.sleep(0.01)
+            return cache.count(), len(image_requests(env, "irr-1"))
+
+    assert run(scenario()) == (1, 1)
+
+
+@pytest.mark.parametrize("visible, priority", [(False, Priority.READ_AHEAD), (True, Priority.READER)])
+def test_an_expired_link_is_renewed_as_urgently_as_the_page_is_wanted(reading, monkeypatch, visible, priority):
+    async def scenario():
+        async with reading() as (env, reader, cache):
+            await env.add_work("irregular", "The Irregular Chronicle")
+            unit = env.unit_id("irr-1")
+            await env.control(expiring_pages=True)
+            await reader.pages(unit)
+            await env.control(page_token=2)
+            asked, fetching, go_on = [], asyncio.Event(), asyncio.Event()
+            run_, fetch = env.service.run, env.service.fetch_resource
+
+            async def listed(*args, priority, **kwargs):
+                asked.append(priority)
+                return await run_(*args, priority=priority, **kwargs)
+
+            async def fetched(*args, **kwargs):
+                fetching.set()
+                await go_on.wait()
+                return await fetch(*args, **kwargs)
+
+            monkeypatch.setattr(env.service, "run", listed)
+            monkeypatch.setattr(env.service, "fetch_resource", fetched)
+            waiting = [asyncio.create_task(reader.page(unit, 1, prefetch=True))]
+            await fetching.wait()
+            if visible:                                      # the page turns while the preload is on its way
+                waiting.append(asyncio.create_task(reader.page(unit, 1)))
+                while not next(iter(reader._page_fetches.values())).visible:
+                    await asyncio.sleep(0)
+            go_on.set()
+            await asyncio.gather(*waiting)
+            return asked
+
+    assert run(scenario()) == [priority]
+
+
+def test_an_old_page_list_is_asked_for_again_after_the_page_being_opened(reading, monkeypatch):
+    async def scenario():
+        async with reading() as (env, reader, cache):
+            await env.add_work("irregular", "The Irregular Chronicle")
+            unit = env.unit_id("irr-1")
+            await reader.pages(unit)
+            monkeypatch.setattr(reader_module, "DESCRIPTOR_TTL_SECONDS", 0)
+            monkeypatch.setattr(reader_module, "REVALIDATE_AFTER_SECONDS", 0.2)
+            again = ReaderService(env.db, env.service, cache, None)
+            seen = len(env.server.scenario.request_log)
+            await again.pages(unit)
+            monkeypatch.setattr(reader_module, "DESCRIPTOR_TTL_SECONDS", 1800)
+            await again.page(unit, 1)
+            await asyncio.gather(*again._background)
+            return ["image" if "/img/" in r else "list" for r in env.server.scenario.request_log[seen:]]
+
+    assert run(scenario()) == ["image", "list"]
+
+
+def test_saving_progress_does_not_hold_up_the_pages_and_still_refuses_a_stale_tab(reading, monkeypatch):
+    from oneshelf.db.connection import transaction
+
+    @contextmanager
+    def slow_disk(conn):
+        with transaction(conn):
+            yield conn
+            time.sleep(0.3)                                  # the flush of a busy disk
+
+    async def scenario():
+        async with reading() as (env, reader, cache):
+            await env.add_work("irregular", "The Irregular Chronicle")
+            unit = env.unit_id("irr-1")
+            await reader.page(unit, 1)
+            monkeypatch.setattr(reader_module, "transaction", slow_disk)
+            started = time.monotonic()
+            tabs = [asyncio.create_task(reader.save_progress(unit, locator={"page": page}, fraction=0.2, revision=0, profile_id=FIRST))
+                    for page in (2, 3)]
+            await asyncio.sleep(0.05)                        # both are being written now
+            page = await reader.page(unit, 1)
+            waited = time.monotonic() - started
+            return page.origin, waited, await asyncio.gather(*tabs, return_exceptions=True), reader.progress(unit, profile_id=FIRST)
+
+    origin, waited, saved, state = run(scenario())
+    assert origin == "cache" and waited < 0.25
+    assert sorted(type(result).__name__ for result in saved) == ["ProgressState", "StaleProgress"]
+    assert state.revision == 1

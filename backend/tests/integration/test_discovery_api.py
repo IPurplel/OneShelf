@@ -89,10 +89,11 @@ def test_search_streams_local_then_live_results(live):
 
 def test_search_uses_cache_on_the_second_call_and_refresh_bypasses_it(live):
     client, server = live
-    client.get("/api/search?q=chronicle")
+    first = sse_events(client.get("/api/search?q=chronicle"))[-1][1]
     before = len([r for r in server.scenario.request_log if r.startswith("testsource.example/search")])
     cached = sse_events(client.get("/api/search?q=chronicle"))[-1][1]
-    assert cached["source_status"][TS]["state"] == "cached"
+    # It reads like the first: "cached" would say that somebody at home searched for this before.
+    assert cached == first and first["source_status"][TS]["state"] == "done"
     assert len([r for r in server.scenario.request_log if r.startswith("testsource.example/search")]) == before
     refreshed = sse_events(client.get("/api/search?q=chronicle&refresh=true"))[-1][1]
     assert refreshed["source_status"][TS]["state"] == "done"

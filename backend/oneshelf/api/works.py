@@ -9,10 +9,13 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
+from oneshelf.api.sources import positions_saved
 from oneshelf.library import overrides
+from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.search.presentation import work_cover
 
 router = APIRouter(prefix="/api")
@@ -52,16 +55,17 @@ def _download_state(engine_state: str | None) -> str | None:
     return "failed" if engine_state == "FAILED" else None
 
 
-def _units(conn: sqlite3.Connection, track_id: str) -> list[dict]:
+def _units(conn: sqlite3.Connection, track_id: str, profile_id: str) -> list[dict]:
     rows = conn.execute(
         "SELECT u.id, u.raw_title, u.display_title, u.unit_type, u.source_number, u.derived_number, u.user_number,"
         " u.volume, u.source_order, u.release_date, u.availability, u.url_hint,"
         " rs.read_state, rs.fraction, rs.updated_at AS read_at"
-        " FROM reading_units u LEFT JOIN reading_state rs ON rs.reading_unit_id = u.id"
-        " WHERE u.track_id = ? ORDER BY u.source_order", (track_id,)).fetchall()
+        " FROM reading_units u LEFT JOIN reading_state rs ON rs.reading_unit_id = u.id AND rs.profile_id = ?"
+        " WHERE u.track_id = ? ORDER BY u.source_order", (profile_id, track_id)).fetchall()
     new_units = {r[0] for r in conn.execute(
-        "SELECT reading_unit_id FROM release_events WHERE track_id = ? AND seen = 0"
-        " AND reading_unit_id IS NOT NULL", (track_id,))}
+        "SELECT r.reading_unit_id FROM release_events r JOIN follows f ON f.id = r.follow_id"
+        " WHERE r.track_id = ? AND r.seen = 0 AND r.reading_unit_id IS NOT NULL AND f.profile_id = ?",
+        (track_id, profile_id))}
     unit_ids = [row["id"] for row in rows]
     asset_map: dict[str, list[dict]] = {uid: [] for uid in unit_ids}
     # Each unit's latest download job, so a reload still shows what is on its way or what failed.
@@ -143,8 +147,9 @@ def _continue_unit(units: list[dict]) -> str | None:
     return unread[0]["id"] if unread else (units[-1]["id"] if units else None)
 
 
-@router.get("/works/{work_id}")
-async def work_details(request: Request, work_id: str, track_id: str | None = None):
+@router.get("/works/{work_id}", dependencies=[Depends(positions_saved)])
+async def work_details(request: Request, work_id: str, track_id: str | None = None,
+                       who: CurrentProfile = Depends(require_profile)):
     conn = services(request).conn
     work = conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()
     if work is None:
@@ -157,17 +162,20 @@ async def work_details(request: Request, work_id: str, track_id: str | None = No
                                  and services(request).source_service.supports_download(track["source_id"]))
     selected = next((t for t in tracks if t["id"] == track_id), None)
     if selected is None:
-        follow_row = conn.execute("SELECT track_id FROM follows WHERE work_id = ?", (work_id,)).fetchone()
+        follow_row = conn.execute("SELECT track_id FROM follows WHERE profile_id = ? AND work_id = ?",
+                                  (who.id, work_id)).fetchone()
         preferred = follow_row["track_id"] if follow_row else None
         selected = next((t for t in tracks if t["id"] == preferred), None) or (tracks[0] if tracks else None)
 
-    units = _units(conn, selected["id"]) if selected else []
-    shelf = conn.execute("SELECT * FROM shelf_entries WHERE work_id = ?", (work_id,)).fetchone()
-    follow = conn.execute("SELECT * FROM follows WHERE work_id = ? AND language = ?",
-                          (work_id, selected["language"])).fetchone() if selected else None
+    units = _units(conn, selected["id"], who.id) if selected else []
+    shelf = conn.execute("SELECT * FROM shelf_entries WHERE profile_id = ? AND work_id = ?",
+                         (who.id, work_id)).fetchone()
+    follow = conn.execute("SELECT * FROM follows WHERE profile_id = ? AND work_id = ? AND language = ?",
+                          (who.id, work_id, selected["language"])).fetchone() if selected else None
     aliases = [r[0] for r in conn.execute("SELECT title FROM work_aliases WHERE work_id = ?", (work_id,))]
 
-    return {
+    # Already plain values: encoded once, directly, because a work can have a thousand units.
+    return JSONResponse({
         "work": {
             "id": work["id"],
             "title": work["display_title"],
@@ -192,14 +200,15 @@ async def work_details(request: Request, work_id: str, track_id: str | None = No
             "track_id": follow["track_id"] if follow else None,
             "language": follow["language"] if follow else None,
             "last_successful_at": follow["last_successful_at"] if follow else None,
+            "auto_download": bool(follow["auto_download"]) if follow else False,
         },
         "tracks": tracks,
         "selected_track_id": selected["id"] if selected else None,
         # Presentation only (INV-28): the selected track's listing cover, as a same-origin path.
-        "cover_url": work_cover(conn, work_id, selected["id"] if selected else None),
+        "cover_url": work_cover(conn, work_id, selected["id"] if selected else None, profile_id=who.id),
         "units": units,
         "continue_unit_id": _continue_unit(units),
-    }
+    })
 
 
 class WorkPatch(BaseModel):
@@ -221,7 +230,8 @@ def _given(body: BaseModel, name: str):
 
 
 @router.patch("/works/{work_id}")
-async def correct_work(request: Request, work_id: str, body: WorkPatch):
+async def correct_work(request: Request, work_id: str, body: WorkPatch,
+                       who: CurrentProfile = Depends(require_profile)):
     """Master §9.2: the user's classification and title win over source and plugin values."""
     try:
         overrides.set_work(services(request).conn, work_id, content_type=_given(body, "content_type"),
@@ -230,11 +240,12 @@ async def correct_work(request: Request, work_id: str, body: WorkPatch):
         return error(404, "WORK_NOT_FOUND", str(exc))
     except overrides.OverrideError as exc:
         return error(422, "INVALID_CORRECTION", str(exc))
-    return await work_details(request, work_id)
+    return await work_details(request, work_id, who=who)
 
 
 @router.patch("/reading-units/{unit_id}")
-async def correct_unit(request: Request, unit_id: str, body: UnitPatch):
+async def correct_unit(request: Request, unit_id: str, body: UnitPatch,
+                       who: CurrentProfile = Depends(require_profile)):
     """Master §4.4: a user correction overrides source and derived numbering, title and type."""
     conn = services(request).conn
     try:
@@ -246,7 +257,7 @@ async def correct_unit(request: Request, unit_id: str, body: UnitPatch):
         return error(422, "INVALID_CORRECTION", str(exc))
     work_id = conn.execute("SELECT t.work_id FROM reading_units u JOIN source_tracks t ON t.id = u.track_id"
                            " WHERE u.id = ?", (unit_id,)).fetchone()[0]
-    return await work_details(request, work_id)
+    return await work_details(request, work_id, who=who)
 
 
 @router.get("/maintenance/reclassification")

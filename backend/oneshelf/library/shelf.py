@@ -7,14 +7,23 @@ and reading progress. Completed stays Completed when new releases appear (§5.6)
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from oneshelf.db.connection import transaction
-from oneshelf.search.presentation import work_cover, work_covers
+from oneshelf.search.presentation import work_covers
 from oneshelf.domain.clock import utcnow_iso
+from oneshelf.follow.service import fresh_works
+from oneshelf.library.places import Place, readings_of
 from oneshelf.search.index import search_local
 from oneshelf.storage.paths import PathSafetyError, delete_managed_file
 from oneshelf.storage.roots import get_root
+
+# Joined in this order on purpose: from the Work's chapters to their states. Left to choose, SQLite takes "everything
+# this person has read" for a small set and goes through it once per Work.
+WORK_STATES = ("source_tracks t CROSS JOIN reading_units u ON u.track_id = t.id"
+               " CROSS JOIN reading_state rs ON rs.reading_unit_id = u.id")
+STARTED = (f"SELECT 1 FROM {WORK_STATES} WHERE t.work_id = s.work_id AND rs.profile_id = s.profile_id"
+           " AND rs.read_state IN ('partial', 'read')")
 
 VIEWS = ("all", "saved", "reading", "completed", "favorites", "pinned", "downloaded")
 
@@ -39,6 +48,17 @@ class ShelfEntry:
     total_bytes: int = 0
     content_type: str | None = None
     downloaded_units: int = 0
+    place: Place | None = None
+    new_chapters: int = 0
+    newest_chapter_at: str | None = None
+    tag_ids: list[str] = field(default_factory=list)
+
+
+def put_on_shelf(conn: sqlite3.Connection, work_id: str, profile_id: str, now: str) -> None:
+    """Idempotent, for whoever already holds a transaction. Not `INSERT OR IGNORE`: that would also pass over a
+    missing owner in silence."""
+    conn.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES (?, ?, ?)"
+                 " ON CONFLICT (profile_id, work_id) DO NOTHING", (profile_id, work_id, now))
 
 
 class ShelfService:
@@ -48,49 +68,16 @@ class ShelfService:
 
     # -- queries ----------------------------------------------------------------------------------
 
-    def _entry(self, row: sqlite3.Row) -> ShelfEntry:
-        wid = row["work_id"]
-        releases = 0
-        if row["completed_at"]:
-            releases = self.conn.execute(
-                "SELECT count(*) FROM release_events WHERE work_id = ? AND detected_at > ?",
-                (wid, row["completed_at"])).fetchone()[0]
-        last_read = self.conn.execute(
-            "SELECT max(rs.updated_at) FROM reading_state rs"
-            " JOIN reading_units u ON u.id = rs.reading_unit_id"
-            " JOIN source_tracks t ON t.id = u.track_id"
-            " WHERE t.work_id = ? AND rs.read_state != 'unread'", (wid,)).fetchone()[0]
-        progress = self.conn.execute(
-            "SELECT count(CASE WHEN rs.read_state = 'read' THEN 1 END),"
-            " count(*) FROM reading_units u"
-            " JOIN source_tracks t ON t.id = u.track_id"
-            " LEFT JOIN reading_state rs ON rs.reading_unit_id = u.id"
-            " WHERE t.work_id = ?", (wid,)).fetchone()
-        read_fraction = (progress[0] / progress[1]) if progress[1] > 0 else 0.0
-        total_bytes = self.conn.execute(
-            "SELECT coalesce(sum(a.size_bytes), 0) FROM assets a"
-            " JOIN reading_units u ON u.id = a.reading_unit_id"
-            " JOIN source_tracks t ON t.id = u.track_id"
-            " WHERE t.work_id = ?", (wid,)).fetchone()[0]
-        downloaded = self.conn.execute(
-            "SELECT count(DISTINCT a.reading_unit_id) FROM assets a"
-            " JOIN reading_units u ON u.id = a.reading_unit_id"
-            " JOIN source_tracks t ON t.id = u.track_id"
-            " WHERE t.work_id = ? AND a.integrity = 'ok'", (wid,)).fetchone()[0]
-        return ShelfEntry(wid, row["display_title"], row["added_at"], bool(row["is_favorite"]),
-                          bool(row["is_pinned"]), row["completed_at"], releases, work_cover(self.conn, wid),
-                          last_read, read_fraction, total_bytes, _content_type(row), downloaded)
-
-    def _row(self, work_id: str) -> sqlite3.Row | None:
+    def _row(self, work_id: str, profile_id: str) -> sqlite3.Row | None:
         return self.conn.execute(
             "SELECT s.*, w.display_title, w.content_type FROM shelf_entries s JOIN works w ON w.id = s.work_id"
-            " WHERE s.work_id = ?", (work_id,)).fetchone()
+            " WHERE s.profile_id = ? AND s.work_id = ?", (profile_id, work_id)).fetchone()
 
-    def get(self, work_id: str) -> ShelfEntry | None:
-        row = self._row(work_id)
-        return self._entry(row) if row else None
+    def get(self, work_id: str, *, profile_id: str) -> ShelfEntry | None:
+        row = self._row(work_id, profile_id)
+        return self._batch_entries([row], profile_id)[0] if row else None
 
-    def _batch_entries(self, rows: list[sqlite3.Row]) -> list[ShelfEntry]:
+    def _batch_entries(self, rows: list[sqlite3.Row], profile_id: str) -> list[ShelfEntry]:
         if not rows:
             return []
         work_ids = [r["work_id"] for r in rows]
@@ -102,61 +89,47 @@ class ShelfService:
             c_ids = list(completed)
             c_ph = ",".join("?" * len(c_ids))
             for ev in self.conn.execute(
-                    f"SELECT work_id, detected_at FROM release_events WHERE work_id IN ({c_ph})",
-                    c_ids).fetchall():
+                    f"SELECT r.work_id, r.detected_at FROM follows f JOIN release_events r ON r.follow_id = f.id"
+                    f" WHERE f.profile_id = ? AND r.work_id IN ({c_ph})", [profile_id, *c_ids]).fetchall():
                 if ev["detected_at"] > completed[ev["work_id"]]:
                     releases_map[ev["work_id"]] = releases_map.get(ev["work_id"], 0) + 1
 
-        last_read_map: dict[str, str | None] = {wid: None for wid in work_ids}
+        readings = readings_of(self.conn, work_ids, profile_id=profile_id)
+        fresh = {work.work_id: work for work in fresh_works(self.conn, profile_id=profile_id)}
+        tags: dict[str, list[str]] = {}
         for row in self.conn.execute(
-                f"SELECT t.work_id, max(rs.updated_at) AS last_read FROM reading_state rs"
-                f" JOIN reading_units u ON u.id = rs.reading_unit_id"
-                f" JOIN source_tracks t ON t.id = u.track_id"
-                f" WHERE t.work_id IN ({ph}) AND rs.read_state != 'unread'"
-                f" GROUP BY t.work_id", work_ids).fetchall():
-            last_read_map[row["work_id"]] = row["last_read"]
+                "SELECT wt.work_id, wt.tag_id FROM tags t JOIN work_tags wt ON wt.tag_id = t.id"
+                " WHERE t.profile_id = ? ORDER BY t.name COLLATE NOCASE", (profile_id,)).fetchall():
+            tags.setdefault(row["work_id"], []).append(row["tag_id"])
 
-        fraction_map: dict[str, float] = {wid: 0.0 for wid in work_ids}
+        bytes_map: dict[str, int] = {}
+        downloaded_map: dict[str, int] = {}
         for row in self.conn.execute(
-                f"SELECT t.work_id,"
-                f" count(CASE WHEN rs.read_state = 'read' THEN 1 END) AS read_count,"
-                f" count(*) AS total"
-                f" FROM reading_units u"
-                f" JOIN source_tracks t ON t.id = u.track_id"
-                f" LEFT JOIN reading_state rs ON rs.reading_unit_id = u.id"
-                f" WHERE t.work_id IN ({ph})"
-                f" GROUP BY t.work_id", work_ids).fetchall():
-            fraction_map[row["work_id"]] = (row["read_count"] / row["total"]) if row["total"] > 0 else 0.0
-
-        bytes_map: dict[str, int] = {wid: 0 for wid in work_ids}
-        for row in self.conn.execute(
-                f"SELECT t.work_id, coalesce(sum(a.size_bytes), 0) AS total_bytes FROM assets a"
+                f"SELECT t.work_id, coalesce(sum(a.size_bytes), 0) AS total_bytes,"
+                f" count(DISTINCT CASE WHEN a.integrity = 'ok' THEN a.reading_unit_id END) AS units"
+                f" FROM assets a"
                 f" JOIN reading_units u ON u.id = a.reading_unit_id"
                 f" JOIN source_tracks t ON t.id = u.track_id"
                 f" WHERE t.work_id IN ({ph})"
                 f" GROUP BY t.work_id", work_ids).fetchall():
             bytes_map[row["work_id"]] = row["total_bytes"]
-
-        downloaded_map: dict[str, int] = {wid: 0 for wid in work_ids}
-        for row in self.conn.execute(
-                f"SELECT t.work_id, count(DISTINCT a.reading_unit_id) AS units FROM assets a"
-                f" JOIN reading_units u ON u.id = a.reading_unit_id"
-                f" JOIN source_tracks t ON t.id = u.track_id"
-                f" WHERE t.work_id IN ({ph}) AND a.integrity = 'ok'"
-                f" GROUP BY t.work_id", work_ids).fetchall():
             downloaded_map[row["work_id"]] = row["units"]
 
-        covers = work_covers(self.conn, work_ids)
+        covers = work_covers(self.conn, work_ids, profile_id=profile_id)
 
         return [ShelfEntry(
             r["work_id"], r["display_title"], r["added_at"],
             bool(r["is_favorite"]), bool(r["is_pinned"]), r["completed_at"],
             releases_map.get(r["work_id"], 0), covers.get(r["work_id"]),
-            last_read_map.get(r["work_id"]), fraction_map.get(r["work_id"], 0.0),
+            readings[r["work_id"]].last_read_at, readings[r["work_id"]].fraction,
             bytes_map.get(r["work_id"], 0), _content_type(r), downloaded_map.get(r["work_id"], 0),
+            readings[r["work_id"]].place,
+            fresh[r["work_id"]].count if r["work_id"] in fresh else 0,
+            fresh[r["work_id"]].newest_at if r["work_id"] in fresh else None,
+            tags.get(r["work_id"], []),
         ) for r in rows]
 
-    def view(self, name: str = "all") -> list[ShelfEntry]:
+    def view(self, name: str = "all", *, profile_id: str) -> list[ShelfEntry]:
         if name not in VIEWS:
             raise ValueError(f"unknown shelf view {name!r}")
         clauses = {
@@ -164,12 +137,8 @@ class ShelfService:
             "favorites": " AND s.is_favorite = 1",
             "pinned": " AND s.is_pinned = 1",
             "completed": " AND s.completed_at IS NOT NULL",
-            "reading": " AND s.completed_at IS NULL AND EXISTS (SELECT 1 FROM reading_state rs"
-                       " JOIN reading_units u ON u.id = rs.reading_unit_id JOIN source_tracks t ON t.id = u.track_id"
-                       " WHERE t.work_id = s.work_id AND rs.read_state IN ('partial', 'read'))",
-            "saved": " AND s.completed_at IS NULL AND NOT EXISTS (SELECT 1 FROM reading_state rs"
-                     " JOIN reading_units u ON u.id = rs.reading_unit_id JOIN source_tracks t ON t.id = u.track_id"
-                     " WHERE t.work_id = s.work_id AND rs.read_state IN ('partial', 'read'))",
+            "reading": f" AND s.completed_at IS NULL AND EXISTS ({STARTED})",
+            "saved": f" AND s.completed_at IS NULL AND NOT EXISTS ({STARTED})",
             "downloaded": " AND EXISTS (SELECT 1 FROM assets a"
                           " JOIN reading_units u ON u.id = a.reading_unit_id"
                           " JOIN source_tracks t ON t.id = u.track_id"
@@ -177,48 +146,47 @@ class ShelfService:
         }[name]
         rows = self.conn.execute(
             "SELECT s.*, w.display_title, w.content_type FROM shelf_entries s JOIN works w ON w.id = s.work_id"
-            f" WHERE 1 = 1{clauses} ORDER BY s.is_pinned DESC, s.added_at DESC").fetchall()
-        return self._batch_entries(rows)
+            f" WHERE s.profile_id = ?{clauses} ORDER BY s.is_pinned DESC, s.added_at DESC", (profile_id,)).fetchall()
+        return self._batch_entries(rows, profile_id)
 
-    def search(self, query: str, *, limit: int = 50) -> list[ShelfEntry]:
+    def search(self, query: str, *, profile_id: str, limit: int = 50) -> list[ShelfEntry]:
         """Shelf search is local only: the same index and ranking, no live source requests (§22)."""
         matched_rows = []
-        for result in search_local(self.conn, query, limit=limit):
-            row = self._row(result.work_id)
+        for result in search_local(self.conn, query, profile_id=profile_id, limit=limit):
+            row = self._row(result.work_id, profile_id)
             if row is not None:
                 matched_rows.append(row)
-        return self._batch_entries(matched_rows)
+        return self._batch_entries(matched_rows, profile_id)
 
     # -- mutations --------------------------------------------------------------------------------
 
-    def _emit(self, event: str, payload: dict) -> None:
+    def _emit(self, event: str, payload: dict, *, profile_id: str | None) -> None:
         if self.events is not None:
-            self.events.publish(event, payload)
+            self.events.publish(event, payload, profile_id=profile_id)
 
-    def add(self, work_id: str) -> ShelfEntry:
-        with transaction(self.conn):
-            self.conn.execute("INSERT OR IGNORE INTO shelf_entries (work_id, added_at) VALUES (?, ?)",
-                              (work_id, utcnow_iso()))
-        self._emit("shelf.changed", {"work_id": work_id, "action": "added"})
-        entry = self.get(work_id)
-        if entry is None:
+    def add(self, work_id: str, *, profile_id: str) -> ShelfEntry:
+        if self.conn.execute("SELECT 1 FROM works WHERE id = ?", (work_id,)).fetchone() is None:
             raise ValueError(f"unknown work {work_id}")
-        return entry
-
-    def _set_flag(self, work_id: str, column: str, value) -> ShelfEntry:
         with transaction(self.conn):
-            self.conn.execute(f"UPDATE shelf_entries SET {column} = ? WHERE work_id = ?", (value, work_id))
-        self._emit("shelf.changed", {"work_id": work_id, "action": column})
-        return self.get(work_id)
+            put_on_shelf(self.conn, work_id, profile_id, utcnow_iso())
+        self._emit("shelf.changed", {"work_id": work_id, "action": "added"}, profile_id=profile_id)
+        return self.get(work_id, profile_id=profile_id)
 
-    def set_favorite(self, work_id: str, value: bool) -> ShelfEntry:
-        return self._set_flag(work_id, "is_favorite", int(value))
+    def _set_flag(self, work_id: str, column: str, value, profile_id: str) -> ShelfEntry:
+        with transaction(self.conn):
+            self.conn.execute(f"UPDATE shelf_entries SET {column} = ? WHERE profile_id = ? AND work_id = ?",
+                              (value, profile_id, work_id))
+        self._emit("shelf.changed", {"work_id": work_id, "action": column}, profile_id=profile_id)
+        return self.get(work_id, profile_id=profile_id)
 
-    def set_pinned(self, work_id: str, value: bool) -> ShelfEntry:
-        return self._set_flag(work_id, "is_pinned", int(value))
+    def set_favorite(self, work_id: str, value: bool, *, profile_id: str) -> ShelfEntry:
+        return self._set_flag(work_id, "is_favorite", int(value), profile_id)
 
-    def set_completed(self, work_id: str, value: bool) -> ShelfEntry:
-        return self._set_flag(work_id, "completed_at", utcnow_iso() if value else None)
+    def set_pinned(self, work_id: str, value: bool, *, profile_id: str) -> ShelfEntry:
+        return self._set_flag(work_id, "is_pinned", int(value), profile_id)
+
+    def set_completed(self, work_id: str, value: bool, *, profile_id: str) -> ShelfEntry:
+        return self._set_flag(work_id, "completed_at", utcnow_iso() if value else None, profile_id)
 
     # -- removal ----------------------------------------------------------------------------------
 
@@ -227,16 +195,23 @@ class ShelfService:
             "SELECT a.* FROM assets a JOIN reading_units u ON u.id = a.reading_unit_id"
             " JOIN source_tracks t ON t.id = u.track_id WHERE t.work_id = ?", (work_id,)).fetchall()
 
-    def removal_summary(self, work_id: str) -> dict:
-        """What a destructive dialog must state before removing (§47)."""
+    def removal_summary(self, work_id: str, *, profile_id: str, may_delete_files: bool = False) -> dict:
+        """What a destructive dialog must state before removing (§47).
+
+        The files are everybody's: whoever may delete them is told how many other people have this Work on their
+        shelf, never who. Nobody else is, and nobody while there is no file to delete, or the question would be a
+        way to look into another's shelf.
+        """
         assets = self._assets(work_id)
         progress = self.conn.execute(
-            "SELECT count(*) FROM reading_state rs JOIN reading_units u ON u.id = rs.reading_unit_id"
-            " JOIN source_tracks t ON t.id = u.track_id WHERE t.work_id = ? AND rs.read_state != 'unread'",
-            (work_id,)).fetchone()[0]
-        followed = self.conn.execute("SELECT count(*) FROM follows WHERE work_id = ?", (work_id,)).fetchone()[0]
+            f"SELECT count(*) FROM {WORK_STATES} WHERE rs.profile_id = ? AND t.work_id = ?"
+            " AND rs.read_state != 'unread'", (profile_id, work_id)).fetchone()[0]
+        followed = self.conn.execute("SELECT count(*) FROM follows WHERE profile_id = ? AND work_id = ?",
+                                     (profile_id, work_id)).fetchone()[0]
+        others = self.conn.execute("SELECT count(*) FROM shelf_entries WHERE work_id = ? AND profile_id != ?",
+                                   (work_id, profile_id)).fetchone()[0] if may_delete_files and assets else None
         return {"work_id": work_id, "files": len(assets), "bytes": sum(a["size_bytes"] for a in assets),
-                "has_progress": progress > 0, "is_followed": followed > 0}
+                "has_progress": progress > 0, "is_followed": followed > 0, "others_with_it": others}
 
     def delete_files(self, work_id: str) -> int:
         """Deletes managed files only: Shelf, Follow and progress stay (§23, INV-10).
@@ -280,14 +255,17 @@ class ShelfService:
             removed += 1
             freed += asset["size_bytes"]
         if removed:
-            self._emit("shelf.changed", {"work_id": work_id, "action": "files_deleted", "files": removed})
+            # Everybody's screens have to read again; which work it was is not everybody's to know.
+            self._emit("shelf.changed", {"action": "files_deleted", "files": removed}, profile_id=None)
         return removed, freed
 
-    def remove(self, work_id: str, *, delete_files: bool = False) -> dict:
-        summary = self.removal_summary(work_id)
+    def remove(self, work_id: str, *, profile_id: str, delete_files: bool = False) -> dict:
+        """From this person's shelf. `delete_files` removes the household's copies too: the caller has checked
+        that this person may."""
+        summary = self.removal_summary(work_id, profile_id=profile_id, may_delete_files=delete_files)
         if delete_files:
             summary["deleted_files"] = self.delete_files(work_id)
         with transaction(self.conn):
-            self.conn.execute("DELETE FROM shelf_entries WHERE work_id = ?", (work_id,))
-        self._emit("shelf.changed", {"work_id": work_id, "action": "removed"})
+            self.conn.execute("DELETE FROM shelf_entries WHERE profile_id = ? AND work_id = ?", (profile_id, work_id))
+        self._emit("shelf.changed", {"work_id": work_id, "action": "removed"}, profile_id=profile_id)
         return summary

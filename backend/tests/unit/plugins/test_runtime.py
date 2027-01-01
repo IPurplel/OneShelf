@@ -573,3 +573,87 @@ def test_a_list_that_only_links_forward_cannot_start_in_the_middle(tmp_path):
     with pytest.raises(CapabilityError) as raised:
         asyncio.run(runtime.run("search", {"query": "moon"}, pages=(1, 1)))
     assert raised.value.category == "unsupported"
+
+
+# -- a page that says it is the last one (API 1.5) ----------------------------------------------------------
+
+def last_page_package(tmp_path, *, api="1.5", **pagination):
+    recipes = copy.deepcopy(RECIPES)
+    recipes["search"]["pagination"] = {"mode": "page_number", "start": 1, "max_pages": 5, "step": 2,
+                                       "stop_when": "no_next", "next": {"css": "a.next::attr(href)"}, **pagination}
+    return package(tmp_path, manifest={**copy.deepcopy(MANIFEST), "api": api}, recipes=recipes)
+
+
+NEXT = "<a class='next' href='/search?page=2'>2</a>"
+
+
+def test_the_last_page_ends_a_numbered_list_without_asking_for_an_empty_one(tmp_path):
+    fetcher = MemoryFetcher({S + "1": (200, search_page(("Moon", 1), ("Moonlight", 2)) + NEXT),
+                             S + "2": (200, search_page(("Moonrise", 3)))})
+    result = run(RecipeRuntime(last_page_package(tmp_path), fetcher), "search", query="moon", page=1)
+    assert len(result.entries) == 3 and result.complete
+    assert result.evidence.stop_reason == "last_page"
+    assert [r.url for r in fetcher.requests] == [S + "1", S + "2"]
+
+
+def test_a_full_page_without_a_next_link_is_not_believed_to_be_the_last(tmp_path):
+    """The site renamed its page links: the list costs one more request, it is not cut short."""
+    fetcher = MemoryFetcher({S + "1": (200, search_page(("Moon", 1), ("Moonlight", 2))),
+                             S + "2": (200, search_page(("Moonrise", 3), ("Moonset", 4))),
+                             S + "3": (200, search_page())})
+    result = run(RecipeRuntime(last_page_package(tmp_path), fetcher), "search", query="moon", page=1)
+    assert len(result.entries) == 4 and result.complete
+    assert result.evidence.stop_reason == "empty_page" and len(fetcher.requests) == 3
+
+
+def test_a_short_page_with_a_next_link_goes_on(tmp_path):
+    fetcher = MemoryFetcher({S + "1": (200, search_page(("Moon", 1)) + NEXT), S + "2": (200, search_page())})
+    result = run(RecipeRuntime(last_page_package(tmp_path), fetcher), "search", query="moon", page=1)
+    assert len(fetcher.requests) == 2 and result.evidence.stop_reason == "empty_page"
+
+
+def test_a_numbered_list_that_ends_on_its_last_page_needs_api_15_and_a_page_size(tmp_path):
+    from oneshelf.plugins.package import PackageError
+    with pytest.raises(PackageError, match="needs api '1.5'"):
+        last_page_package(tmp_path, api="1.4")
+    with pytest.raises(PackageError, match="step"):
+        last_page_package(tmp_path, step=None)
+    with pytest.raises(PackageError, match="next selector"):
+        last_page_package(tmp_path, next=None)
+
+
+# -- values of one item (API 1.5) -----------------------------------------------------------------------------
+
+def item_values_package(tmp_path, *, api="1.5", **extract):
+    recipes = copy.deepcopy(RECIPES)
+    recipes["search"]["extract"].update({"item_values": {"slug": {"css": "a::attr(href)"}, "art": {"css": "img::attr(alt)"}}},
+                                        **extract)
+    recipes["search"]["extract"]["fields"]["url"] = {"template": "https://site.example{slug}?art={art}"}
+    return package(tmp_path, manifest={**copy.deepcopy(MANIFEST), "api": api}, recipes=recipes)
+
+
+def test_a_field_may_be_composed_of_several_parts_of_its_own_item(tmp_path):
+    """Each item reads its own parts; one that lacks a part has no address, never its neighbour's or half of one."""
+    page = (search_page(("Moon", 1), ("Moonlight", 2), ("Moonrise", 3)))
+    first, second, third = page.split("</a>", 2)
+    page = first + "<img alt='x1'></a>" + second + "</a>" + third.replace("</a>", "<img alt='x3'></a>", 1)
+    fetcher = MemoryFetcher({S + "1": (200, page), S + "2": (200, search_page())})
+    entries = run(RecipeRuntime(item_values_package(tmp_path), fetcher), "search", query="moon", page=1).entries
+    assert [bool(e.url) for e in entries] == [True, False, True]
+    assert entries[0].url.endswith("?art=x1") and entries[2].url.endswith("?art=x3")
+
+
+def test_item_values_need_api_15_and_names_of_their_own(tmp_path):
+    from oneshelf.plugins.package import PackageError
+    with pytest.raises(PackageError, match="need api '1.5'"):
+        item_values_package(tmp_path, api="1.4")
+    with pytest.raises(PackageError, match="already name something else"):
+        item_values_package(tmp_path, values={"slug": {"css": "title::text"}})
+
+
+@pytest.mark.parametrize("status,category", [(401, "access_refused"), (403, "access_refused"), (404, "not_found"),
+                                             (418, "unexpected_response"), (503, "server_error")])
+def test_a_public_page_that_is_refused_says_so(tmp_path, status, category):
+    """Standard Ebooks closed its catalogue feed to non-members in 2026: a 401 on a source without accounts."""
+    result = run(RecipeRuntime(package(tmp_path), MemoryFetcher({S + "1": (status, "no")})), "search", query="moon", page=1)
+    assert [i.category for i in result.evidence.issues] == [category] and not result.complete

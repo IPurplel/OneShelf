@@ -118,7 +118,7 @@ def test_ui004_source_health_events_follow_changes_and_are_throttled():
 
     published, now = [], [0.0]
     service = SourceService.__new__(SourceService)
-    service.events = SimpleNamespace(publish=lambda event, data: published.append((event, data["source_id"])))
+    service.events = SimpleNamespace(publish=lambda event, data, *, profile_id: published.append((event, data["source_id"])))
     service.clock = lambda: now[0]
     service._health_published = {}
     for at, outcome in ((0, "success"), (5, "success"), (10, "failure"), (12, "failure"), (61, "failure"),

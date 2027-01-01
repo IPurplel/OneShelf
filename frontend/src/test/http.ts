@@ -45,6 +45,7 @@ const route = (method: string) => (path: string, payload: unknown, status?: numb
 
 export const get = route("GET");
 export const post = route("POST");
+export const put = route("PUT");
 export const del = route("DELETE");
 
 type RouteType = Route;

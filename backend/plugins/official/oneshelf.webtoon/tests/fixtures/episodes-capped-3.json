@@ -1,0 +1,17 @@
+{
+ "result": {
+  "episodeList": [
+   {
+    "episodeNo": 645,
+    "thumbnail": "/x.jpg",
+    "episodeTitle": "[Season 3] Ep. 227",
+    "viewerLink": "/en/fantasy/tower-of-god/season-3-ep-227/viewer?title_no=95&episode_no=645",
+    "exposureDateMillis": 1738454400000,
+    "displayUp": false,
+    "hasBgm": false
+   }
+  ],
+  "nextCursor": 0
+ },
+ "success": true
+}

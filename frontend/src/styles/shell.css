@@ -1,242 +1,65 @@
-.layout {
-  display: grid;
-  grid-template-columns: var(--sidebar-width) 1fr;
-  min-height: 100%;
-}
+/* The frame around every page. */
+.skip-link { position: fixed; inset-block-start: 8px; inset-inline-start: 8px; z-index: var(--z-skip); transform: translateY(-200%); }
+.skip-link:focus { transform: none; }
 
-.layout__sidebar { grid-row: 1 / -1; }
-.layout__body { display: flex; flex-direction: column; min-width: 0; }
-
-.layout__main {
-  flex: 1;
-  padding: var(--space-6) var(--space-7) var(--space-7);
-  background:
-    radial-gradient(950px 430px at 72% -170px, var(--canvas-spot), transparent 78%),
-    radial-gradient(ellipse 120% 80% at 50% 100%, rgba(168, 191, 142, 0.04), transparent 60%),
-    var(--ivory-100);
-}
-:root[data-resolved-theme="dark"] .layout__main {
-  background:
-    radial-gradient(950px 430px at 72% -170px, rgba(45, 67, 51, 0.3), transparent 78%),
-    radial-gradient(ellipse 120% 80% at 50% 100%, rgba(168, 191, 142, 0.03), transparent 60%),
-    var(--ivory-100);
-}
+.layout { min-block-size: 100dvh; display: flex; flex-direction: column; min-inline-size: 0; }
+.layout__main { flex: 1; inline-size: 100%; max-inline-size: var(--page-width); min-inline-size: 0; margin-inline: auto;
+  padding: var(--space-5) var(--page-pad) calc(60px + var(--bottombar) + env(safe-area-inset-bottom, 0px)); }
 .layout__main:focus { outline: none; }
 
-/* Sidebar: deep forest green, the logo at the top, a leaf used sparingly (§32.1). */
-.sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  padding: var(--space-6) var(--space-4) var(--space-5);
-  background:
-    radial-gradient(360px 340px at -100px -110px, rgba(168, 191, 142, 0.12), transparent 76%),
-    linear-gradient(165deg, var(--forest-800), var(--forest-900) 82%);
-  color: var(--ivory-50);
-  border-inline-end: 1px solid rgba(233, 226, 204, 0.08);
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-/* On a short window the navigation keeps its room; the decorative footer gives way first. */
-@media (max-height: 860px) {
-  .sidebar__botanical { display: none; }
-}
-@media (max-height: 720px) {
-  .sidebar__footer { display: none; }
-}
-
-.sidebar__brand { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3) var(--space-4); border-block-end: 1px solid rgba(241, 236, 225, 0.1); }
-.sidebar__leaf { color: var(--olive-300); display: flex; }
-.sidebar__name { font-size: 24px; letter-spacing: -0.02em; }
-
-/* The reference closes the sidebar with a quiet botanical mark and a house line. */
-.sidebar__footer { margin-top: auto; display: grid; justify-items: center; gap: var(--space-3); padding-bottom: var(--space-4); }
-.sidebar__botanical { inline-size: 96px; block-size: 128px; color: rgba(168, 191, 142, 0.16); }
-.sidebar__note {
-  margin: 0;
-  font-family: var(--font-display);
-  font-style: italic;
-  font-size: 14px;
-  color: rgba(241, 236, 225, 0.45);
-  text-align: center;
-  max-inline-size: 18ch;
-}
-.sidebar__rule { inline-size: 42px; block-size: 1px; background: rgba(241, 236, 225, 0.2); }
-
-.sidebar__nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
-
-.sidebar__link {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-height: 46px;
-  padding: var(--space-3) var(--space-4);
-  font-size: 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
-  color: rgba(247, 241, 228, 0.82);
-  text-decoration: none;
-  transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
-}
-.sidebar__link:hover { background: rgba(255, 255, 255, 0.065); color: var(--ivory-50); }
-.sidebar__link.is-active { color: var(--ivory-50); }
-.sidebar__indicator {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-md);
-  background: rgba(168, 191, 142, 0.2);
-  border: 1px solid rgba(168, 191, 142, 0.12);
-  pointer-events: none;
-}
-
-/* Header: controls only. No profile, no avatar (§32.2). */
-.header {
-  height: var(--header-height);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-inline: var(--space-6);
-  gap: var(--space-4);
-  background: var(--ivory-100);
-}
-.header__mobileBrand { display: none; }
-.header__mobileSection { display: none; }
-.header__spacer { flex: 1; }
-.header__promise {
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-family: var(--font-display);
-  font-style: italic;
-  font-size: 15px;
-  color: var(--ink-500);
-}
-.header__leaf { color: var(--olive-600); display: flex; }
-.header__controls { display: flex; align-items: center; gap: var(--space-2); }
-
-.header__button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: 0 var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--ink-700);
-  font: inherit;
-  cursor: pointer;
-  transition: background var(--motion-fast) var(--ease);
-}
-.header__button:hover { background: var(--surface-hover); border-color: var(--surface-border); }
-.header__button--attention { color: var(--warning-text); border-color: rgba(151, 112, 31, 0.35); }
-.header__count { font-variant-numeric: tabular-nums; font-weight: 600; }
-.header__dot {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-end: 8px;
-  width: 8px; height: 8px;
-  border-radius: 50%;
-  background: var(--olive-500);
-}
-
-.screen { min-inline-size: 0; }
-.screen__title { font-size: clamp(30px, 3.4vw, 46px); line-height: 1.16; margin: 0 0 var(--space-2); padding-block: 2px; letter-spacing: -0.028em; }
-:lang(ar) .screen__title { letter-spacing: 0; }
-.screen__subtitle { max-inline-size: 65ch; margin: 0 0 var(--space-7); color: var(--ink-500); font-size: 17px; }
-
-/* Mobile: bottom navigation, safe-area aware (§32.21). */
-.bottomnav {
-  position: fixed;
-  inset-inline: 0;
-  bottom: 0;
-  display: flex;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
-  background: var(--forest-800);
-  color: rgba(247, 241, 228, 0.9);
-  border-block-start: 1px solid rgba(241, 236, 225, 0.14);
-  box-shadow: 0 -10px 24px rgba(20, 35, 26, 0.12);
-  z-index: 5;
-}
-.bottomnav__link {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  min-height: 48px;
-  padding: var(--space-2) 2px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: var(--text-xs);
-  text-decoration: none;
-  border-radius: var(--radius-md);
-}
-.bottomnav__link span { max-inline-size: 100%; overflow-wrap: anywhere; text-align: center; }
-.bottomnav__link.is-active { color: var(--ivory-50); background: #344b37; box-shadow: inset 0 2px var(--olive-300); }
-
+.topbar { position: sticky; inset-block-start: 0; z-index: var(--z-bar); background: var(--surface); padding-block-start: env(safe-area-inset-top, 0px); }
+.topbar__row { display: flex; align-items: center; gap: var(--space-5); block-size: var(--topbar); padding-inline: var(--page-pad); }
+.brand { display: inline-flex; align-items: center; gap: 10px; min-block-size: var(--target); font-size: 19px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.brand__mark { flex: none; color: var(--pine); }
+.topbar__nav { display: flex; gap: 4px; }
+.topbar__place { display: inline-flex; align-items: center; min-block-size: var(--target); padding-inline: 16px; border-radius: var(--radius-round); color: var(--muted); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.topbar__place:hover { color: var(--ink); }
+.topbar__place[aria-current] { background: var(--pine-soft); color: var(--pine); }
+.topbar__search { flex: 1; max-inline-size: 520px; margin-inline: auto; }
+.topbar__search .field { border-color: transparent; border-radius: var(--radius-round); background: var(--ground); }
+.topbar__search .field:hover { border-color: var(--edge); }
+.topbar__gap { flex: 1; }
+/* Room for the downloads too, which come and go: the search beside them must not move. */
+.topbar__end { display: flex; align-items: center; justify-content: end; gap: 4px; min-inline-size: 144px; }
+.topbar__account[aria-current] { background: var(--pine-soft); }
+.topbar__account { display: inline-grid; place-items: center; inline-size: 48px; block-size: var(--target); border-radius: var(--radius-control); }
+.topbar .iconbutton { border-radius: 50%; }
+/* Between a tablet and a desk the search field gives way first. */
+@media (max-width: 1099px) { .topbar__row { gap: var(--space-3); } .topbar__place { padding-inline: 12px; } }
 @media (max-width: 899px) {
-  .layout { grid-template-columns: 1fr; }
-  .layout__main { padding: var(--space-4) var(--space-4) calc(var(--space-7) + 56px); }
-  .header {
-    height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
-    padding-inline: var(--space-4);
-    padding-block-start: env(safe-area-inset-top, 0px);
-  }
-  .header__spacer, .header__promise { display: none; }
-  .header__mobileBrand {
-    display: grid;
-    grid-template-columns: 23px minmax(0, 1fr);
-    column-gap: var(--space-2);
-    align-content: center;
-    min-inline-size: 0;
-    margin-inline-end: auto;
-    color: var(--forest-600);
-    font-size: 19px;
-    font-weight: 600;
-    line-height: 1.15;
-  }
-  .header__mobileLeaf { display: flex; grid-row: 1 / 3; align-self: center; color: var(--olive-700); }
-  .header__mobileSection {
-    display: block;
-    grid-column: 2;
-    color: var(--ink-500);
-    font-family: var(--font-ui);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.35;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  :root[data-resolved-theme="dark"] .header__mobileBrand { color: var(--ink-900); }
+  .topbar__end { min-inline-size: 0; margin-inline-end: -10px; }
+  /* The last button is at the edge of the screen: its number grows inwards. */
+  .topbar__end .iconbutton__count { inset-inline: auto 2px; }
 }
 
-.more__nav { display: grid; gap: var(--space-3); }
-.more__current {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding-inline: var(--space-4);
-  border: 1px solid var(--olive-500);
-  border-radius: var(--radius-md);
-  background: var(--ivory-100);
-  color: var(--ink-900);
-  font-weight: 600;
-}
-.more__currentHint {
-  margin-inline-start: auto;
-  color: var(--ink-500);
-  font-size: 13px;
-  font-weight: 400;
-}
+.bottomtabs { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: var(--z-bar); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--surface); border-block-start: 1px solid var(--line); padding-block-end: env(safe-area-inset-bottom, 0px); }
+.bottomtabs__tab { display: grid; justify-items: center; align-content: center; gap: 2px; min-block-size: calc(var(--bottombar) - 1px); color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.5; text-decoration: none; }
+.bottomtabs__tab > span { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bottomtabs__tab[aria-current] { color: var(--pine); font-weight: 600; }
+.bottomtabs__tab:focus-visible { outline-offset: -4px; }
+
+.offline { padding: 10px var(--page-pad); background: var(--ink); color: var(--ground); text-align: center; }
+
+/* Every page: its name, one quiet line under it at most, then what it holds. */
+.screen { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-5); min-inline-size: 0; }
+.screen__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.screen__title { font-size: var(--text-xl); min-inline-size: 0; }
+.screen__subtitle { color: var(--muted); max-inline-size: 65ch; }
+.screen > .screen__title + .screen__subtitle { margin-block-start: -18px; }
+.screen__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-inline-start: auto; }
+.screen__back { display: inline-flex; align-items: center; gap: var(--space-2); min-block-size: var(--target); justify-self: start; color: var(--pine); font-weight: 500; text-decoration: none; }
+[dir="rtl"] .icon--flip { transform: scaleX(-1); }
+/* A page of words and controls is not stretched across a desk. */
+.screen--narrow { inline-size: min(100%, 760px); margin-inline: auto; }
+
+/* Places behind your book: each line is a way in. */
+.links { border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
+.links__link { display: flex; align-items: center; gap: var(--space-4); inline-size: 100%; min-block-size: 58px; padding: 8px 20px; text-decoration: none; text-align: start; }
+.links > * + * > .links__link { border-block-start: 1px solid var(--line); }
+.links__link > span { overflow-wrap: break-word; }
+.links__link > svg { flex: none; color: var(--muted); }
+.links__link > svg:last-child { margin-inline-start: auto; }
+.links__link:focus-visible { outline-offset: -4px; }
+@media (hover: hover) { .links__link:hover { background: var(--hover); } }
+.links__note { display: block; color: var(--muted); font-size: var(--text-s); }

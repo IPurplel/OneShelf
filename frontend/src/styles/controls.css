@@ -1,0 +1,154 @@
+/* Buttons. `.button` alone is the quiet one; one `--primary` per screen leads. */
+.button {
+  /* It never gives up room word by word; a name too long for the line wraps inside it. */
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); flex-shrink: 0; max-inline-size: 100%;
+  min-block-size: var(--target); padding: 6px 18px;
+  border-radius: var(--radius-control); background: var(--sunken); color: var(--ink);
+  font-weight: 500; line-height: 1.35; text-align: center; text-decoration: none; cursor: pointer;
+  transition: background-color var(--quick), opacity var(--quick);
+}
+.button > svg, .chip > svg { flex: none; }
+.button--large { min-block-size: 48px; padding-inline: 24px; }
+.button--wide { inline-size: 100%; }
+.button--primary { background: var(--pine); color: var(--on-pine); }
+.button--danger { background: var(--danger); color: var(--on-danger); }
+.button--ghost { background: transparent; color: var(--pine); }
+.button[aria-pressed="true"] { background: var(--pine-soft); color: var(--pine); }
+/* On a white panel the quiet button keeps its own ground. */
+@media (hover: hover) {
+  .button:hover:not(:disabled) { background: color-mix(in srgb, var(--sunken), var(--ink) 8%); }
+  .button--primary:hover:not(:disabled) { background: var(--pine-hover); }
+  .button--danger:hover:not(:disabled) { background: var(--danger-hover); }
+  .button--ghost:hover:not(:disabled) { background: var(--hover); }
+  .button[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--pine-soft), var(--pine) 12%); }
+}
+.button:active:not(:disabled), .chip:active:not(:disabled), .iconbutton:active:not(:disabled) { opacity: 0.8; }
+/* Unavailable for now, but still holding the focus: a button that counts down. */
+.button:disabled, .chip:disabled, .iconbutton:disabled, .button[aria-disabled="true"]:not([aria-busy]) { opacity: 0.55; cursor: default; }
+/* Working: the words stay, so the button keeps its size, and a small ring says it was heard. */
+.button[aria-busy="true"]::after, .iconbutton[aria-busy="true"]::after {
+  content: ""; flex: none; inline-size: 14px; block-size: 14px; border: 2px solid; border-block-start-color: transparent;
+  border-radius: 50%; animation: turn 800ms linear infinite;
+}
+.iconbutton[aria-busy="true"] > svg { display: none; }
+@keyframes turn { to { transform: rotate(1turn); } }
+
+.iconbutton {
+  position: relative; display: inline-grid; place-items: center; flex: none;
+  inline-size: var(--target); block-size: var(--target);
+  border-radius: var(--radius-control); color: var(--ink); text-decoration: none; cursor: pointer;
+  transition: background-color var(--quick);
+}
+.iconbutton[aria-pressed="true"] { background: var(--pine-soft); color: var(--pine); }
+@media (hover: hover) { .iconbutton:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--hover); } }
+/* How many: on the bell, on downloads. */
+.iconbutton__count {
+  position: absolute; inset-block-start: 1px; inset-inline-start: 25px; min-inline-size: 18px; block-size: 18px; padding-inline: 5px; white-space: nowrap; inline-size: max-content;
+  border-radius: 9px; background: var(--mark); color: var(--on-mark);
+  font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums;
+}
+
+/* A plain on or off: filters, moods, a small action in a row. */
+.chip {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); flex-shrink: 0; max-inline-size: 100%;
+  min-block-size: var(--target); padding: 4px 16px;
+  border-radius: var(--radius-control); background: var(--surface); color: var(--ink);
+  line-height: 1.35; text-decoration: none; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background-color var(--quick), box-shadow var(--quick);
+}
+.chip[aria-pressed="true"] { background: var(--pine-soft); color: var(--pine); font-weight: 500; box-shadow: inset 0 0 0 2px var(--pine); }
+@media (hover: hover) { .chip:hover:not(:disabled):not([aria-pressed="true"]) { box-shadow: inset 0 0 0 1px var(--edge); } }
+.chip--danger { color: var(--danger); }
+.toggles { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* One line of filters on a phone: it scrolls by touch instead of stacking rows above the results. */
+.toggles--line { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--page-pad));
+  padding: 3px var(--page-pad); scroll-padding-inline: var(--page-pad); }
+.toggles--line > * { flex: none; }
+
+/* Views of one thing. */
+/* What scrolls by itself may be squeezed to nothing by a grid that is short of room; these keep their height. */
+.tabs, .toggles--line { min-block-size: max-content; }
+.tabs { display: flex; gap: 2px; max-inline-size: 100%; inline-size: fit-content; padding: 4px; border-radius: var(--radius-control);
+  background: var(--sunken); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 48px; }
+.tabs--vertical { flex-direction: column; inline-size: 100%; }
+.tabs__tab {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  min-block-size: 40px; padding: 4px 18px; border-radius: 9px;
+  color: var(--muted); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--quick), color var(--quick);
+}
+/* The bar's own edge answers too, which makes it 48 px for a finger. */
+.tabs__tab::after { content: ""; position: absolute; inset-block: -4px; inset-inline: 0; }
+.tabs--vertical .tabs__tab::after { content: none; }
+.tabs--vertical .tabs__tab { justify-content: flex-start; white-space: normal; text-align: start; min-block-size: var(--target); }
+.tabs__tab:focus-visible { outline-offset: -3px; border-radius: 9px; }
+.tabs__tab[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 600; }
+[data-resolved-theme="dark"] .tabs__tab[aria-selected="true"] { background: var(--pine-soft); }
+@media (hover: hover) { .tabs__tab:hover:not([aria-selected="true"]) { color: var(--ink); } }
+.tabs__count { font-size: var(--text-s); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Something to write or choose, with its name above and its one hint or problem below. */
+.field {
+  inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; min-block-size: var(--target); padding: 8px 14px;
+  border: 1px solid var(--edge); border-radius: var(--radius-control); background: var(--surface); color: var(--ink);
+}
+/* While it is empty it belongs to the page; then to what is written in it. */
+.field:placeholder-shown { direction: inherit; }
+.field::placeholder { color: var(--muted); opacity: 1; }
+.field:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); border-radius: var(--radius-control); }
+.field:disabled { opacity: 0.6; }
+.field[aria-invalid="true"] { border-color: var(--danger); }
+.field--large { min-block-size: 52px; }
+.field--area { min-block-size: 96px; padding-block: 10px; }
+select.field {
+  appearance: none; inline-size: auto; padding-inline-end: 38px; cursor: pointer; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-size: 6px 6px; background-repeat: no-repeat; background-position: right 20px center, right 14px center;
+}
+[dir="rtl"] select.field { background-position: left 14px center, left 20px center; }
+.formfield { display: grid; gap: 6px; min-inline-size: 0; }
+.formfield select.field { inline-size: 100%; }
+.formfield__label { font-weight: 500; }
+.formfield__hint { color: var(--muted); font-size: var(--text-s); }
+.formfield__problem { color: var(--danger); font-size: var(--text-s); }
+.formfield__box { position: relative; display: block; }
+.formfield__box > .iconbutton { position: absolute; inset-block: 0; inset-inline-end: 2px; margin-block: auto; color: var(--muted); }
+.formfield__box--start > svg { position: absolute; inset-block: 0; inset-inline-start: 14px; margin-block: auto; color: var(--muted); pointer-events: none; }
+.formfield__box--start > .field { padding-inline-start: 44px; }
+.formfield__box--end > .field { padding-inline-end: 50px; }
+/* Our own clear button; the browser's would sit under it. */
+input[type="search"]::-webkit-search-cancel-button { appearance: none; }
+input[type="password"]::-ms-reveal { display: none; }
+
+/* On or off, at once: no Save. */
+.switch { display: flex; align-items: flex-start; gap: var(--space-4); min-block-size: var(--target); padding-block: 8px; cursor: pointer; }
+.switch--bare { align-items: center; justify-content: center; min-inline-size: 64px; padding: 0; }
+.switch__text { flex: 1; min-inline-size: 0; display: grid; gap: 2px; }
+.switch__label { font-weight: 500; }
+.switch__hint { color: var(--muted); font-size: var(--text-s); }
+.switch__input {
+  appearance: none; flex: none; position: relative; inline-size: 48px; block-size: 28px; border-radius: 14px;
+  border: 2px solid var(--edge); background: var(--surface); cursor: pointer; transition: background-color var(--quick), border-color var(--quick);
+}
+.switch__input::before { content: ""; position: absolute; inset-block-start: 4px; inset-inline-start: 4px; inline-size: 16px; block-size: 16px;
+  border-radius: 50%; background: var(--edge); transition: inset-inline-start var(--quick) var(--ease), background-color var(--quick); }
+.switch__input:checked { background: var(--pine); border-color: var(--pine); }
+.switch__input:checked::before { inset-inline-start: 24px; background: var(--on-pine); }
+.switch__input:focus-visible { border-radius: 14px; }
+.switch:has(:disabled) { cursor: default; opacity: 0.6; }
+
+/* A short choice where exactly one is chosen: radio buttons that read as one control. */
+.panel__group { display: grid; gap: var(--space-2); }
+.panel__group legend { margin-block-end: var(--space-2); font-weight: 500; }
+.panel__choice { display: flex; align-items: center; gap: var(--space-3); min-block-size: var(--target); cursor: pointer; }
+.panel__choice > input { flex: none; inline-size: 20px; block-size: 20px; }
+.panel__group--segmented { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; border-radius: var(--radius-control); background: var(--sunken); }
+.panel__group--segmented legend { float: inline-start; inline-size: 100%; }
+.panel__group--segmented .panel__choice { position: relative; flex: 1 1 auto; justify-content: center; min-block-size: 40px;
+  padding-inline: var(--space-3); border-radius: 9px; color: var(--muted); font-weight: 500; text-align: center; }
+.panel__group--segmented .panel__choice > input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer; }
+.panel__group--segmented .panel__choice:has(:checked) { background: var(--surface); color: var(--ink); font-weight: 600; }
+[data-resolved-theme="dark"] .panel__group--segmented .panel__choice:has(:checked) { background: var(--pine-soft); }
+.panel__group--segmented .panel__choice:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: -3px; }
+.panel__choice--range > input { flex: 1; min-inline-size: 0; inline-size: auto; }
+.panel__rangeValue { min-inline-size: 3ch; text-align: end; font-variant-numeric: tabular-nums; }

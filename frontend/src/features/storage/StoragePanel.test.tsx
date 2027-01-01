@@ -34,19 +34,19 @@ describe("Storage", () => {
     }));
     const user = userEvent.setup();
     renderWithProviders(<StoragePanel />);
-    await user.click(await screen.findByRole("button", { name: /add a location/i }));
+    await user.click(await screen.findByRole("button", { name: "Add a place" }));
     const dialog = screen.getByRole("dialog");
     await user.type(within(dialog).getByRole("textbox", { name: /folder/i }), "/books");
     await user.type(within(dialog).getByRole("textbox", { name: /name/i }), "Books");
     const add = within(dialog).getByRole("button", { name: "Add" });
     await user.dblClick(add);
     expect(attempts).toBe(1);
-    expect(add).toBeDisabled();
+    expect(add).toHaveAttribute("aria-disabled", "true");
     add.focus();
     await user.keyboard("{Enter}{Enter}");
     expect(attempts).toBe(1);
     await act(async () => finish(Response.json({ error: { message: "Try Add again" } }, { status: 503 })));
-    await waitFor(() => expect(add).toBeEnabled());
+    await waitFor(() => expect(add).not.toHaveAttribute("aria-disabled"));
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Try Add again");
     await user.click(add);
     expect(attempts).toBe(2);
@@ -69,8 +69,8 @@ describe("Storage", () => {
       post("/api/storage/roots", { error: { message: "Location unavailable" } }, 503)]);
     const user = userEvent.setup();
     renderWithProviders(<StoragePanel />);
-    await user.click(await screen.findByRole("button", { name: /add a location/i }));
-    const dialog = screen.getByRole("dialog", { name: /add a storage location/i });
+    await user.click(await screen.findByRole("button", { name: "Add a place" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a place for files" });
     await user.type(within(dialog).getByRole("textbox", { name: /folder/i }), "/books");
     await user.type(within(dialog).getByRole("textbox", { name: /name/i }), "Books");
     await user.click(within(dialog).getByRole("button", { name: /^add$/i }));
@@ -83,30 +83,33 @@ describe("Storage", () => {
 
     const rows = await screen.findAllByRole("listitem");
     expect(within(rows[0]!).getByText(/free of/i)).toBeInTheDocument();
-    expect(within(rows[0]!).getByText(/default/i)).toBeInTheDocument();
-    expect(within(rows[1]!).getByText(/unavailable/i)).toBeInTheDocument();
-    expect(within(rows[1]!).getByText(/not mounted/i)).toBeInTheDocument();
-    expect(within(rows[1]!).queryByText(/missing|lost|deleted/i)).not.toBeInTheDocument();
+    expect(within(rows[0]!).getByText(/new downloads go here/i)).toBeInTheDocument();
+    expect(within(rows[1]!).getByText(/not connected.*not lost.*not mounted/i)).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText(/missing|deleted/i)).not.toBeInTheDocument();
   });
 
   it("adds a location and rescans when asked", async () => {
     const calls = mockApi([
       get("/api/storage", ROOTS),
       post("/api/storage/roots", { id: "r3", name: "Books", path: "/books" }),
-      post("/api/storage/scan", { checked: 12, missing: 0, recovered: 0, corrupt: 0 }),
+      post("/api/storage/scan", { changed: 2, missing: 3, corrupt: 0, restored: 1, relocated: 1, unavailable_roots: [] }),
     ]);
     const user = userEvent.setup();
     renderWithProviders(<StoragePanel />);
     await screen.findAllByRole("listitem");
 
-    await user.click(screen.getByRole("button", { name: /add a location/i }));
+    await user.click(screen.getByRole("button", { name: "Add a place" }));
     await user.type(screen.getByRole("textbox", { name: /folder/i }), "/books");
     await user.type(screen.getByRole("textbox", { name: /name/i }), "Books");
     await user.click(screen.getByRole("button", { name: /^add$/i }));
     expect(calls.some((c) => c.url === "/api/storage/roots")).toBe(true);
 
-    await user.click(screen.getByRole("button", { name: /check my files/i }));
+    await user.click(screen.getByRole("button", { name: "Check the files" }));
     expect(calls.some((c) => c.url === "/api/storage/scan")).toBe(true);
+    const found = await screen.findByRole("alert");
+    expect(found).toHaveTextContent(/3 files are missing/);
+    expect(found).toHaveTextContent(/2 files were found again/);
+    expect(found).not.toHaveTextContent(/damaged/);
   });
 
   it("explains a move before starting it and never deletes the old copy", async () => {
@@ -115,10 +118,11 @@ describe("Storage", () => {
     renderWithProviders(<StoragePanel />);
     const rows = await screen.findAllByRole("listitem");
 
-    await user.click(within(rows[0]!).getByRole("button", { name: /move/i }));
-    const dialog = await screen.findByRole("dialog", { name: /move this location/i });
-    expect(dialog).toHaveTextContent(/old copy is kept|nothing is deleted/i);
-    expect(dialog).toHaveTextContent(/resume/i);
+    await user.click(within(rows[0]!).getByRole("button", { name: "More for Library" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to another folder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Move Library" });
+    expect(dialog).toHaveTextContent(/old files stay until you delete them/i);
+    expect(dialog).toHaveTextContent(/goes on from there/i);
   });
 });
 
@@ -138,13 +142,13 @@ describe("Import", () => {
     renderWithProviders(<ImportPanel />);
 
     const file = new File([new Uint8Array([80, 75, 3, 4])], "chapter one.cbz", { type: "application/zip" });
-    await user.upload(screen.getByLabelText(/choose a file/i), file);
+    await user.upload(screen.getByLabelText(/CBZ, PDF or EPUB/), file);
 
     expect(await screen.findByText("CBZ")).toBeInTheDocument();      // the reviewed format
     expect(screen.getByText(/18 pages/i)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /title/i })).toHaveValue("Chapter one");
 
-    await user.click(screen.getByRole("button", { name: /^import$/i }));
+    await user.click(screen.getByRole("button", { name: "Add to the library" }));
     const call = calls.find((c) => c.url === "/api/import");
     expect(call).toBeDefined();
     expect((call!.body as { mode: string }).mode).toBe("copy");     // Copy is the default (§37)
@@ -160,9 +164,9 @@ describe("Import", () => {
     renderWithProviders(<ImportPanel />);
 
     const file = new File([new Uint8Array([80, 75, 3, 4])], "one.cbz", { type: "application/zip" });
-    await user.upload(screen.getByLabelText(/choose a file/i), file);
+    await user.upload(screen.getByLabelText(/CBZ, PDF or EPUB/), file);
 
-    const options = await screen.findByRole("radiogroup", { name: /where should this go/i });
+    const options = await screen.findByRole("radiogroup", { name: "Where does it belong?" });
     expect(within(options).getByRole("radio", { name: /the irregular chronicle/i })).toBeInTheDocument();
     expect(within(options).getByRole("radio", { name: /new work/i })).toBeInTheDocument();
   });
@@ -175,7 +179,7 @@ describe("Import", () => {
 
     // A file with an accepted extension whose contents are not a real archive.
     const file = new File([new Uint8Array([1, 2])], "notes.cbz", { type: "application/zip" });
-    await user.upload(screen.getByLabelText(/choose a file/i), file);
+    await user.upload(screen.getByLabelText(/CBZ, PDF or EPUB/), file);
     expect(await screen.findByRole("alert")).toHaveTextContent(/not a CBZ, PDF or EPUB/i);
   });
 });
@@ -192,11 +196,11 @@ describe("Import selection regressions", () => {
       Response.json({ error: { message: "Invalid PDF" } }, { status: 422 }));
     vi.stubGlobal("fetch", respond);
     renderWithProviders(<ImportPanel />);
-    await user.upload(screen.getByLabelText(/choose a file/i), file("a.pdf"));
-    expect(await screen.findByRole("button", { name: /^import$/i })).toBeEnabled();
-    await user.upload(screen.getByLabelText(/choose a file/i), file("b.pdf"));
+    await user.upload(screen.getByLabelText(/CBZ, PDF or EPUB/), file("a.pdf"));
+    expect(await screen.findByRole("button", { name: "Add to the library" })).toBeEnabled();
+    await user.upload(screen.getByLabelText(/CBZ, PDF or EPUB/), file("b.pdf"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid PDF");
-    expect(screen.queryByRole("button", { name: /^import$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add to the library" })).not.toBeInTheDocument();
   });
 
   it("ignores an older review arriving after the latest file", async () => {
@@ -205,8 +209,8 @@ describe("Import selection regressions", () => {
       .mockResolvedValueOnce(Response.json({ ...review, upload_id: "B", suggested_title: "Second book" })));
     const user = userEvent.setup();
     renderWithProviders(<ImportPanel />);
-    await user.upload(screen.getByLabelText(/choose a file/i), file("a.pdf"));
-    await user.upload(screen.getByLabelText(/choose a file/i), file("b.pdf"));
+    await user.upload(screen.getByLabelText(/CBZ, PDF or EPUB/), file("a.pdf"));
+    await user.upload(screen.getByLabelText(/CBZ, PDF or EPUB/), file("b.pdf"));
     expect(await screen.findByRole("textbox", { name: /title/i })).toHaveValue("Second book");
     await act(async () => finish(Response.json(review)));
     expect(screen.getByRole("textbox", { name: /title/i })).toHaveValue("Second book");
@@ -219,12 +223,12 @@ describe("Import selection regressions", () => {
     vi.stubGlobal("fetch", fetcher);
     const user = userEvent.setup();
     renderWithProviders(<ImportPanel />);
-    await user.upload(screen.getByLabelText(/choose a file/i), file("a.pdf"));
-    const button = await screen.findByRole("button", { name: /^import$/i });
+    await user.upload(screen.getByLabelText(/CBZ, PDF or EPUB/), file("a.pdf"));
+    const button = await screen.findByRole("button", { name: "Add to the library" });
     await user.dblClick(button);
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(button).toBeDisabled();
-    await act(async () => finish(Response.json({})));
-    expect(await screen.findByRole("status")).toHaveTextContent(/import/i);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    await act(async () => finish(Response.json({ work_id: "w1" })));
+    expect(await screen.findByText(/on your shelf/i)).toBeInTheDocument();
   });
 });

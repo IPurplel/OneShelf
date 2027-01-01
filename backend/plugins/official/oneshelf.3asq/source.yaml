@@ -7,5 +7,18 @@ url_patterns:
     capability: reader
     id_group: 1
 rate_limit:
+  # The site's own pages: 20 a minute over time. Up to three may follow one another, as with a reader's browser:
+  # the series page, the chapter list that page asks for, and a chapter (the site's own pages tell browsers to
+  # fetch the pages they link to ahead of the click). A burst was not measured on its own.
   requests_per_minute: 20
   concurrency: 1
+  burst: 3
+  # Page images and covers are static files under /wp-content/uploads/, cacheable for a week and served by
+  # Cloudflare. Checked 2027-01-01 with one chapter of 64 images, once: 20 images at 30 a minute, 20 at 60 and
+  # 20 at 90. All 60 answered 200, five of them from the site's own server (cache MISS), with the same time to
+  # the first byte (0.12 s) at each rate and no rate-limit header. Two thirds of that is declared. For
+  # comparison, a browser opening that chapter's page asks this host for some 60 files at once.
+  # robots.txt (same day): allowed, no Crawl-delay.
+  resources:
+    requests_per_minute: 60
+    concurrency: 2

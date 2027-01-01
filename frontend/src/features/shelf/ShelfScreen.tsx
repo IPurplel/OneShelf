@@ -1,404 +1,197 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
-import { useResource } from "@/api/useApi";
-import { Icon } from "@/components/Icon";
-import { ModalSurface } from "@/components/ModalSurface";
-import { LoadingState } from "@/components/LoadingState";
-import type { ShelfEntry, ShelfResponse } from "@/api/types";
-import { WorkCard, type CardWork } from "@/components/WorkCard";
-import { ShelfCase } from "@/components/ShelfCase";
-import { useShelfColumns } from "./useShelfColumns";
-import { RemoveFromShelf } from "./RemoveFromShelf";
-import type { RemovalSummary } from "./RemoveFromShelf";
-import { api } from "@/api/client";
-import { useI18n } from "@/i18n/i18n";
+import { useAccounts } from "@/app/accounts";
 import { useLive } from "@/app/live";
-import type { StringKey } from "@/i18n/strings";
-import { handleTabKeys } from "@/components/tabKeyboard";
-import { TagsDrawer } from "./TagsDrawer";
-import { type Deleted, useFileDeletion } from "@/features/files/useFileDeletion";
+import { api } from "@/api/client";
+import { useResource } from "@/api/useApi";
+import type { ShelfResponse } from "@/api/types";
+import { Button, LinkButton } from "@/components/Button";
+import { Empty } from "@/components/Empty";
+import { SearchField } from "@/components/Field";
+import { MenuButton } from "@/components/Menu";
+import { Notice } from "@/components/Notice";
+import { TabPanel, Tabs } from "@/components/Tabs";
+import { ViewPicker, WorkGrid, WorkGridSkeleton } from "@/components/WorkGrid";
+import { freshOffShelf, type Follow } from "@/features/following/follows";
+import { useI18n } from "@/i18n/i18n";
 import { bytes, isolate } from "@/lib/format";
+import { useWorkView } from "@/lib/workView";
+import { arrange, type Choice, type Entry, inTab, pick, readChoice, type Tab, TABS, writeChoice } from "./choice";
+import { ShelfCard } from "./ShelfCard";
+import type { Act } from "./acts";
+import "./shelf.css";
 
-const VIEWS: { id: string; labelKey: StringKey }[] = [
-  { id: "all", labelKey: "shelf.view.all" },
-  { id: "saved", labelKey: "shelf.view.saved" },
-  { id: "downloaded", labelKey: "shelf.view.downloaded" },
-  { id: "reading", labelKey: "shelf.view.reading" },
-  { id: "completed", labelKey: "shelf.view.completed" },
-  { id: "favorites", labelKey: "shelf.view.favorites" },
-  { id: "pinned", labelKey: "shelf.view.pinned" },
-];
+// What only some visits need arrives when it is asked for.
+const Acts = lazy(() => import("./acts").then((m) => ({ default: m.Acts })));
+const Choosing = lazy(() => import("./Choosing").then((m) => ({ default: m.Choosing })));
+const FilterSheet = lazy(() => import("./FilterSheet").then((m) => ({ default: m.FilterSheet })));
+const TagsSheet = lazy(() => import("./TagsSheet").then((m) => ({ default: m.TagsSheet })));
+const Chosen = lazy(() => import("./FilterSheet").then((m) => ({ default: m.Chosen })));
+const MyShelves = lazy(() => import("./MyShelves").then((m) => ({ default: m.MyShelves })));
+const Following = lazy(() => import("@/features/following/Following").then((m) => ({ default: m.Following })));
+
+/** After the last letter: then the library is asked, and the address says what is being looked for. */
+const PAUSE_MS = 250;
 
 /**
- * My Shelf (Master §22, §32.9): the strongest extension of the bookshelf motif after Home.
- * Search here is local only — it never reaches a source (§22, §7).
+ * The shelf (Master §22, §32.9): the works first, under one line that says which of them. It comes whole from the
+ * library, once; tabs, filters, order and finding are the screen's own work, so they answer at once and never reach
+ * a source (§22, §7).
  */
 export function ShelfScreen() {
-  const { t, language, tn, errorText } = useI18n();
-  const { ref: shelfRef, columns } = useShelfColumns();
-  // The view lives in the address, so "Downloaded" can be linked to and survives a reload.
+  const { t, tn, language } = useI18n();
+  const { account } = useAccounts();
   const [params, setParams] = useSearchParams();
-  const requested = params.get("view");
-  const view = VIEWS.some((candidate) => candidate.id === requested) ? requested! : "all";
-  const setView = (next: string) => setParams(next === "all" ? {} : { view: next }, { replace: true });
-  const [query, setQuery] = useState("");
-  const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [sort, setSort] = useState<"added" | "title" | "last_read" | "progress" | "size">("added");
-  const [managing, setManaging] = useState<{ work_id: string; title: string } | null>(null);
-  const [removing, setRemoving] = useState<{ summary: RemovalSummary; title: string } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [selecting, setSelecting] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [batchBusy, setBatchBusy] = useState(false);
-  const [batchRemoveConfirm, setBatchRemoveConfirm] = useState(false);
-  const [tagsOpen, setTagsOpen] = useState(false);
-  const searchTerm = query.trim();
-  const activeView = searchTerm ? "all" : view;
-  const { data, error, loading, reload } = useResource<ShelfResponse>("/api/shelf",
-    searchTerm ? { q: searchTerm } : { view });
+  const choice = useMemo(() => readChoice(params), [params]);
+  const [find, setFind] = useState(choice.find);
+  // Finding looks at the whole shelf; the tab chosen before is there again when the field is empty.
+  const [foundTab, setFoundTab] = useState<Tab>("all");
+  const finding = find.trim() !== "";
+  const tab = finding ? foundTab : choice.tab;
+  const [view, setView] = useWorkView();
+  const [sheet, setSheet] = useState<"filter" | "tags" | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const [act, setAct] = useState<Act | null>(null);
+
+  const shelf = useResource<ShelfResponse>("/api/shelf");
+  const followed = useResource<{ follows: Follow[] }>("/api/follows");
   // A finished download or a change made elsewhere shows here without a refresh.
-  useLive(["shelf.changed", "download.batch"], reload);
+  useLive(["shelf.changed", "download.batch"], shelf.reload);
+  useLive(["follow.changed", "follow.releases"], () => { shelf.reload(); followed.reload(); });
+  // A refresh that failed says so above the works; it does not take them away.
+  const last = useRef<readonly Entry[] | null>(null);
+  if (shelf.data !== null) last.current = shelf.data.entries ?? [];
+  const works = last.current;
+  const follows = followed.data?.follows;
+  // You can follow a work that is not on the shelf: its new chapters are new all the same.
+  const entries = useMemo(() => works && [...works, ...freshOffShelf(follows ?? [], works)], [works, follows]);
 
-  /**
-   * §32.9: sorting is the screen's own work. The shelf arrives whole and local, so reordering it needs
-   * no second request — and "added" is the order the library already gave, left exactly as it came.
-   */
-  const entries = useMemo(() => {
-    const rows = data?.entries ?? [];
-    if (sort === "added") return rows;
-    const sorted = [...rows];
-    if (sort === "title") return sorted.sort((a, b) => a.title.localeCompare(b.title, language));
-    if (sort === "last_read") return sorted.sort((a, b) => (b.last_read_at ?? "").localeCompare(a.last_read_at ?? ""));
-    if (sort === "progress") return sorted.sort((a, b) => b.read_fraction - a.read_fraction);
-    if (sort === "size") return sorted.sort((a, b) => b.total_bytes - a.total_bytes);
-    return rows;
-  }, [data, sort, language]);
+  // Nothing at all: nothing to find, sort, look at another way or count either.
+  const bare = entries?.length === 0;
 
-  const visibleWorkIds = useMemo(() => new Set(entries.map((e) => e.work_id)), [entries]);
-
+  const change = (next: Partial<Choice>) => setParams(writeChoice({ ...choice, find, ...next }), { replace: true });
+  const named = useOtherNames(find);
   useEffect(() => {
-    setSelected((prev) => {
-      const next = new Set([...prev].filter((id) => visibleWorkIds.has(id)));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [activeView, searchTerm, visibleWorkIds]);
-
-  const toggleSelect = useCallback((workId: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(workId)) next.delete(workId); else next.add(workId);
-      return next;
-    });
-  }, []);
-
-  const selectAll = useCallback(() => {
-    setSelected(new Set(entries.map((e) => e.work_id)));
-  }, [entries]);
-
-  const exitBatch = useCallback(() => {
-    setSelecting(false);
-    setSelected(new Set());
-  }, []);
-
-  const deletion = useFileDeletion(() => { exitBatch(); reload(); });
-  const offline = entries.filter((entry) => (entry.downloaded_units ?? 0) > 0);
-  const offlineBytes = offline.reduce((sum, entry) => sum + entry.total_bytes, 0);
-  const selectedOffline = offline.filter((entry) => selected.has(entry.work_id));
-
-  const askDeleteWork = (entry: ShelfEntry) => deletion.ask({
-    title: t("files.delete.workTitle", { title: entry.title }),
-    body: tn("files.delete.workBody", entry.downloaded_units ?? 0, { size: isolate(bytes(entry.total_bytes)) }),
-    run: () => api.delete<Deleted>(`/api/works/${entry.work_id}/files`),
+    if (find === choice.find) return;
+    const timer = setTimeout(() => change({}), PAUSE_MS);
+    return () => clearTimeout(timer);
   });
 
-  const askDeleteSelected = () => deletion.ask({
-    title: tn("files.delete.worksTitle", selectedOffline.length),
-    body: t("files.delete.worksBody", {
-      size: isolate(bytes(selectedOffline.reduce((sum, entry) => sum + entry.total_bytes, 0))) }),
-    run: () => api.post<Deleted>("/api/shelf/batch", {
-      work_ids: selectedOffline.map((entry) => entry.work_id), action: "delete_files" }),
-  });
+  const filtered = useMemo(() => entries && pick(entries, { ...choice, find }, named?.works), [entries, choice, find, named]);
+  const shown = useMemo(() => filtered && arrange(filtered.filter((entry) => inTab(entry, tab)), choice.sort, tab, language),
+    [filtered, tab, choice.sort, language]);
+  // Several are chosen to change their place on the shelf; one that is only followed has none, so it steps aside.
+  const onShelf = useMemo(() => shown && shown.filter((entry) => !entry.offShelf), [shown]);
+  const listed = chosen === null ? shown : onShelf;
+  const counts = useMemo(() => filtered && Object.fromEntries(TABS.map((name) => [name,
+    filtered.filter((entry) => inTab(entry, name)).length])), [filtered]);
 
-  const batchAction = useCallback(async (action: string) => {
-    if (selected.size === 0) return;
-    setBatchBusy(true);
-    setProblem(null);
-    try {
-      await api.post("/api/shelf/batch", { work_ids: [...selected], action });
-      exitBatch();
-      reload();
-    } catch (err) {
-      setProblem(errorText(err));
-    } finally {
-      setBatchBusy(false);
-    }
-  }, [selected, exitBatch, reload, t]);
-
-  /** The same removal a work's own page offers, from a row, with the same facts and the same words. */
-  const startRemoval = async (work_id: string, title: string) => {
-    setProblem(null);
-    setManaging(null);
-    try {
-      const summary = await api.get<RemovalSummary>(`/api/shelf/${work_id}/removal-summary`);
-      if (summary.files === 0 && !summary.has_progress) {
-        await api.delete(`/api/shelf/${work_id}?delete_files=false`);
-        reload();
-        return;
-      }
-      setRemoving({ summary, title });
-    } catch (error) {
-      setProblem(errorText(error));
-    }
+  const openTab = (next: Tab) => {
+    if (finding && next !== "shelves") { setFoundTab(next); return; }
+    setFind("");
+    setFoundTab("all");
+    setChosen(null);
+    change({ tab: next, find: "" });
   };
-
-  const remove = async (summary: RemovalSummary, deleteFiles: boolean) => {
-    setRemoving(null);
-    setProblem(null);
-    try {
-      await api.delete(`/api/shelf/${summary.work_id}?delete_files=${deleteFiles}`);
-    } catch (error) {
-      setProblem(errorText(error));
-    } finally {
-      reload();
-    }
-  };
+  const narrowed = choice.only.length + choice.tags.length;
+  const settled = () => { setChosen(null); shelf.reload(); followed.reload(); };
+  const here = choice.only.includes("downloaded") ? (filtered ?? []).filter((entry) => (entry.downloaded_units ?? 0) > 0) : [];
 
   return (
-    <section className="screen">
-      <h1 className="screen__title">{t("shelf.title")}</h1>
+    <section className="screen shelf">
+      <header className="shelf__head">
+        <h1 className="screen__title">{t("shelf.title")}</h1>
+        {tab !== "shelves" && !bare && <ViewPicker view={view} onChange={setView} />}
+        <MenuButton label={t("shelf.more")} title={t("shelf.title")} entries={[
+          { label: t("shelf.batch.select"), icon: "check", disabled: !onShelf?.length, onSelect: () => setChosen(new Set()) },
+          { label: t("tags.title"), icon: "tag", onSelect: () => setSheet("tags") },
+        ]} />
+      </header>
 
-      <div className="toolbar">
-        <div className="toolbar__tabs toolbar__tabs--scroll" role="tablist" aria-label={t("shelf.views")} onKeyDown={handleTabKeys}>
-          {VIEWS.map((candidate) => (
-            <button key={candidate.id} type="button" role="tab" className="chip"
-                    id={`shelf-tab-${candidate.id}`} aria-controls="shelf-tabpanel"
-                    aria-selected={activeView === candidate.id}
-                    tabIndex={activeView === candidate.id ? 0 : -1}
-                    onClick={() => { setView(candidate.id); setQuery(""); }}>
-              {t(candidate.labelKey)}
-            </button>
-          ))}
-        </div>
-        <div className="toolbar__end">
-          <input type="search" className="field" aria-label={t("shelf.search")} placeholder={t("shelf.search")}
-                 value={query} onChange={(event) => setQuery(event.target.value)} />
-          <select className="field" aria-label={t("shelf.sort")} value={sort}
-                  onChange={(event) => setSort(event.target.value as typeof sort)}>
-            <option value="added">{t("shelf.sort.added")}</option>
-            <option value="title">{t("shelf.sort.title")}</option>
-            <option value="last_read">{t("shelf.sort.lastRead")}</option>
-            <option value="progress">{t("shelf.sort.progress")}</option>
-            <option value="size">{t("shelf.sort.size")}</option>
-          </select>
-          <button type="button" className="iconbutton" aria-pressed={layout === "grid"}
-                  onClick={() => setLayout("grid")} aria-label={t("shelf.layout.grid")}>
-            <Icon name="grid" size={18} />
-          </button>
-          <button type="button" className="iconbutton" aria-pressed={layout === "list"}
-                  onClick={() => setLayout("list")} aria-label={t("shelf.layout.list")}>
-            <Icon name="list" size={18} />
-          </button>
-          <button type="button" className="chip" onClick={() => setTagsOpen(true)}>
-            <Icon name="tag" size={14} /> {t("tags.title")}
-          </button>
-          {!selecting && entries.length > 0 && (
-            <button type="button" className="chip" onClick={() => setSelecting(true)}>
-              {t("shelf.batch.select")}
-            </button>
+      <div className="shelf__tools">
+        <Tabs id="shelf" label={t("shelf.views")} value={tab} onChange={openTab}
+              tabs={TABS.map((id) => ({ id, label: t(`shelf.tab.${id}`), count: id === "shelves" || bare ? undefined : counts?.[id] }))} />
+        {!bare && <div className="shelf__find">
+          <SearchField label={t("shelf.search")} placeholder={t("nav.search")} value={find} onChange={(next) => { if (!finding) setFoundTab("all"); setFind(next); }} />
+          {tab !== "shelves" && (
+            <Button icon="sliders" onClick={() => setSheet("filter")} aria-pressed={narrowed > 0 || undefined}>
+              <span>{t("shelf.filter")}</span>
+            </Button>
           )}
-        </div>
-      </div>
-
-      {selecting && (
-        <div className="toolbar toolbar--batch" role="toolbar" aria-label={t("shelf.batch.actions")}>
-          <span className="toolbar__count">{tn("shelf.batch.selected", selected.size)}</span>
-          <button type="button" className="chip" onClick={selectAll}>{t("shelf.batch.selectAll")}</button>
-          <button type="button" className="chip" disabled={batchBusy || selected.size === 0}
-                  onClick={() => void batchAction("favorite")}>{t("shelf.batch.favorite")}</button>
-          <button type="button" className="chip" disabled={batchBusy || selected.size === 0}
-                  onClick={() => void batchAction("unfavorite")}>{t("shelf.batch.unfavorite")}</button>
-          <button type="button" className="chip" disabled={batchBusy || selected.size === 0}
-                  onClick={() => void batchAction("complete")}>{t("shelf.batch.complete")}</button>
-          <button type="button" className="chip chip--danger" disabled={batchBusy || selectedOffline.length === 0}
-                  onClick={askDeleteSelected}>
-            <Icon name="trash" size={16} />{t("files.delete.workAction")}
-          </button>
-          <button type="button" className="chip chip--danger" disabled={batchBusy || selected.size === 0}
-                  onClick={() => setBatchRemoveConfirm(true)}>{t("shelf.batch.remove")}</button>
-          <button type="button" className="chip" onClick={exitBatch}>{t("common.cancel")}</button>
-        </div>
-      )}
-
-      {/* How much the downloads take, and the one step that frees it, where the downloads are listed. */}
-      {activeView === "downloaded" && offline.length > 0 && (
-        <div className="files__summary" role="status">
-          <span><Icon name="storage" size={18} />
-            {tn("files.summary", offline.length, { size: isolate(bytes(offlineBytes)) })}</span>
-          {!selecting && (
-            <button type="button" className="button" onClick={() => setSelecting(true)}>
-              <Icon name="trash" size={16} />{t("files.freeUp")}
-            </button>
-          )}
-          {selecting && <p className="files__hint">{t("files.freeUpHint")}</p>}
-        </div>
-      )}
-
-      {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
-        <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {/* Only the first load shows a placeholder; a live refresh keeps the shelf where it is. */}
-      {loading && data === null && <LoadingState variant={layout === "list" ? "rows" : "shelf"} />}
-
-      <div role="tabpanel" id="shelf-tabpanel" aria-labelledby={`shelf-tab-${activeView}`} tabIndex={0}>
-      <section ref={shelfRef} className="shelfview" role="region" aria-label={t("shelf.title")} data-layout={layout}>
-        {entries.length === 0 && data !== null && !loading && <div className="empty shelfview__empty">
-          <p className="empty__body">{t(searchTerm ? "shelf.searchEmpty" : "shelf.empty")}</p>
-          {!searchTerm && activeView === "all" &&
-            <Link className="button button--primary" to="/search">{t("home.empty.search")}</Link>}
-          {!searchTerm && activeView === "downloaded" &&
-            <Link className="button button--primary" to="/downloads">{t("nav.downloads")}</Link>}
         </div>}
-        {layout === "list" ? (
-          <div className="shelfview__list">
-            {entries.map((entry) => (
-              <div key={entry.work_id} className={`shelfview__row${selecting && selected.has(entry.work_id) ? " is-selected" : ""}`}>
-                {selecting && (
-                  <input type="checkbox" className="shelfview__check" checked={selected.has(entry.work_id)}
-                         aria-label={t("shelf.batch.toggle", { title: entry.title })}
-                         onChange={() => toggleSelect(entry.work_id)} />
-                )}
-                <WorkCard size="detailed" work={cardWork(entry)} />
-                {/* The facts a list is for: when you last read it and what it takes on this device. */}
-                <span className="shelfview__facts">
-                  {entry.last_read_at && (
-                    <time dateTime={entry.last_read_at}>
-                      {new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(new Date(entry.last_read_at))}
-                    </time>
-                  )}
-                  {(entry.downloaded_units ?? 0) > 0 && <bdi>{bytes(entry.total_bytes)}</bdi>}
-                </span>
-                {!selecting && <ManageButton entry={entry} onOpen={setManaging} />}
-              </div>
-            ))}
-          </div>
-        ) : (
-          /* The shelf motif belongs here too (§32.9): works stand in rows on their own ledges. */
-          chunk(entries, columns).map((row, rowIndex) => (
-            <ShelfCase key={row[0]?.work_id ?? rowIndex} wrap>
-              {row.map((entry) => (
-                selecting ? (
-                  /* While choosing, the whole card is the checkbox's label: one tap is one toggle, and the card
-                     does not open the work underneath. */
-                  <label key={entry.work_id} data-selecting="true"
-                         className={`shelfview__selectable${selected.has(entry.work_id) ? " is-selected" : ""}`}>
-                    <input type="checkbox" className="shelfview__check shelfview__check--grid" checked={selected.has(entry.work_id)}
-                           aria-label={t("shelf.batch.toggle", { title: entry.title })}
-                           onChange={() => toggleSelect(entry.work_id)} />
-                    <WorkCard work={cardWork(entry)} />
-                  </label>
-                ) : (
-                <div key={entry.work_id} className="shelfview__selectable">
-                  <WorkCard work={cardWork(entry)} />
-                  {/* On the Downloaded view each cover carries its own quick delete; elsewhere it stays a book. */}
-                  {activeView === "downloaded" && (entry.downloaded_units ?? 0) > 0 && (
-                    <button type="button" className="files__quick" title={t("files.delete.workAction")}
-                            aria-label={t("files.delete.aria", { title: entry.title })}
-                            onClick={() => askDeleteWork(entry)}>
-                      <Icon name="trash" size={17} />
-                    </button>
-                  )}
-                </div>
-                )
-              ))}
-            </ShelfCase>
-          ))
-        )}
-      </section>
       </div>
+      {narrowed > 0 && tab !== "shelves" && <Suspense fallback={<div className="shelf__chosen" />}><Chosen choice={choice} onChange={change} /></Suspense>}
 
-      {managing !== null && (
-        <ModalSurface className="confirm" title={t("shelf.manage.title", { title: managing.title })}
-                      onClose={() => setManaging(null)}>
-          <h2 className="display">{managing.title}</h2>
-          <div className="confirm__actions">
-            <button type="button" className="button" onClick={() => setManaging(null)}>{t("common.cancel")}</button>
-            {offline.some((entry) => entry.work_id === managing.work_id) && (
-              <button type="button" className="button" onClick={() => {
-                const entry = offline.find((candidate) => candidate.work_id === managing.work_id)!;
-                setManaging(null);
-                askDeleteWork(entry);
-              }}>
-                {t("files.delete.workAction")}
-              </button>
-            )}
-            <button type="button" className="button"
-                    onClick={() => void startRemoval(managing.work_id, managing.title)}>
-              {t("shelf.remove.action")}
-            </button>
-          </div>
-        </ModalSurface>
+      {shelf.error !== null && (
+        <Notice kind="problem" action={<Button onClick={shelf.reload}>{t("reader.retry")}</Button>}>
+          {shelf.error === "offline" ? t("state.offline") : shelf.error}
+        </Notice>
+      )}
+      {/* Its room is kept while the works are on their way, so they do not move when it comes. */}
+      {choice.only.includes("downloaded") && tab !== "shelves" && (shown === null || here.length > 0) && (
+        <div className="shelf__room" role="status">
+          <span>{here.length > 0 && tn("shelf.room", here.length, { size: isolate(bytes(here.reduce((sum, entry) => sum + entry.total_bytes, 0))) })}</span>
+          {account.is_manager && here.length > 0 && chosen === null && <Button icon="trash" onClick={() => setChosen(new Set())}>{t("files.freeUp")}</Button>}
+        </div>
       )}
 
-      {deletion.dialog}
+      <TabPanel id="shelf" value={tab} className="shelf__panel">
+        {tab === "shelves" ? <Suspense fallback={<WorkGridSkeleton count={7} />}><MyShelves /></Suspense> : <>
+          {shown === null && shelf.error === null && <WorkGridSkeleton view={view} />}
+          {listed !== null && listed.length > 0 && (
+            <WorkGrid view={view} label={t(`shelf.tab.${tab}`)}>
+              {listed.map((entry) => (
+                <ShelfCard key={entry.work_id} entry={entry} view={view} when={tab === "new"} size={choice.sort === "size" || choice.only.includes("downloaded")}
+                           chosen={chosen === null ? undefined : chosen.has(entry.work_id)} mayDelete={account.is_manager}
+                           onChoose={setChosen} onAct={setAct} />
+              ))}
+            </WorkGrid>
+          )}
+          {shown?.length === 0 && (finding ? named !== null && <Empty title={t("shelf.searchEmpty")}
+              action={counts?.all ? <Button onClick={() => setFoundTab("all")}>{t("shelf.searchAll")}</Button>
+                : <LinkButton to={`/discover?${new URLSearchParams({ q: find.trim() })}`}>{t("shelf.searchSources")}</LinkButton>} />
+            : narrowed > 0 ? <Empty title={t("shelf.filterEmpty")} action={<Button onClick={() => change({ only: [], tags: [] })}>{t("shelf.filterClear")}</Button>} />
+            : tab === "new" ? follows?.length !== 0 && <Empty title={t("shelf.empty.new")} />
+            : bare || tab === "all" ? <Empty title={t("shelf.empty.all")} action={<LinkButton variant="primary" to="/discover">{t("shelf.empty.find")}</LinkButton>}>{t("shelf.empty.all.body")}</Empty>
+            : <Empty title={t(`shelf.empty.${tab}`)}>{t(`shelf.empty.${tab}.body`)}</Empty>)}
+          {tab === "new" && !finding && <Suspense fallback={null}><Following resource={followed} onDone={settled} /></Suspense>}
+        </>}
+      </TabPanel>
 
-      {removing !== null && (
-        <RemoveFromShelf title={removing.title} summary={removing.summary}
-                         onKeep={() => void remove(removing.summary, false)}
-                         onDelete={() => void remove(removing.summary, true)}
-                         onCancel={() => setRemoving(null)} />
+      {chosen !== null && onShelf !== null && (
+        <Suspense fallback={null}>
+          <Choosing works={onShelf} chosen={chosen} onChoose={setChosen} onDone={settled} mayDelete={account.is_manager} />
+        </Suspense>
       )}
-
-      {batchRemoveConfirm && (
-        <ModalSurface className="confirm" title={t("shelf.batch.removeTitle", { count: selected.size })}
-                      onClose={() => setBatchRemoveConfirm(false)}>
-          <p className="confirm__body">{t("shelf.batch.removeBody", { count: selected.size })}</p>
-          <div className="confirm__actions">
-            <button type="button" className="button" onClick={() => setBatchRemoveConfirm(false)}>{t("common.cancel")}</button>
-            <button type="button" className="button button--danger" disabled={batchBusy}
-                    onClick={() => { setBatchRemoveConfirm(false); void batchAction("remove"); }}>
-              {t("shelf.batch.remove")}
-            </button>
-          </div>
-        </ModalSurface>
+      {act !== null && <Suspense fallback={null}><Acts act={act} onClose={() => setAct(null)} onDone={settled} /></Suspense>}
+      {sheet === "filter" && (
+        <Suspense fallback={null}>
+          <FilterSheet choice={choice} count={shown?.length ?? 0} onChange={change} onTags={() => setSheet("tags")} onClose={() => setSheet(null)} />
+        </Suspense>
       )}
-
-      {tagsOpen && <TagsDrawer onClose={() => setTagsOpen(false)} />}
+      {sheet === "tags" && (
+        <Suspense fallback={null}>
+          <TagsSheet onClose={() => setSheet(null)} onGone={(id) => { change({ tags: choice.tags.filter((tag) => tag !== id) }); shelf.reload(); }} />
+        </Suspense>
+      )}
     </section>
   );
 }
 
-/** A row's own actions live behind one control, so the shelf keeps looking like a shelf (§32.9). */
-function ManageButton({ entry, onOpen }: {
-  entry: { work_id: string; title: string };
-  onOpen: (work: { work_id: string; title: string }) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <button type="button" className="iconbutton shelfview__manage" title={t("shelf.manage", { title: entry.title })}
-            aria-label={t("shelf.manage", { title: entry.title })}
-            onClick={() => onOpen({ work_id: entry.work_id, title: entry.title })}>
-      <Icon name="more" size={20} />
-    </button>
-  );
-}
-
-
-/** What a shelf card can say at a glance: the kind of work, how far along, and whether it is on this device. */
-function cardWork(entry: ShelfEntry): CardWork {
-  return {
-    work_id: entry.work_id,
-    title: entry.title,
-    cover_url: entry.cover_url ?? null,
-    content_type: entry.content_type ?? null,
-    fraction: entry.read_fraction > 0 ? entry.read_fraction : null,
-    downloaded: (entry.downloaded_units ?? 0) > 0,
-    downloadedSize: (entry.downloaded_units ?? 0) > 0 ? entry.total_bytes : undefined,
-  };
-}
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const rows: T[][] = [];
-  for (let index = 0; index < items.length; index += size) rows.push(items.slice(index, index + size));
-  return rows;
+/** Works the library finds by a name that is not the one on the card: another language, an author. Null while asking. */
+function useOtherNames(find: string): { term: string; works: ReadonlySet<string> } | null {
+  const term = find.trim();
+  const [answer, setAnswer] = useState<{ term: string; works: ReadonlySet<string> } | null>(null);
+  useEffect(() => {
+    if (term === "") return;
+    let live = true;
+    const timer = setTimeout(() => {
+      const say = (works: string[]) => { if (live) setAnswer({ term, works: new Set(works) }); };
+      // When it cannot answer, the titles on the shelf are still searched.
+      api.get<ShelfResponse>("/api/shelf", { q: term }).then(({ entries }) => say((entries ?? []).map((entry) => entry.work_id)), () => say([]));
+    }, PAUSE_MS);
+    return () => { live = false; clearTimeout(timer); };
+  }, [term]);
+  return answer?.term === term ? answer : null;
 }
