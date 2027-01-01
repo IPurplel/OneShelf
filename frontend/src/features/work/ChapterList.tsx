@@ -63,7 +63,7 @@ const Row = memo(function Row({ unit, to, words, current, state, chosen, onDownl
   const { t } = useI18n();
   const read = unit.read_state === "read";
   const name = <>
-    <span className="chapter__name"><bdi>{words.label}</bdi>{words.title !== null && <bdi className="chapter__title">{words.title}</bdi>}{unit.is_new && <span className="chapter__new">{t("work.chapter.new")}</span>}</span>
+    <span className="chapter__name"><bdi>{words.label}</bdi>{words.title !== null && <span className="chapter__title"><bdi>{words.title}</bdi></span>}{unit.is_new && <span className="chapter__new">{t("work.chapter.new")}</span>}</span>
     {read && <span className="visually-hidden">{t("work.chapter.read")}</span>}
     {words.line !== null && <span className="chapter__line">{words.line}</span>}
   </>;
@@ -248,6 +248,7 @@ function ChosenBar({ units, bulk, fetchable, all, onAll, onDone, onChanged }: {
 }) {
   const { t, tn, errorText } = useI18n();
   const { account } = useAccounts();
+  const narrow = useMediaQuery("(max-width: 899px), (max-height: 599px)");
   const [working, setWorking] = useState<"read" | "unread" | "delete" | null>(null);
   const [asking, setAsking] = useState(false);
   const saved = units.filter((unit) => unit.downloaded);
@@ -280,21 +281,32 @@ function ChosenBar({ units, bulk, fetchable, all, onAll, onDone, onChanged }: {
     }, () => tn("files.deleted", files, { size: isolate(bytes(freed)) }));
   };
   const busy = working !== null;
+  const everything = { word: t(all ? "work.chosen.clear" : "work.chosen.all"), press: onAll, off: false };
+  const toUnread = { word: t("work.chosen.unread"), off: begun.length === 0 || busy,
+    press: () => void each("unread", begun, (unit) => api.post(`/api/reader/units/${unit.id}/mark-unread`, {}), () => tn("work.chosen.markedUnread", begun.length)) };
+  const toNothing = account.is_manager ? { word: t("work.finished.delete"), off: saved.length === 0 || busy, press: () => setAsking(true) } : null;
   return (
     <div className="chosen" role="region" aria-label={t("work.chapters.choose")}>
       <p className="chosen__count" role="status">{units.length === 0 ? t("work.chosen.none") : tn("work.chosen.count", units.length)}</p>
-      <Button variant="ghost" onClick={onAll}>{t(all ? "work.chosen.clear" : "work.chosen.all")}</Button>
+      {!narrow && <Button variant="ghost" onClick={everything.press}>{everything.word}</Button>}
+      {narrow && <Button variant="ghost" onClick={onDone}>{t("work.done")}</Button>}
       {fetchable && <Button icon="downloads" busy={bulk.queueing} disabled={wanted.length === 0} onClick={() => { void bulk.queue(wanted).then(onDone); }}>{t("work.download")}</Button>}
       <Button busy={working === "read"} disabled={unread.length === 0 || busy}
               onClick={() => void each("read", unread, (unit) => api.post(`/api/reader/units/${unit.id}/mark-read`, {}), () => tn("work.chosen.markedRead", unread.length))}>
         {t("work.chosen.read")}
       </Button>
-      <Button busy={working === "unread"} disabled={begun.length === 0 || busy}
-              onClick={() => void each("unread", begun, (unit) => api.post(`/api/reader/units/${unit.id}/mark-unread`, {}), () => tn("work.chosen.markedUnread", begun.length))}>
-        {t("work.chosen.unread")}
-      </Button>
-      {account.is_manager && <Button icon="trash" busy={working === "delete"} disabled={saved.length === 0 || busy} onClick={() => setAsking(true)}>{t("work.finished.delete")}</Button>}
-      <Button variant="ghost" onClick={onDone}>{t("work.done")}</Button>
+      {narrow ? (
+        // Two lines at most in the hand, or there would be no chapters left to choose from.
+        <MenuButton label={t("nav.more")} title={t("work.chapters.choose")} entries={[
+          { label: everything.word, icon: "check", onSelect: everything.press },
+          { label: toUnread.word, icon: "eyeOff", disabled: toUnread.off, onSelect: toUnread.press },
+          ...(toNothing === null ? [] : [{ label: toNothing.word, icon: "trash" as const, danger: true, disabled: toNothing.off, onSelect: toNothing.press }]),
+        ]} />
+      ) : <>
+        <Button busy={working === "unread"} disabled={toUnread.off} onClick={toUnread.press}>{toUnread.word}</Button>
+        {toNothing !== null && <Button icon="trash" busy={working === "delete"} disabled={toNothing.off} onClick={toNothing.press}>{toNothing.word}</Button>}
+        <Button variant="ghost" onClick={onDone}>{t("work.done")}</Button>
+      </>}
       {asking && <ConfirmDialog danger title={tn("work.chosen.deleteTitle", saved.length)} body={t("work.chosen.deleteBody")} confirmLabel={t("files.delete.confirm")}
                                 onCancel={() => setAsking(false)} onConfirm={remove} />}
     </div>

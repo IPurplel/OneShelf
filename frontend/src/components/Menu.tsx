@@ -50,12 +50,14 @@ function Entries({ title, entries, onClose }: { title: string; entries: readonly
     // One stop for Tab, as the pattern asks: it leaves the menu.
     else if (event.key === "Tab") { event.preventDefault(); event.stopPropagation(); onClose(); }
   };
+  // One of them can be reached with Tab: without it a long menu in a low sheet is a box that scrolls and holds no stop.
+  const first = entries.findIndex((entry) => entry !== "rule" && !entry.disabled);
   return (
     <div ref={list} role="menu" aria-label={title} className="menu" onKeyDown={onKeyDown}>
       {entries.map((entry, index) => {
         if (entry === "rule") return <div key={index} role="separator" className="menu__rule" />;
         const inside = <>{entry.icon && <Icon name={entry.icon} size={20} />}<span lang={entry.lang}>{entry.label}</span>{entry.note && <span className="menu__note">{entry.note}</span>}</>;
-        const shared = { role: "menuitem", tabIndex: -1, className: entry.danger ? "menu__item menu__item--danger" : "menu__item" };
+        const shared = { role: "menuitem", tabIndex: index === first ? 0 : -1, className: entry.danger ? "menu__item menu__item--danger" : "menu__item" };
         return entry.to !== undefined
           ? <Link key={index} {...shared} to={entry.to} onClick={onClose}>{inside}</Link>
           : <button key={index} {...shared} type="button" disabled={entry.disabled}
