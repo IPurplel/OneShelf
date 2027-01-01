@@ -1,16 +1,9 @@
-.discover__surprises { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-4); }
-.discover__surprise { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; justify-items: start; padding: var(--space-5); border-radius: var(--radius-panel); background: var(--surface); }
-.discover__surpriseHead { display: flex; gap: var(--space-4); align-items: flex-start; }
-.discover__surpriseHead > div { min-inline-size: 0; }
-.discover__surpriseHead p, .discover__reason, .discover__end { color: var(--muted); }
-.discover__surpriseIcon { flex: none; color: var(--pine); }
-.discover__pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-.discover__pick > .workcard, .discover__pick > .resultcard { inline-size: 152px; max-inline-size: 100%; }
-.discover__moods, .discover__sources, .discover__feeds { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.discover__browser { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-.discover__more { display: flex; justify-content: center; }
-.discover__end { text-align: center; }
-@media (max-width: 599px) {
-  .discover__sources { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
-  .discover__sources > .chip { flex: none; max-inline-size: 80vw; }
-}
+.picks, .browse { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.picks + .browse { margin-block-start: var(--space-4); }
+/* The pick stands where the eye is already; it is one work, not a list of the page's width. */
+.picks__one { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); justify-items: start; max-inline-size: 560px; }
+.picks__one > .workgrid { inline-size: 100%; }
+.picks__one .workgrid[data-view="list"] .workgrid__cell { border-block-end: 0; }
+.picks__why, .browse__end { color: var(--muted); }
+.browse__more, .browse__end { justify-self: center; }
+.browse > .field { max-inline-size: 360px; }

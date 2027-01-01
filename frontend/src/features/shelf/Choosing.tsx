@@ -9,6 +9,7 @@ import { type Deleted, useFileDeletion } from "@/features/files/useFileDeletion"
 import { useI18n } from "@/i18n/i18n";
 import { bytes, isolate } from "@/lib/format";
 import type { Entry } from "./choice";
+import "./more.css";
 
 /** The library takes so many works in one request (`BatchBody` in backend `api/shelf.py`). */
 const AT_ONCE = 200;

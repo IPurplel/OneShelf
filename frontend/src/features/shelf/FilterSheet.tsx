@@ -8,6 +8,7 @@ import { Toggle, Toggles } from "@/components/Toggle";
 import { useI18n } from "@/i18n/i18n";
 import { type Choice, ONLY, type Only, SORTS } from "./choice";
 import type { Tag } from "./TagsSheet";
+import "./more.css";
 
 const ICON: Record<Only, IconName> = { downloaded: "downloads", favorites: "star", pinned: "pin" };
 const without = <T,>(all: readonly T[], one: T) => all.filter((other) => other !== one);

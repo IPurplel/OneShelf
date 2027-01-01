@@ -2,7 +2,6 @@ import { lazy, type ReactElement } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
 import { HomeScreen } from "@/features/home/HomeScreen";
-import { SearchScreen } from "@/features/search/SearchScreen";
 import { MeScreen } from "@/features/me/MeScreen";
 import { ShelfScreen } from "@/features/shelf/ShelfScreen";
 import { WorkScreen } from "@/features/work/WorkScreen";
@@ -12,6 +11,7 @@ import { readerRoute } from "@/features/reader/preload";
 // downloads is not every screen at once (the single bundle was 780 kB).
 const PartsPage = import.meta.env.DEV ? lazy(() => import("@/dev/PartsPage").then(m => ({ default: m.PartsPage }))) : null;
 const DiscoverScreen = lazy(() => import("@/features/discover/DiscoverScreen").then(m => ({ default: m.DiscoverScreen })));
+const SearchScreen = lazy(() => import("@/features/search/SearchScreen").then(m => ({ default: m.SearchScreen })));
 const DownloadsScreen = lazy(() => import("@/features/downloads/DownloadsScreen").then(m => ({ default: m.DownloadsScreen })));
 const FirstRunScreen = lazy(() => import("@/features/firstrun/FirstRunScreen").then(m => ({ default: m.FirstRunScreen })));
 const SettingsScreen = lazy(() => import("@/features/settings/SettingsScreen").then(m => ({ default: m.SettingsScreen })));

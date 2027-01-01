@@ -9,6 +9,7 @@ import { Notice } from "@/components/Notice";
 import { Sheet } from "@/components/Sheet";
 import { Skeleton } from "@/components/Skeleton";
 import { useI18n } from "@/i18n/i18n";
+import "./more.css";
 
 export type Tag = { id: string; name: string; color: string | null; work_count: number };
 

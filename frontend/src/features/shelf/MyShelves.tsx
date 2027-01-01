@@ -13,6 +13,7 @@ import { WorkRowSkeleton } from "@/components/WorkGrid";
 import { WorkRow } from "@/components/WorkRow";
 import { useI18n } from "@/i18n/i18n";
 import type { Collection } from "./shelves";
+import "./more.css";
 
 /** Shelves you make yourself ("Novels", "For the summer"), each drawn as a real shelf of its covers. */
 export function MyShelves() {
