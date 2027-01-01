@@ -1,96 +1,66 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { api, ApiError } from "@/api/client";
+import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
+import { Button } from "@/components/Button";
+import { Field } from "@/components/Field";
+import { toast } from "@/components/Toast";
 import { useI18n } from "@/i18n/i18n";
 
 type NotesData = { work_id: string; rating: number | null; note: string | null };
 
+/** What someone thinks of a work: a mark out of ten and a note, for nobody else. */
 export function WorkNotes({ workId }: { workId: string }) {
-  const { t } = useI18n();
-  const { data, reload } = useResource<NotesData>(`/api/works/${workId}/notes`);
+  const { t, number, errorText } = useI18n();
+  const { data, error, reload } = useResource<NotesData>(`/api/works/${workId}/notes`);
   const [note, setNote] = useState("");
   const [rating, setRating] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const loaded = useRef(false);
+  const loaded = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!data || loaded.current) return;
-    loaded.current = true;
+    // Once for a work: an answer that comes later never writes over what is being typed.
+    if (data === null || loaded.current === workId) return;
+    loaded.current = workId;
     setNote(data.note ?? "");
     setRating(data.rating);
-  }, [data]);
+  }, [data, workId]);
 
-  useEffect(() => {
-    loaded.current = false;
-  }, [workId]);
-
-  const save = useCallback(async () => {
+  if (error !== null) return <p className="work__quiet">{error}</p>;
+  const save = async () => {
     setSaving(true);
-    setProblem(null);
     try {
-      await api.put(`/api/works/${workId}/notes`, {
-        rating,
-        note: note.trim() || null,
-      });
+      const words = note.trim();
+      await (words === "" && rating === null ? api.delete(`/api/works/${workId}/notes`)
+        : api.put(`/api/works/${workId}/notes`, { rating, note: words || null }));
       reload();
-    } catch (err) {
-      setProblem(err instanceof ApiError ? err.message : "Error");
+      toast.success(t("work.notes.saved"));
+    } catch (problem) {
+      toast.error(errorText(problem));
     } finally {
       setSaving(false);
     }
-  }, [workId, rating, note, reload]);
-
-  const clear = useCallback(async () => {
-    setSaving(true);
-    setProblem(null);
-    try {
-      await api.delete(`/api/works/${workId}/notes`);
-      setNote("");
-      setRating(null);
-      loaded.current = false;
-      reload();
-    } catch (err) {
-      setProblem(err instanceof ApiError ? err.message : "Error");
-    } finally {
-      setSaving(false);
-    }
-  }, [workId, reload]);
-
-  const dirty = data !== null && (note.trim() !== (data.note ?? "") || rating !== data.rating);
-
+  };
+  const changed = data !== null && (note.trim() !== (data.note ?? "") || rating !== data.rating);
   return (
-    <section className="notes__section" aria-label={t("notes.title")}>
-      <h3>{t("notes.title")}</h3>
-
-      <div className="rating__stars" role="radiogroup" aria-label={t("rating.title")}>
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((star) => (
-          <button key={star} type="button" className="rating__star"
-                  aria-pressed={rating !== null && star <= rating}
-                  aria-label={`${star}/10`}
-                  onClick={() => setRating(rating === star ? null : star)}>
-            ★
-          </button>
-        ))}
-      </div>
-
-      <textarea className="notes__textarea field" rows={4}
-                placeholder={t("notes.placeholder")} value={note}
-                onChange={(e) => setNote(e.target.value)} />
-
-      {problem && <p className="notice notice--problem">{problem}</p>}
-
-      <div className="notes__actions">
-        <button type="button" className="button button--primary" disabled={saving || !dirty}
-                onClick={() => void save()}>
-          {t("notes.save")}
-        </button>
-        <button type="button" className="chip" disabled={saving || (data?.rating === null && !data?.note)}
-                onClick={() => void clear()}>
-          {t("notes.clear")}
-        </button>
-      </div>
-    </section>
+    <div className="notes">
+      <fieldset className="rating">
+        <legend>{t("rating.title")}</legend>
+        <div className="rating__marks">
+          {Array.from({ length: 10 }, (_, at) => at + 1).map((mark) => (
+            <label key={mark} className="rating__mark">
+              <input type="radio" name="rating" value={mark} checked={rating === mark} disabled={data === null}
+                     onChange={() => setRating(mark)} onClick={() => { if (rating === mark) setRating(null); }} />
+              <span>{number(mark)}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <Field label={t("work.notes.note")}>
+        {(wiring) => <textarea {...wiring} className="field field--area" dir="auto" rows={4} placeholder={t("notes.placeholder")} value={note}
+                               disabled={data === null} onChange={(event) => setNote(event.target.value)} />}
+      </Field>
+      <Button busy={saving} disabled={!changed} onClick={() => void save()}>{t("notes.save")}</Button>
+    </div>
   );
 }

@@ -44,7 +44,7 @@ export function ContentsDrawer({ units, currentId, workId, trackId, onClose }: {
                   className={unit.id === currentId ? "drawer__unit is-current" : "drawer__unit"}>
               <span className="drawer__unitTitle" dir="auto">{unit.title ?? unit.id}</span>
               <span className="drawer__unitState">
-                {unit.read_state === "read" ? t("work.finished")
+                {unit.read_state === "read" ? t("work.chapter.read")
                   : unit.read_state === "partial" ? `${Math.round(unit.fraction * 100)}%` : t("work.unread")}
               </span>
               {unit.downloaded && <span className="drawer__unitBadge">{t("work.downloaded")}</span>}
