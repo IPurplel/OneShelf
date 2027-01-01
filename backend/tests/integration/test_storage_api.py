@@ -231,7 +231,8 @@ def test_export_preview_and_run(api):
 @pytest.mark.parametrize("route,code", [("/api/storage/roots", "ROOT_REJECTED"), ("/api/first-run/storage", "STORAGE_REJECTED")])
 def test_a_folder_that_cannot_hold_the_library_is_refused_with_the_reason(api, monkeypatch, route, code):
     client, tmp_path, _ = api
-    before = client.get("/api/storage").json()["roots"]
+    known = lambda: [(r["id"], r["path"]) for r in client.get("/api/storage").json()["roots"]]   # not the free space: it moves
+    before = known()
     inside = tmp_path / "library" / "inside"
     inside.mkdir()
     closed = tmp_path / "closed"
@@ -247,7 +248,7 @@ def test_a_folder_that_cannot_hold_the_library_is_refused_with_the_reason(api, m
         refused = client.post(route, json={"name": "New", "path": str(path)})
         assert refused.status_code == 422, path
         assert refused.json()["error"]["code"] == code and refused.json()["error"]["category"] == category
-    assert client.get("/api/storage").json()["roots"] == before      # and nothing half added
+    assert known() == before      # and nothing half added
 
 
 def test_export_says_what_is_wrong_with_the_folder(api, monkeypatch):
