@@ -98,6 +98,11 @@ export type Notification = {
   summary: string;
   actions: string[];
   payload: Record<string, unknown>;
+  /** The names behind the ids in `payload`, as they are now. */
+  about?: {
+    work_title: string | null; unit: { title: string | null; number: string | null } | null;
+    source_name: string | null; storage_root_name: string | null;
+  };
   created_at: string;
   updated_at: string;
 };

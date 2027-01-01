@@ -14,7 +14,8 @@ import { Skeleton } from "@/components/Skeleton";
 import { toast } from "@/components/Toast";
 import { BackToMe } from "@/features/me/BackToMe";
 import { useI18n } from "@/i18n/i18n";
-import { BatchDetails, type BatchDetail, reasonFor } from "./BatchDetails";
+import { BatchDetails, type BatchDetail } from "./BatchDetails";
+import { reasonFor } from "./reasons";
 import "./downloads.css";
 
 export type Batch = {
