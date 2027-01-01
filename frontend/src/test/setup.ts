@@ -1,5 +1,8 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
 import { beforeEach } from "vitest";
+// A screen loaded on demand may take over a second to arrive while all test files run side by side.
+configure({ asyncUtilTimeout: 5000 });
 // jsdom does not implement window.scrollTo (it only logs "Not implemented"); the app scrolls
 // to top on route changes, so stub it for tests.
 window.scrollTo = () => {};

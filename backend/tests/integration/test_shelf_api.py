@@ -328,8 +328,10 @@ def test_downloaded_view_lists_only_works_with_sound_local_files(api):
 
 def _downloaded(client, tmp_path, work, units: int) -> list[str]:
     """Give a work real files on disk, as finished downloads would, and return their unit ids."""
+    from oneshelf.db.connection import open_database
     from oneshelf.storage.roots import list_roots, register_root
-    conn = client.app.state.services.conn
+    # A connection of its own: the app's belongs to the app's thread, which may be in the middle of a transaction.
+    conn = open_database(client.app.state.services.conn.execute("PRAGMA database_list").fetchone()["file"])
     library = tmp_path / "lib"
     if not list_roots(conn):
         library.mkdir()
@@ -345,6 +347,7 @@ def _downloaded(client, tmp_path, work, units: int) -> list[str]:
             " integrity, created_at, updated_at) VALUES (?, ?, 'cbz', ?, ?, 100, ?, 'ok', 'now', 'now')",
             (f"{work['work_id']}-{index}", unit, root.id, relative, "0" * 64))
     conn.commit()
+    conn.close()
     return unit_ids
 
 
