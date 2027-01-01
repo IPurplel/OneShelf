@@ -41,9 +41,12 @@ def lan(app):
 
 
 @pytest.fixture
-def remote(app):
-    with TestClient(app, client=REMOTE_PEER) as client:
-        yield client
+def remote(app, lan):
+    """Another device on the same running application. Entering a second client would start the application twice,
+    with two event loops writing through one connection."""
+    client = TestClient(app, client=REMOTE_PEER)
+    client.portal = lan.portal
+    return client
 
 
 @pytest.fixture
