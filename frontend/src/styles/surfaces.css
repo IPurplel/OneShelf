@@ -9,7 +9,7 @@
 
 /* One question, one answer. */
 .dialog[open] {
-  position: fixed; inset: 0; margin: auto; display: grid; align-content: start; gap: var(--space-4);
+  position: fixed; inset: 0; margin: auto; display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--space-4);
   inline-size: min(480px, calc(100vw - 32px)); block-size: fit-content; max-block-size: min(680px, calc(100dvh - 48px)); overflow: auto;
   padding: var(--space-5); border-radius: var(--radius-panel); box-shadow: var(--float); animation: rise var(--calm) var(--ease);
 }
@@ -22,7 +22,7 @@
 .sheet[open] { position: fixed; display: flex; flex-direction: column; box-shadow: var(--float); }
 .sheet__head { display: flex; align-items: flex-start; gap: var(--space-3); padding-block: var(--space-3); padding-inline: var(--space-5) var(--space-3); border-block-end: 1px solid var(--line); }
 .sheet__title { flex: 1; min-inline-size: 0; padding-block: 9px; overflow-wrap: anywhere; }
-.sheet__body { flex: 1; min-block-size: 0; overflow: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: var(--space-4);
+.sheet__body { flex: 1; min-block-size: 0; overflow: auto; overscroll-behavior: contain; display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--space-4);
   padding: var(--space-4) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom, 0px)); }
 .sheet__foot { padding: var(--space-3) var(--space-5) calc(var(--space-3) + env(safe-area-inset-bottom, 0px)); border-block-start: 1px solid var(--line); }
 @media (min-width: 900px) {

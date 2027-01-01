@@ -66,6 +66,8 @@
 .toggles--line > * { flex: none; }
 
 /* Views of one thing. */
+/* What scrolls by itself may be squeezed to nothing by a grid that is short of room; these keep their height. */
+.tabs, .toggles--line { min-block-size: max-content; }
 .tabs { display: flex; gap: 2px; max-inline-size: 100%; inline-size: fit-content; padding: 4px; border-radius: var(--radius-control);
   background: var(--sunken); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 48px; }
 .tabs--vertical { flex-direction: column; inline-size: 100%; }

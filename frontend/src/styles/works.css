@@ -34,7 +34,7 @@
 .workcard__line--wrap { white-space: normal; overflow: visible; }
 .workcard__line--problem { color: var(--danger); }
 /* The whole card is the link, and the link's name is the title. */
-.workcard__open { color: inherit; text-decoration: none; }
+.workcard__open { min-block-size: 24px; color: inherit; text-decoration: none; }
 .workcard__open::after { content: ""; position: absolute; inset: 0; cursor: pointer; }
 .workcard__open:focus-visible { outline: none; }
 .workcard:has(.workcard__open:focus-visible) .cover { outline: 3px solid var(--focus); outline-offset: 3px; }

@@ -243,7 +243,7 @@ export function RegistryPanel({ revision, onChanged, id }: { revision: number; o
       {allPlugins.length > 0 && plugins.length === 0 && <p className="shelf__empty">{t("registry.noMatch")}</p>}
       {grouped.map(group => (
         <div className="registry__group" key={group}>
-          {group && <h3 className="display registry__group-title">{categoryLabel(group, language)}</h3>}
+          {group && <h3 className="registry__group-title">{categoryLabel(group, language)}</h3>}
           <ul className="cards registry__cards">
           {plugins.filter(card => (card.category ?? "") === group)
             .sort((a, b) => Number(ADDABLE.has(b.state)) - Number(ADDABLE.has(a.state))

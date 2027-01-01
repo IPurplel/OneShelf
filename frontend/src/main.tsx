@@ -1,3 +1,11 @@
+// First, so that a screen's own rules, which come with its code, stand after these and win.
+import "@/styles/base.css";
+import "@/styles/controls.css";
+import "@/styles/surfaces.css";
+import "@/styles/works.css";
+import "@/styles/shell.css";
+import "@/styles/panels.css";
+
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
@@ -12,13 +20,6 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toasts } from "@/components/Toast";
 import { I18nProvider } from "@/i18n/i18n";
 import { moveOldKeys } from "@/lib/storage";
-
-import "@/styles/base.css";
-import "@/styles/controls.css";
-import "@/styles/surfaces.css";
-import "@/styles/works.css";
-import "@/styles/shell.css";
-import "@/styles/panels.css";
 
 const container = document.getElementById("root");
 if (container === null) throw new Error("missing #root");

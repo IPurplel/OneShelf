@@ -189,3 +189,11 @@ describe("Toast", () => {
     expect(screen.queryByText("Taken off")).not.toBeInTheDocument();
   });
 });
+
+it("Sheet lets the keys scroll long words, and adds no stop where there is something to press", () => {
+  const long = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+  show(<><Sheet title="Words" onClose={() => {}}>long words</Sheet><Sheet title="Choices" onClose={() => {}}><Button>One</Button></Sheet></>);
+  expect(screen.getByText("long words")).toHaveAttribute("tabindex", "0");
+  expect(screen.getByRole("button", { name: "One" }).parentElement).not.toHaveAttribute("tabindex");
+  long.mockRestore();
+});

@@ -19,13 +19,14 @@
 .topbar__search .field { border-color: transparent; border-radius: var(--radius-round); background: var(--ground); }
 .topbar__search .field:hover { border-color: var(--edge); }
 .topbar__gap { flex: 1; }
-.topbar__end { display: flex; align-items: center; gap: 4px; }
+/* Room for the downloads too, which come and go: the search beside them must not move. */
+.topbar__end { display: flex; align-items: center; justify-content: end; gap: 4px; min-inline-size: 144px; }
 .topbar__account[aria-current] { background: var(--pine-soft); }
 .topbar__account { display: inline-grid; place-items: center; inline-size: 48px; block-size: var(--target); border-radius: var(--radius-control); }
 .topbar .iconbutton { border-radius: 50%; }
 /* Between a tablet and a desk the search field gives way first. */
 @media (max-width: 1099px) { .topbar__row { gap: var(--space-3); } .topbar__place { padding-inline: 12px; } }
-@media (max-width: 899px) { .topbar__end { margin-inline-end: -10px; } }
+@media (max-width: 899px) { .topbar__end { min-inline-size: 0; margin-inline-end: -10px; } }
 
 .bottomtabs { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: var(--z-bar); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--surface); border-block-start: 1px solid var(--line); padding-block-end: env(safe-area-inset-bottom, 0px); }

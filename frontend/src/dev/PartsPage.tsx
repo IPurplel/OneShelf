@@ -174,11 +174,11 @@ function Parts({ theme }: { theme: "light" | "dark" }) {
       </Part>
 
       <Part name="WorkRow, WorkLead">
-        <WorkRow title={say("Go on reading", "تابع القراءة")} to="/dev/parts" lead={
+        <WorkRow title={say(`Go on reading, ${theme}`, theme === "light" ? "تابع القراءة، فاتح" : "تابع القراءة، داكن")} to="/dev/parts" lead={
           <WorkLead work={works[0]!} line={say("Chapter 12, page 8 of 24", "الفصل 12، صفحة 8 من 24")}><Button variant="primary" icon="play">{say("Go on reading", "تابع القراءة")}</Button></WorkLead>}>
           {cards.slice(1)}
         </WorkRow>
-        <WorkRow title={say("With only two", "اثنان فقط")}>{cards.slice(0, 2)}</WorkRow>
+        <WorkRow title={say(`With only two, ${theme}`, theme === "light" ? "اثنان فقط، فاتح" : "اثنان فقط، داكن")}>{cards.slice(0, 2)}</WorkRow>
         <WorkRowSkeleton />
       </Part>
       <Part name="WorkGrid, WorkCard, ViewPicker">

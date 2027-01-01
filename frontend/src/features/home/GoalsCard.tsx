@@ -19,11 +19,13 @@ const offset = () => new Date().getTimezoneOffset();
  */
 export function GoalsCard() {
   const { t, tn, errorText } = useI18n();
-  const { data, reload } = useResource<Goals>("/api/goals", { offset: offset() });
+  const { data, error, reload } = useResource<Goals>("/api/goals", { offset: offset() });
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 
+  // Its room is kept from the start, so the shelves below do not jump when it comes.
+  if (data === null && error === null) return <div className="goals goals--waiting" aria-hidden="true" />;
   // Goals are an encouragement, never a blocker: anything unexpected and the card simply is not shown.
   if (data === null || !data.books || !data.streak) return null;
   const { books, streak } = data;
@@ -58,7 +60,7 @@ export function GoalsCard() {
 
   return (
     <section className="goals" aria-labelledby="goals-title">
-      <h2 className="display goals__title" id="goals-title">{t("goals.title")}</h2>
+      <h2 id="goals-title">{t("goals.title")}</h2>
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
       <div className="goals__panels">
         <div className="goals__panel">
