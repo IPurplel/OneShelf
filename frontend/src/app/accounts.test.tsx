@@ -311,6 +311,30 @@ describe("an account that manages nothing", () => {
   });
 });
 
+describe("the mark of the account in the bar", () => {
+  it.each([
+    ["a book, where several people read", [SARA, OMAR], true],
+    ["a person, where one reads alone", [SARA], false],
+    ["a person, while the account has no name", [{ ...SARA, name: "" }, OMAR], false],
+  ])("is %s", async (_what, profiles, book) => {
+    answers["GET /api/profiles"] = () => ({ body: { ...PROFILES, profiles } });
+    render(<TestProviders><AccountProvider><App /></AccountProvider></TestProviders>);
+    const button = await screen.findByRole("button", { name: /your account/i });
+    expect(button.querySelector(".accountbook") !== null).toBe(book);
+    expect(button.querySelector("svg")).not.toBeNull();
+  });
+});
+
+describe("finishing the set-up of OneShelf", () => {
+  it.each([["asks a manager", "first", 1], ["asks nobody else, who would be refused", OMAR.id, 0]] as const)("%s", async (_what, current, times) => {
+    answers["GET /api/profiles"] = () => ({ body: { ...PROFILES, current } });
+    answers["GET /api/home"] = () => ({ body: { hero: null, continue_reading: [], new_chapters: [], trending: [], latest: [], recently_added: [] } });
+    render(<TestProviders><AccountProvider><App /></AccountProvider></TestProviders>);
+    await screen.findByRole("heading", { name: "What would you like to read?" });   // home stands
+    expect(sent("GET /api/first-run")).toHaveLength(times);
+  });
+});
+
 describe("when OneShelf cannot be reached at the start", () => {
   it("says so, and comes in when it is asked again", async () => {
     const user = userEvent.setup();

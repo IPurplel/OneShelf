@@ -25,7 +25,7 @@ export function Sheet({ title, children, onClose, place = "side", foot }: {
   return (
     <ModalSurface className={`sheet sheet--${place}`} title={title} onClose={onClose}>
       <header className="sheet__head">
-        <h2 className="sheet__title" dir="auto">{title}</h2>
+        <h2 className="sheet__title"><bdi>{title}</bdi></h2>
         <IconButton icon="close" label={t("common.close")} onClick={onClose} />
       </header>
       <div ref={body} className="sheet__body">{children}</div>

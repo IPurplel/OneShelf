@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
-import { AccountBook } from "@/components/AccountBook";
 import { Brand } from "@/components/Brand";
 import { IconButton } from "@/components/Button";
 import { SearchField } from "@/components/Field";
 import { Menu, type MenuEntry } from "@/components/Menu";
 import { Icon } from "@/components/Icon";
 import { useI18n } from "@/i18n/i18n";
+import { AccountMark } from "./AccountMark";
 import { useAccounts } from "./accounts";
 import { useNotifications } from "./notifications";
 import { BEHIND_YOUR_BOOK, PLACES, placeOf } from "./places";
@@ -80,7 +80,7 @@ function AccountButton() {
   const here = placeOf(useLocation().pathname);
   const name = account.name || t("nav.me");
   const entries: MenuEntry[] = [
-    { label: t("nav.me"), icon: "people", to: "/me" },
+    { label: t("nav.me"), icon: "person", to: "/me" },
     "rule",
     ...BEHIND_YOUR_BOOK.filter(({ path }) => path !== "/sources" || account.is_manager)
       .map(({ path, label, icon }) => ({ label: t(label), icon, to: path })),
@@ -94,7 +94,7 @@ function AccountButton() {
     <button type="button" className="topbar__account" aria-haspopup="menu" aria-expanded={anchor !== null} title={name}
             aria-label={t("account.menu", { name })} aria-current={here?.path === "/me" ? "true" : undefined}
             onClick={(event) => setAnchor(anchor === null ? event.currentTarget : null)}>
-      <AccountBook icon={account.icon} color={account.color} />
+      <AccountMark size="small" />
     </button>
     {anchor && <Menu title={name} entries={entries} anchor={anchor} onClose={() => setAnchor(null)} />}
   </>;
