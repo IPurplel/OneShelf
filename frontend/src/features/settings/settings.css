@@ -15,6 +15,9 @@
 .panel__words { display: grid; gap: 2px; }
 .panel__help { color: var(--muted); max-inline-size: 65ch; }
 .panel__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+/* At the end of a page of questions: the main button last, where the dialogs have it. */
+.panel__actions--last { align-items: center; justify-content: flex-end; }
+.panel__actions--last > p { flex: 1 1 220px; color: var(--muted); }
 
 /* One of a few. A line breaks only where not even the single words fit side by side. */
 .choice { min-inline-size: 0; }

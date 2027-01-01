@@ -44,6 +44,52 @@ describe("Setting up", () => {
     await vi.waitFor(() => expect(sent(calls).map(([part]) => part)).toEqual(["access-mode", "finish"]));
   });
 
+  it("fills in the home network it found, so that an ordinary installation is one press, and nobody types numbers", async () => {
+    const calls = mockApi([get("/api/first-run", { ...WITH_FOLDER, network: { ...PENDING.network, home_networks: ["192.168.8.0/24"] } }),
+      post("/api/first-run/access-mode", WITH_FOLDER), post("/api/first-run/finish", {})]);
+    const user = userEvent.setup();
+    renderWithProviders(<FirstRunScreen />);
+    expect(await screen.findByRole("radio", { name: /devices at home/i })).toBeChecked();
+    expect(screen.queryByText(/192\.168/)).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await user.click(finish());
+    await vi.waitFor(() => expect(sent(calls)).toEqual([["access-mode", { mode: "lan", trusted_networks: ["192.168.8.0/24"] }], ["finish", undefined]]));
+  });
+
+  it("leaves it to the person: this computer only is one press, and then no network is sent", async () => {
+    const calls = mockApi([get("/api/first-run", { ...WITH_FOLDER, network: { ...PENDING.network, home_networks: ["192.168.8.0/24"] } }),
+      post("/api/first-run/access-mode", WITH_FOLDER), post("/api/first-run/finish", {})]);
+    const user = userEvent.setup();
+    renderWithProviders(<FirstRunScreen />);
+    await screen.findByRole("radio", { name: /devices at home/i });
+    await choose(user, /this computer only/i);
+    await user.click(finish());
+    await vi.waitFor(() => expect(sent(calls)[0]).toEqual(["access-mode", { mode: "local" }]));
+  });
+
+  it.each([["en", "Still missing: a folder for the books."], ["ar", "بقي: مجلد للكتب."]] as const)("says beside the button what is missing (%s)", async (language, words) => {
+    mockApi([get("/api/first-run", PENDING)]);
+    renderWithProviders(<FirstRunScreen />, { language });
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it("begins the search for a folder at places people know, and finds the way back there", async () => {
+    mockApi([get("/api/first-run", PENDING),
+      { match: (url) => url === "/api/storage/browse?path=", payload: { parent: null, entries: [{ kind: "disk", name: "Big disk", path: "/mnt/big" }, { kind: "home", name: "sara", path: "/home/sara" }, { kind: "all", name: "/", path: "/" }] } },
+      { match: (url) => url.startsWith("/api/storage/browse"), payload: { parent: "/mnt", current: "/mnt/big", entries: [{ name: "Manga", path: "/mnt/big/Manga" }] } }]);
+    const user = userEvent.setup();
+    renderWithProviders(<FirstRunScreen />);
+    await user.click(await screen.findByRole("button", { name: "Look for a folder" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByRole("button", { name: /home folder/i })).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: /everything on this computer/i })).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Use this folder" })).toBeDisabled();
+    await user.click(dialog.getByRole("button", { name: /big disk/i }));
+    expect(await dialog.findByRole("button", { name: "Manga" })).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Back to the start" }));
+    expect(await dialog.findByRole("button", { name: /home folder/i })).toBeInTheDocument();
+  });
+
   it("still lets somebody add another folder from there", async () => {
     mockApi([get("/api/first-run", WITH_FOLDER)]);
     const user = userEvent.setup();
@@ -62,10 +108,12 @@ describe("Setting up", () => {
     await user.type(await screen.findByRole("textbox", { name: /^folder/i }), "/library");
     await choose(user, /devices at home/i);
     expect(finish()).toBeDisabled();                          // without a network nothing could reach it
-    await user.type(screen.getByRole("textbox", { name: /one network per line/i }), "home");
+    expect(finish()).toHaveAccessibleDescription("Still missing: the numbers of your home network.");
+    expect(screen.getByText(/could not tell which network is yours/i)).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /numbers of the home network/i }), "home");
     await user.click(finish());
     expect(await screen.findByText(/use a form like 192.168.1.0\/24/i)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: /one network per line/i })).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("textbox", { name: /numbers of the home network/i })).toHaveAttribute("aria-invalid", "true");
     await user.click(finish());
     await vi.waitFor(() => expect(sent(calls).filter(([part]) => part === "access-mode")).toHaveLength(2));
     expect(sent(calls).filter(([part]) => part === "storage")).toHaveLength(1);
@@ -90,7 +138,8 @@ describe("Setting up", () => {
     const user = userEvent.setup();
     renderWithProviders(<FirstRunScreen />);
     expect(await screen.findByRole("radio", { name: /devices at home/i })).toBeChecked();
-    expect(screen.getByRole("textbox", { name: /one network per line/i })).toHaveValue("192.168.1.0/24");
+    await user.click(screen.getByRole("button", { name: "Numbers of the home network" }));
+    expect(screen.getByRole("textbox", { name: /numbers of the home network/i })).toHaveValue("192.168.1.0/24");
     await choose(user, /this computer only/i);
     expect(screen.getByText(/it will stop opening there/i)).toBeInTheDocument();
   });
