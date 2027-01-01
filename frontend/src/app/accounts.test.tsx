@@ -325,6 +325,16 @@ describe("the mark of the account in the bar", () => {
   });
 });
 
+describe("finishing the set-up of OneShelf", () => {
+  it.each([["asks a manager", "first", 1], ["asks nobody else, who would be refused", OMAR.id, 0]] as const)("%s", async (_what, current, times) => {
+    answers["GET /api/profiles"] = () => ({ body: { ...PROFILES, current } });
+    answers["GET /api/home"] = () => ({ body: { hero: null, continue_reading: [], trending: [], latest: [], recently_added: [] } });
+    render(<TestProviders><AccountProvider><App /></AccountProvider></TestProviders>);
+    await waitFor(() => expect(calls.some(({ url }) => url.startsWith("/api/goals"))).toBe(true));   // home stands
+    expect(sent("GET /api/first-run")).toHaveLength(times);
+  });
+});
+
 describe("when OneShelf cannot be reached at the start", () => {
   it("says so, and comes in when it is asked again", async () => {
     const user = userEvent.setup();
