@@ -28,7 +28,11 @@ export type Epub = {
 const TEXT = new TextDecoder("utf-8");
 
 const REMOVED_TAGS = ["script", "iframe", "frame", "object", "embed", "link", "meta", "base", "form"];
-const ALLOWED_LINK_SCHEMES = ["http:", "https:", "mailto:"];
+const SHOWN_LINKS = /^(?:https?:|mailto:)/i;
+/** A link is a note's when the book says so, or when it is no more than its number or sign. */
+const NOTE_SIGN = /^[\s\d٠-٩۰-۹()[\]{}.*†‡§¶]{1,8}$/;
+/** More words than this are a part of the book, not a note. */
+const NOTE_LONGEST = 3000;
 
 export function directionFromLanguage(language: string | null): "ltr" | "rtl" | null {
   if (!language || /^(und|mul|zxx)(-|$)/i.test(language)) return null;
@@ -52,8 +56,13 @@ function resolveHref(base: string, href: string): string {
 /**
  * Remove everything a document could act with. `resource` resolves a book-relative path to a URL we
  * created ourselves; anything it cannot resolve is dropped rather than left pointing outward.
+ *
+ * No link is left either: in its sealed frame one could only put another document in the place of the chapter. What a
+ * link leads to is laid in the chapter instead, and the browser shows it at a press, without any script: the words of
+ * a note (`note` gives them, already sanitised), or the address of a page elsewhere, to be read and copied.
  */
-export function sanitiseDocument(html: string, resource: (href: string) => string | null): string {
+export function sanitiseDocument(html: string, resource: (href: string) => string | null,
+                                 note: (href: string) => string | null = () => null): string {
   const document_ = new DOMParser().parseFromString(html, "text/html");
 
   for (const tag of REMOVED_TAGS) {
@@ -63,6 +72,14 @@ export function sanitiseDocument(html: string, resource: (href: string) => strin
   const walk = document_.createTreeWalker(document_, NodeFilter.SHOW_ELEMENT);
   const elements: Element[] = [];
   while (walk.nextNode()) elements.push(walk.currentNode as Element);
+
+  for (const link of document_.querySelectorAll("a")) {
+    const href = link.getAttribute("href")?.trim() ?? "";
+    for (const name of ["href", "xlink:href"]) link.removeAttribute(name);
+    const signed = /\bnoteref\b/.test(`${link.getAttribute("epub:type")} ${link.getAttribute("role")}`) || NOTE_SIGN.test(link.textContent ?? "");
+    const shown = SHOWN_LINKS.test(href) ? addressOf(href) : signed ? note(href) : null;
+    if (shown !== null) opens(link, shown);
+  }
 
   for (const element of elements) {
     for (const attribute of Array.from(element.attributes)) {
@@ -83,11 +100,8 @@ export function sanitiseDocument(html: string, resource: (href: string) => strin
           continue;
         }
         const absolute = /^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith("//");
-        if (absolute) {
-          const scheme = `${value.split(":", 1)[0]!.toLowerCase()}:`;
-          const isPlainLink = name === "href" && element.tagName.toLowerCase() === "a";
-          // Anything that would fetch from outside the book is dropped; a plain link may stay.
-          if (!isPlainLink || !ALLOWED_LINK_SCHEMES.includes(scheme)) element.removeAttribute(attribute.name);
+        if (absolute) {                                  // nothing is fetched from outside the book
+          element.removeAttribute(attribute.name);
           continue;
         }
         const resolved = resource(value);
@@ -97,6 +111,42 @@ export function sanitiseDocument(html: string, resource: (href: string) => strin
     }
   }
   return document_.body?.innerHTML ?? "";
+}
+
+/** Notes may hold links of their own, so what is opened is counted across all of them. */
+let opened = 0;
+
+/** Puts a button in the place of a link, and what it shows at the end of the chapter. */
+function opens(link: Element, shown: string): void {
+  const document_ = link.ownerDocument;
+  const words = document_.createElement("aside");
+  opened += 1;
+  words.id = `opens-${opened}`;
+  words.setAttribute("popover", "");
+  words.innerHTML = shown;
+  const button = document_.createElement("button");
+  button.type = "button";
+  button.setAttribute("popovertarget", words.id);
+  button.append(...link.childNodes);
+  link.replaceWith(button);
+  document_.body.append(words);
+}
+
+function addressOf(href: string): string {
+  const address = document.createElement("p");
+  address.dir = "ltr";
+  address.textContent = href.replace(/^mailto:/i, "");
+  return address.outerHTML;
+}
+
+/** The words a link leads to when they are a note: its line or paragraph, without the way back to the text. */
+function noteIn(document_: Document, id: string): Element | null {
+  const target = document_.getElementById(id);
+  const whole = target?.closest("li, aside, p, dd, blockquote, td") ?? target;
+  if (!whole || whole.matches("body, section, article, h1, h2, h3, h4, h5, h6") || (whole.textContent ?? "").length > NOTE_LONGEST) return null;
+  const words = whole.cloneNode(true) as Element;
+  for (const back of words.querySelectorAll("a[href*='#']")) if (!/\p{L}/u.test(back.textContent ?? "")) back.remove();
+  return /\p{L}|\d/u.test(words.textContent ?? "") ? words : null;
 }
 
 export async function openEpub(data: ArrayBuffer): Promise<Epub> {
@@ -153,6 +203,14 @@ export async function openEpub(data: ArrayBuffer): Promise<Epub> {
     return url;
   };
 
+  const noteFrom = (base: string) => (href: string): string | null => {
+    const [file = "", id = ""] = href.split("#");
+    const path = file === "" ? base : resolveHref(base, file);
+    if (id === "" || files[path] === undefined) return null;
+    const words = noteIn(new DOMParser().parseFromString(TEXT.decode(files[path]), "text/html"), plainId(id));
+    return words === null ? null : sanitiseDocument(words.innerHTML, resourceUrl(path));
+  };
+
   const meta = (tag: string): string | null => {
     const element = Array.from(opf.getElementsByTagName("*")).find((node) => node.localName === tag);
     return element?.textContent?.trim() ?? null;
@@ -173,7 +231,7 @@ export async function openEpub(data: ArrayBuffer): Promise<Epub> {
       const document_ = new DOMParser().parseFromString(raw, "text/html");
       const declared = document_.documentElement.getAttribute("dir") ?? document_.body?.getAttribute("dir");
       const direction = declared === "ltr" || declared === "rtl" ? declared : undefined;
-      return { href: item.href, html: sanitiseDocument(raw, resourceUrl(item.href)), text: stripTags(raw), direction };
+      return { href: item.href, html: sanitiseDocument(raw, resourceUrl(item.href), noteFrom(item.href)), text: stripTags(raw), direction };
     },
     close: () => {
       for (const url of urls) URL.revokeObjectURL(url);
@@ -181,6 +239,10 @@ export async function openEpub(data: ArrayBuffer): Promise<Epub> {
       images.clear();
     },
   };
+}
+
+function plainId(id: string): string {
+  try { return decodeURIComponent(id); } catch { return id; }
 }
 
 /** EPUB 3 nav documents and EPUB 2 NCX both map a chapter file to the name a reader should see. */
@@ -223,7 +285,7 @@ function firstHeading(html: string): string | null {
   return null;
 }
 
-const ENDS_A_LINE = "p, div, li, h1, h2, h3, h4, h5, h6, blockquote, tr, br, hr, section, article, figcaption, pre, dt, dd";
+export const ENDS_A_LINE = "p, div, li, h1, h2, h3, h4, h5, h6, blockquote, tr, br, hr, section, article, figcaption, pre, dt, dd";
 
 /** The words of a chapter, each paragraph on a line of its own. */
 export function stripTags(html: string): string {

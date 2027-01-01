@@ -6,6 +6,7 @@ import { BookChrome, type BookInfo } from "./BookChrome";
 import { PdfSettings } from "./PdfSettings";
 import { CannotRead, PageWaiting } from "./ReaderWaiting";
 import { workLink } from "./links";
+import type { useBookMarks } from "./useBookMarks";
 import { loadSettings, saveSettings } from "./settings";
 import type { ReaderSettings } from "./settings";
 
@@ -50,8 +51,9 @@ async function pageText(document_: PdfDocument, page: number): Promise<string> {
  * Search reads the text layer the document carries; a scan without one is said to carry no text rather
  * than searched with invented content. Bookmarks and highlights are kept with the library (§26.22).
  */
-export function PdfView({ book, data, onProgress, onLeave, storedPage = null }: {
+export function PdfView({ book, marks, data, onProgress, onLeave, storedPage = null }: {
   book: BookInfo;
+  marks: ReturnType<typeof useBookMarks>;
   data: ArrayBuffer | null;
   onProgress: (fraction: number, locator: unknown) => void;
   onLeave: () => void;
@@ -251,7 +253,7 @@ export function PdfView({ book, data, onProgress, onLeave, storedPage = null }: 
   const bigger = { label: t("reader.zoomIn"), disabled: settings.pdfZoom >= ZOOM_MAX, go: () => zoom(ZOOM_STEP) };
   const smaller = { label: t("reader.zoomOut"), disabled: settings.pdfZoom <= ZOOM_MIN, go: () => zoom(1 / ZOOM_STEP) };
   return (
-    <BookChrome book={book} parts={parts} at={document_ === null ? null : page} section={book.chapter} onGo={setPage} onLeave={onLeave}
+    <BookChrome book={book} marks={marks} parts={parts} at={document_ === null ? null : page} section={book.chapter} onGo={setPage} onLeave={onLeave}
                 text={text} noText={t("pdf.noText")} theme="dark" hidden={hidden}
                 settings={(close) => <PdfSettings settings={settings} onChange={changeSettings} onClose={close} />}
                 actions={<>

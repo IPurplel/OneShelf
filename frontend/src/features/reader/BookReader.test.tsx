@@ -1,12 +1,14 @@
 /** Master §26.22, §27: the Book Reader renders untrusted documents in isolation. */
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Unit } from "@/api/types";
+import { toast, Toasts } from "@/components/Toast";
 import { lookName } from "./BookFrame";
 import { BookReader } from "./BookReader";
+import { PLACE } from "./quotes";
 import { DEFAULT_SETTINGS } from "./settings";
 import { renderWithProviders } from "@/test/render";
 
@@ -93,10 +95,13 @@ function stubFile(bytes: Uint8Array, contentType: string, progress?: Record<stri
 
 /** A real DOM selection over one text node, the way a reader makes one with the pointer. */
 function selectWithin(element: HTMLElement, start: number, end: number) {
-  const node = element.firstChild!;
   const range = document.createRange();
-  range.setStart(node, start);
-  range.setEnd(node, end);
+  const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let before = 0; walk.nextNode(); before += walk.currentNode.nodeValue!.length) {
+    const length = walk.currentNode.nodeValue!.length;
+    if (start >= before && start < before + length) range.setStart(walk.currentNode, start - before);
+    if (end > before && end <= before + length) range.setEnd(walk.currentNode, end - before);
+  }
   const selection = window.getSelection()!;
   selection.removeAllRanges();
   selection.addRange(range);
@@ -249,7 +254,7 @@ describe("Book Reader (EPUB)", () => {
     await user.click(screen.getByRole("button", { name: /^quote$/i }));
     const panel = await screen.findByRole("dialog", { name: /^quote$/i });
     // The pane holds the chapter as text the app itself extracted — never the document's own markup.
-    const passage = await within(panel).findByText(/the quiet begins/i);
+    const passage = (await within(panel).findByText(/the quiet begins/i)).closest("p")!;
     expect(passage.querySelector("script")).toBeNull();
 
     const start = passage.textContent!.indexOf("quiet");
@@ -261,6 +266,84 @@ describe("Book Reader (EPUB)", () => {
                                        locator: { chapter: 0, start, end: start + "quiet".length } });
   });
 
+  const frameOf = () => new DOMParser().parseFromString(screen.getByTitle(/book content/i).getAttribute("srcdoc") ?? "", "text/html");
+  const painted = () => [...frameOf().querySelectorAll("mark")].map((mark) => mark.textContent);
+
+  it("keeps a sentence at one press, opens the chapter at it with the sentence painted, and can undo that", async () => {
+    toast.success("…"); toast.success("…");        // at most two are shown: these push out what a test before this one left
+    const told = watchFrameAddress();
+    const calls = stubFile(epubBytes(), "application/epub+zip");
+    const user = userEvent.setup();
+    renderWithProviders(<><BookReader {...ONLY} unitId="u9" format="epub" workId="w1" /><Toasts /></>);
+    await screen.findByTitle(/book content/i);
+    expect(painted()).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: /^quote$/i }));
+    await user.click(await screen.findByRole("button", { name: "The quiet begins." }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(painted()).toEqual(["The quiet begins."]));
+    expect(calls.find((c) => c.url.endsWith("/highlights") && c.method === "POST")?.body)
+      .toMatchObject({ text: "The quiet begins.", locator: { chapter: 0, start: 12, end: 29 } });
+    fireEvent.load(screen.getByTitle(/book content/i));
+    expect(told.at(-1)).toBe(`about:srcdoc#${PLACE}`);
+    expect(frameOf().getElementById(PLACE)?.closest("mark")?.textContent).toBe("The quiet begins.");
+    // Still sealed: what is painted came in with the markup.
+    expect(screen.getByTitle(/book content/i)).toHaveAttribute("sandbox", "");
+
+    await user.click(await screen.findByText("Undo"));
+    await waitFor(() => expect(painted()).toEqual([]));
+  });
+
+  it("reaches every sentence with the keyboard, from one stop for Tab", async () => {
+    const calls = stubFile(epubBytes(), "application/epub+zip");
+    const user = userEvent.setup();
+    renderWithProviders(<BookReader {...ONLY} unitId="u9" format="epub" workId="w1" />);
+    await screen.findByTitle(/book content/i);
+    await user.click(screen.getByRole("button", { name: /^quote$/i }));
+    const first = await screen.findByRole("button", { name: "Chapter One" });
+    act(() => first.focus());
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("button", { name: "The quiet begins." })).toHaveFocus();
+    expect(first).toHaveAttribute("tabindex", "-1");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/highlights") && c.method === "POST")).toBe(true));
+  });
+
+  it("paints what was kept before when the book is opened again, and goes to it from the list", async () => {
+    const told = watchFrameAddress();
+    stubFile(epubBytes(), "application/epub+zip");
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => String(input).endsWith("/marks")
+      ? Promise.resolve(Response.json({ bookmarks: [], highlights: [
+        { id: "h1", locator: { chapter: 1, start: 12, end: 30 }, text: "Rain on the window", colour: "yellow", created_at: "2026-12-30" }] }))
+      : answer(input, init)));
+    const user = userEvent.setup();
+    renderWithProviders(<BookReader {...ONLY} unitId="u9" format="epub" workId="w1" />);
+    await screen.findByTitle(/book content/i);
+    expect(painted()).toEqual([]);                                     // it is in the other chapter
+
+    await user.click(screen.getByRole("button", { name: /^contents$/i }));
+    await user.click(screen.getByRole("tab", { name: /quotes/i }));
+    await user.click(screen.getByRole("button", { name: "Rain on the window" }));
+    await waitFor(() => expect(painted()).toEqual(["Rain on the window"]));
+    fireEvent.load(screen.getByTitle(/book content/i));
+    expect(told.at(-1)).toBe(`about:srcdoc#${PLACE}`);
+  });
+
+  it("does not keep a chapter waiting for marks that do not come, and paints them when they do", async () => {
+    stubFile(epubBytes(), "application/epub+zip");
+    const answer = globalThis.fetch;
+    let arrive: (response: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => String(input).endsWith("/marks")
+      ? new Promise<Response>((resolve) => { arrive = resolve; }) : answer(input, init)));
+    renderWithProviders(<BookReader {...ONLY} unitId="u9" format="epub" workId="w1" />);
+    await screen.findByTitle(/book content/i);
+    expect(painted()).toEqual([]);
+    arrive(Response.json({ bookmarks: [], highlights: [
+      { id: "h1", locator: { chapter: 0, start: 12, end: 29 }, text: "The quiet begins.", colour: "yellow", created_at: "2026-12-30" }] }));
+    await waitFor(() => expect(painted()).toEqual(["The quiet begins."]));
+  });
+
   it("reports a failed highlight save through the same mark error surface", async () => {
     const failures = { highlights: true };
     const calls = stubFile(epubBytes(), "application/epub+zip", undefined, failures);
@@ -269,7 +352,7 @@ describe("Book Reader (EPUB)", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("1 of 2"));
     await user.click(screen.getByRole("button", { name: /^quote$/i }));
     const panel = await screen.findByRole("dialog", { name: /^quote$/i });
-    const passage = await within(panel).findByText(/the quiet begins/i);
+    const passage = (await within(panel).findByText(/the quiet begins/i)).closest("p")!;
     const start = passage.textContent!.indexOf("quiet");
     selectWithin(passage, start, start + 5);
     await user.click(within(panel).getByRole("button", { name: /keep this quote/i }));

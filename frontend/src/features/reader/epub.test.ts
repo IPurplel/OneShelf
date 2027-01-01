@@ -74,6 +74,41 @@ describe("EPUB", () => {
     expect(safe).toContain("Title");
   });
 
+  const NOTES = {
+    "one.xhtml": `<html><body><h1>The Gate</h1>
+      <p>Who is there?<a epub:type="noteref" href="#n1">see</a> A friend.<a href="notes.xhtml#n2"><sup>2</sup></a></p>
+      <p>As <a href="two.xhtml#top">the second chapter</a> says, and <a href="https://example.org/a?b=1&amp;c=2">its source</a>.</p>
+      <aside id="n1"><p>An old question. <a href="#back">↩</a></p></aside></body></html>`,
+    "two.xhtml": "<html><body><h1 id='top'>Two</h1></body></html>",
+    "notes.xhtml": `<html><body><ol><li id="n2"><a href="one.xhtml#r2">2</a> Said <em>quietly</em>.<script>steal()</script><img src="x" onerror="steal()"></li></ol></body></html>`,
+  };
+  const opened = async (files: Record<string, string>) => {
+    const { html } = await (await openEpub(buildEpub(files))).chapter(0);
+    return new DOMParser().parseFromString(html, "text/html");
+  };
+  const shows = (page: Document, button: string) => {
+    const pressed = [...page.querySelectorAll("button")].find((each) => each.textContent === button);
+    return page.getElementById(pressed?.getAttribute("popovertarget") ?? "");
+  };
+
+  it("lays a note in the chapter, for the browser to show at a press without any script", async () => {
+    const page = await opened(NOTES);
+    expect(shows(page, "see")?.textContent?.trim()).toBe("An old question.");
+    expect(shows(page, "see")?.hasAttribute("popover")).toBe(true);
+    // From a file of its own too, and just as sanitised.
+    const second = shows(page, "2");
+    expect(second?.textContent?.trim()).toBe("Said quietly.");
+    expect(second?.querySelector("script, [onerror]")).toBeNull();
+  });
+
+  it("leaves no link that could put another document in the chapter's place, and shows an address elsewhere instead", async () => {
+    const page = await opened(NOTES);
+    expect(page.querySelectorAll("a[href]")).toHaveLength(0);
+    expect(page.body.textContent).toContain("the second chapter");
+    expect(shows(page, "the second chapter")).toBeNull();
+    expect(shows(page, "its source")?.textContent).toBe("https://example.org/a?b=1&c=2");
+  });
+
   it("keeps a chapter's own images as data the isolated frame can load", async () => {
     // The frame has an opaque origin, and Chromium refuses it the app's blob: URLs: every cover and
     // illustration showed as a broken image (found 2026-11-09). Its CSP has always allowed data: images.

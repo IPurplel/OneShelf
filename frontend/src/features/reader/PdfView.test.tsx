@@ -1,9 +1,11 @@
 /** Master §26.22: a PDF is navigated, searched through its own text layer, bookmarked and highlighted. */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BookReader } from "./BookReader";
+import { useBookMarks } from "./useBookMarks";
 import { PdfView } from "./PdfView";
 import { renderWithProviders } from "@/test/render";
 
@@ -76,18 +78,26 @@ function stubMarks(progress?: Record<string, unknown>, failures?: { bookmarks?: 
 }
 
 function selectWithin(element: HTMLElement, start: number, end: number) {
-  const node = element.firstChild!;
   const range = document.createRange();
-  range.setStart(node, start);
-  range.setEnd(node, end);
+  const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let before = 0; walk.nextNode(); before += walk.currentNode.nodeValue!.length) {
+    const length = walk.currentNode.nodeValue!.length;
+    if (start >= before && start < before + length) range.setStart(walk.currentNode, start - before);
+    if (end > before && end <= before + length) range.setEnd(walk.currentNode, end - before);
+  }
   const selection = window.getSelection()!;
   selection.removeAllRanges();
   selection.addRange(range);
 }
 
-const view = () => (
-  <PdfView book={{ ...ONLY, unitId: "u9", workId: "w1" }} data={new ArrayBuffer(8)} onProgress={() => {}} onLeave={() => {}} />
-);
+const BYTES = new ArrayBuffer(8);
+const nothing = () => {};
+/** With the marks of its book, as the Book Reader gives them. */
+function Document(props: Partial<ComponentProps<typeof PdfView>>) {
+  const marks = useBookMarks("u9");
+  return <PdfView book={{ ...ONLY, unitId: "u9", workId: "w1" }} marks={marks} data={BYTES} onProgress={nothing} onLeave={nothing} {...props} />;
+}
+const view = () => <Document />;
 
 afterEach(() => { scales.length = 0; pdfFailures.renderOnce = false; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -161,7 +171,7 @@ describe("Book Reader (PDF)", () => {
 
     await user.click(screen.getByRole("button", { name: /^quote$/i }));
     const panel = await screen.findByRole("dialog", { name: /^quote$/i });
-    const passage = await within(panel).findByText(/the quiet begins/i);
+    const passage = (await within(panel).findByText(/the quiet begins/i)).closest("p")!;
     const start = passage.textContent!.indexOf("quiet");
     selectWithin(passage, start, start + "quiet".length);
     await user.click(within(panel).getByRole("button", { name: /keep this quote/i }));
@@ -202,7 +212,7 @@ describe("Book Reader (PDF)", () => {
   it("opens the document at the page it is given", async () => {
     stubMarks();
     renderWithProviders(
-      <PdfView book={{ ...ONLY, unitId: "u9", workId: "w1" }} data={new ArrayBuffer(8)} storedPage={2}
+      <Document storedPage={2}
                onProgress={() => {}} onLeave={() => {}} />);
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/2 of 2/i));

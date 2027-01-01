@@ -11,7 +11,7 @@ export function useMarkSave() {
   const [failure, setFailure] = useState<string | null>(null);
   const [retry, setRetry] = useState<(() => Promise<void>) | null>(null);
 
-  const save = async (action: (operationId: string) => Promise<void>, operationId?: string) => {
+  const save = async (action: (operationId: string) => Promise<unknown>, operationId?: string) => {
     setFailure(null);
     let id = operationId;
     try {
