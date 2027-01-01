@@ -12,6 +12,7 @@ from oneshelf.notifications.about import subjects
 from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.profiles.settings import ProfileSettings
 from oneshelf.search.presentation import work_covers
+from oneshelf.services.worker import in_worker, rebound
 
 router = APIRouter(prefix="/api")
 
@@ -220,7 +221,10 @@ async def set_follow_auto_download(request: Request, work_id: str, body: AutoDow
 async def mark_releases_seen(request: Request, work_id: str, language: str | None = None,
                              who: CurrentProfile = Depends(require_profile)):
     """§20, §26.12: acknowledging releases is what makes "new" stop being new."""
-    marked = services(request).follows.mark_releases_seen(work_id, profile_id=who.id, language=language)
+    s = services(request)
+    # A work that is opened says this while its page and its covers are asked for: the disk is waited for elsewhere.
+    marked = await in_worker(s.conn, lambda conn: rebound(s.follows, conn).mark_releases_seen(
+        work_id, profile_id=who.id, language=language))
     return {"work_id": work_id, "marked": marked}
 
 

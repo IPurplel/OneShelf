@@ -536,3 +536,27 @@ def test_a_quote_from_a_book_that_is_one_file_names_the_book_alone(api):
     client.post(f"/api/reader/units/{unit['id']}/highlights", json={"locator": {"chapter": 0}, "text": "The quiet begins."})
     [quote] = client.get("/api/highlights").json()["highlights"]
     assert quote["unit_title"] is None and quote["work_title"] == "The Irregular Chronicle"
+
+
+def test_saying_that_releases_were_seen_keeps_nobody_waiting_for_the_disk(api):
+    """A work that is opened says so while its page and covers are asked for; the write waits on another thread."""
+    client, server, tmp_path = api
+    bound = bind(client, "big", "A Very Long Saga")
+    client.post(f"/api/tracks/{bound['track_id']}/catalog/refresh")
+    client.post(f"/api/follows/{bound['work_id']}", json={"language": "en", "source_id": TS, "track_id": bound["track_id"]})
+    control(server, big_collapsed=False)
+    client.post(f"/api/follows/{bound['work_id']}/check")
+
+    from oneshelf.db.connection import open_database
+    said = {}
+    with open_database(tmp_path / "data" / "oneshelf.db") as busy:
+        busy.execute("BEGIN IMMEDIATE")                       # the disk is somebody else's for now
+        saying = threading.Thread(target=lambda: said.update(client.post(f"/api/follows/{bound['work_id']}/seen").json()))
+        saying.start()
+        time.sleep(0.3)
+        began = time.monotonic()
+        assert client.get(f"/api/works/{bound['work_id']}").status_code == 200
+        waited, still = time.monotonic() - began, saying.is_alive()
+        busy.execute("ROLLBACK")
+    saying.join(10)
+    assert waited < 1 and still and said["marked"] > 0

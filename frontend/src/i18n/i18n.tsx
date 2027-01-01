@@ -84,6 +84,13 @@ export function I18nProvider({ children, language: preferred }: { children: Reac
     const t = (key: StringKey, values?: Values) => fill(words[key] ?? key, values);
     const rules = new Intl.PluralRules(language);
     const numbers = new Intl.NumberFormat(language);
+    // Making one costs more than using it a hundred times, and a long list of chapters asks for the same few.
+    const kept = new Map<string, { format: (value: never) => string }>();
+    const keep = <One extends { format: (value: never) => string }>(key: string, make: () => One): One => {
+      if (!kept.has(key)) kept.set(key, make());
+      return kept.get(key) as One;
+    };
+    const numbersLike = (options: Intl.NumberFormatOptions) => keep(`n${JSON.stringify(options)}`, () => new Intl.NumberFormat(language, options));
     const table = words as Record<string, string>;
     const tn = (base: PluralKey, count: number, values?: Values) => {
       const template = table[`${base}.${rules.select(count)}`] ?? table[`${base}.other`] ?? base;
@@ -96,10 +103,10 @@ export function I18nProvider({ children, language: preferred }: { children: Reac
       toggleLanguage: () => void setLanguage(language === "en" ? "ar" : "en"),
       t,
       tn,
-      number: (value, options) => (options ? new Intl.NumberFormat(language, options) : numbers).format(value),
-      percent: (share) => new Intl.NumberFormat(language, { style: "percent" })
+      number: (value, options) => (options ? numbersLike(options) : numbers).format(value),
+      percent: (share) => numbersLike({ style: "percent" })
         .format(share >= 1 ? 1 : share <= 0 ? 0 : Math.min(0.99, Math.max(0.01, share))),
-      date: (value, options = { dateStyle: "medium" }) => new Intl.DateTimeFormat(language, options).format(new Date(value)),
+      date: (value, options = { dateStyle: "medium" }) => keep(`d${JSON.stringify(options)}`, () => new Intl.DateTimeFormat(language, options)).format(new Date(value)),
       errorText: (error: unknown) => apiErrorText(error, language, t),
     };
   }, [language, direction, setLanguage]);
