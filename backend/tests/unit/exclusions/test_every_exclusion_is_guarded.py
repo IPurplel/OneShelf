@@ -14,8 +14,10 @@ SUITE = Path(__file__).parent
 
 # Each exclusion, as the Master words it, and the test that answers it. A test named here must exist.
 GUARDS = {
-    "cloud oneshelf account": "test_no_route_offers_an_account_or_another_user",
-    "multi-user": "test_the_schema_never_says_which_user_a_row_belongs_to",
+    "cloud oneshelf account": "test_no_route_offers_a_cloud_account_or_a_tenant",
+    # Until 2027-01-01 this was "multi-user". A household now shares one library through accounts (ADR 0006);
+    # what stays excluded is anyone from outside it, and any second idea of who owns a row.
+    "tenants, or users from outside this library": "test_a_row_belongs_to_a_profile_of_this_library_or_to_nobody",
     "arbitrary executable community plugin code": "test_the_plugin_path_never_executes_what_it_loads",
     "restricted-rpc plugin design": "test_there_is_no_rpc_channel_to_a_plugin",
     "matcher telemetry / central collector / shared decision dataset":
@@ -69,7 +71,7 @@ def test_the_guards_in_this_suite_are_all_reachable():
 # §50's non-goals are not forbidden for ever — they are forbidden from arriving early, which looks the
 # same from here: nothing in v1 may depend on one. Each names the guard that would notice if it did.
 NON_GOALS = {
-    "advanced multi-user": "test_the_schema_never_says_which_user_a_row_belongs_to",
+    "advanced multi-user": "test_a_row_belongs_to_a_profile_of_this_library_or_to_nobody",
     "cloud sync": "test_no_code_reaches_a_oneshelf_account_service",
     "generalized annotation suite": "test_the_reader_keeps_bookmarks_and_highlights_and_nothing_more",
     "ai recommendation engine": "test_no_model_runtime_or_hosted_model_client_is_installed",
