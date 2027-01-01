@@ -199,7 +199,8 @@ class ShelfService:
         """What a destructive dialog must state before removing (§47).
 
         The files are everybody's: whoever may delete them is told how many other people have this Work on their
-        shelf, never who. Nobody else is, or the question would be a way to look into another's shelf.
+        shelf, never who. Nobody else is, and nobody while there is no file to delete, or the question would be a
+        way to look into another's shelf.
         """
         assets = self._assets(work_id)
         progress = self.conn.execute(
@@ -208,7 +209,7 @@ class ShelfService:
         followed = self.conn.execute("SELECT count(*) FROM follows WHERE profile_id = ? AND work_id = ?",
                                      (profile_id, work_id)).fetchone()[0]
         others = self.conn.execute("SELECT count(*) FROM shelf_entries WHERE work_id = ? AND profile_id != ?",
-                                   (work_id, profile_id)).fetchone()[0] if may_delete_files else None
+                                   (work_id, profile_id)).fetchone()[0] if may_delete_files and assets else None
         return {"work_id": work_id, "files": len(assets), "bytes": sum(a["size_bytes"] for a in assets),
                 "has_progress": progress > 0, "is_followed": followed > 0, "others_with_it": others}
 

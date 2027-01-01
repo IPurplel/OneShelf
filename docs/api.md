@@ -129,7 +129,8 @@ managers. Place, marks, quotes and reader settings are each person's own.
 
 All of this is each person's own. An id of something that is somebody else's answers exactly like an id that does not
 exist. Deleting files is for managers, also as `delete_files` of a shelf route; `removal-summary` tells them in
-`others_with_it` how many other people have the work, never who, and everybody else gets `null` there.
+`others_with_it` how many other people have the work, never who. It is `null` for everybody else, and while no file is
+downloaded.
 
 | Route | Purpose |
 |---|---|

@@ -1,7 +1,4 @@
-"""What the review of accounts found open. Each test says what should hold and fails today; `strict` makes it speak up
-the day it is mended, and then the mark goes."""
-import pytest
-
+"""What the review of accounts found open, and what holds since it was mended."""
 from .test_profiles_api import (  # noqa: F401  (fixtures)
     LOOK, SECRET, app, browser, child, config, create, limiter, parent, refused, select,
 )
@@ -54,7 +51,6 @@ def test_a_member_cannot_move_a_source_away_from_a_work_others_follow(app, paren
     assert listing[0] is not None
 
 
-@pytest.mark.xfail(strict=True, reason="others_with_it is counted for any work, also one not on the manager's shelf")
 def test_a_manager_is_not_told_whether_someone_else_has_a_work(parent, child):
     work = parent.post("/api/listings/bind", json={"source_id": "a.source", "listing_key": "k1", "title": "Ash",
                                                    "language": "en"}).json()["work_id"]

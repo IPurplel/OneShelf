@@ -34,6 +34,10 @@ name and no password until someone gives it one, so an update changes nothing fo
 **Managers.** Storage, sources, backups, diagnostics, deleting files and other accounts are for managers.
 Reading, searching and asking for a download are for everybody.
 
+**One number is told on purpose.** Files are deleted for the whole house, so before that a manager learns how many
+other people have the work (`others_with_it`), never who. In a small house that can give somebody away; deleting what
+somebody is reading without a word would be worse. It is told only to who may delete, and only while there is a file.
+
 **What a password does, and does not.** It keeps the people of a house out of each other's places inside OneShelf.
 It does not encrypt the database: whoever can open the files on the disk, or a backup, can read them.
 

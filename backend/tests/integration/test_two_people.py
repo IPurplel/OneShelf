@@ -483,6 +483,8 @@ def test_sara_reads_a_file_omar_downloaded_and_removes_the_work_from_her_shelf_w
     files = [who.browser.get(f"/api/downloads/jobs/{omar.job}/file") for who in (omar, sara)]
     assert files[0].status_code == files[1].status_code == 200 and files[0].content == files[1].content
     kept = house.rows("SELECT * FROM assets ORDER BY id")
+    # Before he deletes the file for everybody Omar is told that somebody else has the work; she is told nothing.
+    assert ok(omar.browser.get(f"/api/shelf/{omar.work}/removal-summary"))["others_with_it"] == 1
     assert ok(sara.browser.get(f"/api/shelf/{omar.work}/removal-summary"))["others_with_it"] is None
     refused = sara.browser.delete(f"/api/shelf/{omar.work}", params={"delete_files": "true"})
     assert (refused.status_code, refused.json()["error"]["code"]) == (403, "MANAGER_REQUIRED")
