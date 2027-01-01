@@ -16,7 +16,7 @@ from starlette.requests import cookie_parser
 
 from oneshelf.profiles.current import CurrentProfile
 from oneshelf.profiles.registry import RouteRule, rule_for
-from oneshelf.profiles.service import ProfileError, ProfileService, manager_required
+from oneshelf.profiles.service import ProfileError, ProfileService, require_manager, sign_in_first
 from oneshelf.profiles.sessions import COOKIE_NAME, ProfileSession, ProfileSessions
 
 PROFILE_HEADER = b"x-oneshelf-profile"
@@ -25,10 +25,6 @@ EVENTS_PATH = "/api/events"
 # Probes of the container and its scripts. They ask about the machine, not for a person, and must answer even when
 # the accounts cannot be read.
 PROBES = ("/api/health", "/api/ready")
-
-
-def sign_in_first() -> ProfileError:
-    return ProfileError(401, "PROFILE_REQUIRED", "Sign in to your account first.")
 
 
 def session_token(scope: dict) -> str | None:
@@ -78,7 +74,7 @@ class ProfileBoundaryMiddleware:
         service, sessions = accounts
         session = sessions.find(session_token(scope))
         if session is not None:
-            return CurrentProfile(session.profile_id, session.is_manager), session
+            return CurrentProfile(session.profile_id, session.is_manager, session.needs_password), session
         return service.without_choosing(), None
 
     def _admit(self, scope, rule: RouteRule | None) -> None:
@@ -88,8 +84,8 @@ class ProfileBoundaryMiddleware:
         access = rule.access if rule is not None else "manager"
         if access != "public" and profile is None:
             raise sign_in_first()
-        if access == "manager" and not profile.is_manager:
-            raise manager_required()
+        if access == "manager":
+            require_manager(profile)
         if session is not None:
             self.accounts(scope)[1].note_activity(session)
         scope.setdefault("state", {}).update(profile=profile, profile_session=session)

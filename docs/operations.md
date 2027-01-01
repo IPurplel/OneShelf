@@ -84,10 +84,11 @@ ONESHELF_DATA_DIR=./var .venv/bin/python -m oneshelf.api.app
 ### Accounts
 
 Until you name an account, everybody at home shares the library as before. The first account is the manager's: set it
-up yourself, from home, before others do. From the moment it has a password, or a second account exists, every browser
-has to choose an account. Managers look after sources, storage, backups, remote access and the other accounts.
+up yourself, from home, before others do. Managers look after sources, storage, backups, remote access and the other
+accounts. From the moment the first account has a password, every browser has to choose an account.
 
-- **Give the manager's account a password.** Without one, anybody at home can open it.
+- **A manager needs a password before anybody else can join**, and keeps one while others have an account: whoever
+  enters a manager's account can change everybody's password. Alone you need none, and the others may do without.
 - **Somebody forgot their password**: a manager sets a new one in Settings, with their own password. The account
   is signed out everywhere and finds a notice about it.
 - **The manager forgot theirs**: on the machine that runs OneShelf, while it runs, from the repository root:
@@ -98,8 +99,9 @@ has to choose an account. Managers look after sources, storage, backups, remote 
   docker compose --env-file .env -f deploy/compose.yaml exec oneshelf python -m oneshelf profile make-manager <id>
   ```
 
-  `clear-password` also signs that account out everywhere; open it and set a new password right away. With Podman,
-  write `podman compose`. Without a container, run the same module with the server's `ONESHELF_DATA_DIR`.
+  `clear-password` also signs that account out everywhere. Open it and set a new password right away: until then
+  anybody at home can do the same, and the account manages nothing. An account given to `make-manager` without a
+  password also manages nothing until it has one. With Podman, write `podman compose`. Without a container, run the same module with the server's `ONESHELF_DATA_DIR`.
 - **After a restore** passwords are not there, because a backup never holds them. An account that had one stays closed
   until a manager, or `clear-password`, opens it.
 - Scripts that call the API are asked for an account too. Sign in once and keep the cookie:

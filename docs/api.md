@@ -52,18 +52,23 @@ optional and has 6 to 200 characters of any kind.
 
 | Route | Purpose |
 |---|---|
-| `GET /api/profiles` | `{profiles, current, setup_required, can_create, limit}`. Answers without an account. While there is a single account and it has no password, it is `current` for every browser. |
-| `POST /api/profiles/setup` `{name, icon, color, password?, remember?}` | Names the first account, once. From home, or by a manager. `409 ALREADY_SET_UP`. |
-| `POST /api/profiles` `{name, icon, color, password?, remember?, stay?}` | `201`, and this browser is signed in to the new account; a manager sends `stay: true` to remain where they are. `403 SIGN_UP_CLOSED` when a manager closed it, or for a remote device that is not a manager's. `409 NAME_TAKEN`, `409 PROFILE_LIMIT`. |
+| `GET /api/profiles` | `{profiles, current, setup_required, can_create, manager_password_required, limit}`. Answers without an account. While there is a single account and it has no password, it is `current` for every browser. `manager_password_required`: a manager has no password yet, so creating an account would answer `409` for that reason; ask for the password first. |
+| `POST /api/profiles/setup` `{name, icon, color, password?, remember?}` | Names the first account, once. From home, or by a manager. `409 ALREADY_SET_UP`. If the account already has a password, only whoever is signed in to it may name it, without sending another. |
+| `POST /api/profiles` `{name, icon, color, password?, remember?, stay?}` | `201`, and this browser is signed in to the new account; a manager sends `stay: true` to remain where they are. `403 SIGN_UP_CLOSED` when a manager closed it, or for a remote device that is not a manager's. `409 SETUP_FIRST` while the first account has no name, `409 MANAGER_PASSWORD_REQUIRED` while a manager has no password, `409 NAME_TAKEN`, `409 PROFILE_LIMIT`. |
 | `POST /api/profiles/{id}/select` `{password?, remember?}` | Signs this browser in. `remember` keeps it for 90 days since the last use, otherwise until the browser closes, 24 hours at most. `401 WRONG_PASSWORD` (with `locked: true` when a restored account waits for a manager to set a password), `404 PROFILE_NOT_FOUND`, `429 TOO_MANY_ATTEMPTS`. |
 | `POST /api/profiles/sign-out` | `{signed_out: true}`. The session ends on the server too. |
-| `PATCH /api/profiles/{id}` `{name?, icon?, color?, is_manager?}` | One's own look; a manager may edit anyone and decides who is a manager. `409 LAST_MANAGER`. |
-| `PUT /api/profiles/{id}/password` `{current_password?, new_password}` | `current_password` is always that of whoever asks. Ends the account's other sessions. When a manager did it, the account finds a notice (`account-password`). A manager without a password cannot do this to a protected account: `401 WRONG_PASSWORD` with `own_password_required: true`. |
-| `DELETE /api/profiles/{id}/password` `{current_password}` | Only one's own. |
+| `PATCH /api/profiles/{id}` `{name?, icon?, color?, is_manager?}` | One's own look; a manager may edit anyone and decides who is a manager. `409 LAST_MANAGER`, `409 MANAGER_PASSWORD_REQUIRED` for making an account without a password a manager. |
+| `PUT /api/profiles/{id}/password` `{current_password?, new_password}` | `current_password` is always that of whoever asks. Ends the account's other sessions. When a manager did it, the account finds a notice (`account-password`). |
+| `DELETE /api/profiles/{id}/password` `{current_password}` | Only one's own. `409 MANAGER_PASSWORD_REQUIRED` for a manager while other accounts exist. |
 | `GET /api/profiles/{id}/deletion-summary` | `{works, quotes, notes, shelves}` that would go with the account. |
 | `DELETE /api/profiles/{id}` `{current_password?}` | `{deleted: true}`. Takes what is personal; works, files and sources stay. |
 | `GET /api/profiles/sessions` · `DELETE /api/profiles/sessions/{id}` | The browsers signed in to one's own account, and ending one: `{revoked}`. |
 | `GET` · `PUT /api/profiles/settings` `{open_sign_up}` | Managers: whether people at home can make an account. |
+
+**A manager has a password as soon as there is a second account**; one person alone needs none, and members may always
+do without. Where the host command or a restore left a manager open in a house of several, that account can be entered
+and read with, but every route for managers, every change to another account and deleting the account itself answer
+`409 MANAGER_PASSWORD_REQUIRED` until it has set its own password.
 
 `422 INVALID_PROFILE` and `422 INVALID_PASSWORD` say what to change. Five wrong passwords are free, then the account
 waits 30 seconds, doubling up to 15 minutes, also across a restart; each device has a budget of its own besides.

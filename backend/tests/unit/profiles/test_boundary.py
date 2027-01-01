@@ -21,7 +21,7 @@ class Accounts:
 
     def find(self, token):
         profile = self.signed_in.get(token)
-        return ProfileSession("s", profile.id, profile.is_manager, "", False, "", "", "") if profile else None
+        return ProfileSession("s", profile.id, profile.is_manager, profile.needs_password, "", False, "", "", "") if profile else None
 
     def without_choosing(self):
         return self.alone
@@ -110,6 +110,18 @@ def test_the_managers_list_of_the_contract():
                   "POST /api/downloads/{batch_id}/{action}", "GET /api/shelf", "POST /api/profiles/sign-out"):
         assert route not in refused, route
     assert all(status(HOUSE, *route.split(" ")[:1], example(route.split(" ")[1]), token="b") == 200 for route in refused)
+
+
+def test_a_manager_without_a_password_in_a_house_of_several_reaches_no_managers_route():
+    house = Accounts({"m": MEMBER, "open": CurrentProfile("first", False, needs_password=True)})
+    checked = 0
+    for path, methods in routes():
+        for method in methods if path.startswith("/api") else ():
+            as_member = status(house, method, example(path), token="m")
+            assert status(house, method, example(path), token="open") == {403: 409}.get(as_member, as_member), path
+            checked += as_member == 403
+    assert checked > 40
+    assert status(house, "GET", "/api/brand-new", token="open") == 409
 
 
 def test_a_route_nobody_classified_is_closed():

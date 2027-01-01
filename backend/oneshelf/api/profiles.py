@@ -18,7 +18,7 @@ from oneshelf.auth.sessions import cookie_attributes
 from oneshelf.notifications.service import IMPORTANT
 from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.profiles.service import (LIMIT, Profile, ProfileError, ProfileService, manager_required, not_found,
-                                       too_many_attempts)
+                                       require_manager, too_many_attempts)
 from oneshelf.profiles.sessions import COOKIE_NAME, IssuedSession, ProfileSession, ProfileSessions, browser_label
 
 MAX_BODY_BYTES = 16 * 1024
@@ -129,10 +129,12 @@ def _profile(profile: Profile) -> dict:
 @router.get("")
 async def list_profiles(request: Request):
     service, current, session = accounts(request), _current(request), _session(request)
+    setup_required = service.setup_required()
     response = answer({"profiles": [asdict(profile) for profile in service.all()],
                        "current": current.id if current else None,
-                       "setup_required": service.setup_required(),
+                       "setup_required": setup_required,
                        "can_create": service.room_left() and _may_create(request),
+                       "manager_password_required": not setup_required and service.open_manager(),
                        "limit": LIMIT})
     if session is not None and sessions(request).prolong(session):
         _set_cookie(request, response, request.cookies[COOKIE_NAME], IssuedSession("", True).max_age)
@@ -146,7 +148,7 @@ async def set_up(request: Request):
         raise manager_required("Set OneShelf up from a device on your own network.")
     body = await _body(request)
     _count_attempt(request)
-    profile = await accounts(request).set_up_first(name=body.get("name"), icon=body.get("icon"),
+    profile = await accounts(request).set_up_first(current, name=body.get("name"), icon=body.get("icon"),
                                                    color=body.get("color"), password=body.get("password"))
     return _sign_in(request, answer(_profile(profile)), profile.id, remember=_flag(body, "remember"))
 
@@ -155,6 +157,8 @@ async def set_up(request: Request):
 async def create_profile(request: Request):
     body = await _body(request)
     current, stay, remember = _current(request), _flag(body, "stay"), _flag(body, "remember")
+    if current is not None and current.needs_password:
+        require_manager(current)
     if not _may_create(request):
         raise ProfileError(403, "SIGN_UP_CLOSED", "A manager has to make new accounts on this OneShelf.")
     if stay and not (current and current.is_manager):
@@ -163,12 +167,7 @@ async def create_profile(request: Request):
     profile = await accounts(request).create(name=body.get("name"), icon=body.get("icon"), color=body.get("color"),
                                              password=body.get("password"))
     response = answer(_profile(profile), 201)
-    if not stay:
-        return _sign_in(request, response, profile.id, remember=remember)
-    if _session(request) is None:
-        # Until now this was the only account and needed no session. With a second one it does.
-        return _sign_in(request, response, current.id, remember=remember)
-    return response
+    return response if stay else _sign_in(request, response, profile.id, remember=remember)
 
 
 @router.post("/{profile_id}/select")

@@ -8,8 +8,11 @@ from fastapi import Request
 
 @dataclass(frozen=True)
 class CurrentProfile:
+    """`is_manager` is what this request may do. A manager without a password in a house of several is not one until
+    it has a password: anybody at home can be inside that account. `needs_password` says that this is why."""
     id: str
     is_manager: bool
+    needs_password: bool = False
 
 
 def require_profile(request: Request) -> CurrentProfile:

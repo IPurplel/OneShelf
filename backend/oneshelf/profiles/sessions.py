@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from oneshelf.auth.sessions import TOKEN_BYTES, token_hash
 from oneshelf.db.connection import transaction
 from oneshelf.domain.ids import new_id
+from oneshelf.profiles.service import NEEDS_PASSWORD
 
 COOKIE_NAME = "oneshelf_profile"
 REMEMBERED_FOR = timedelta(days=90)
@@ -49,11 +50,16 @@ class IssuedSession:
         return int(REMEMBERED_FOR.total_seconds()) if self.remembered else None
 
 
+_SESSION = (f"SELECT s.*, p.is_manager, {NEEDS_PASSWORD} AS needs_password FROM profile_sessions s"
+            " JOIN profiles p ON p.id = s.profile_id")
+
+
 @dataclass(frozen=True)
 class ProfileSession:
     id: str
     profile_id: str
     is_manager: bool
+    needs_password: bool
     label: str
     remembered: bool
     created_at: str
@@ -88,20 +94,20 @@ class ProfileSessions:
         return IssuedSession(token, remembered) if created else None
 
     def find(self, token: str | None) -> ProfileSession | None:
-        """Who this cookie is signed in as, with today's rights of that account. Never writes."""
+        """Who this cookie is signed in as, with what that account may do at this moment. Never writes."""
         if not token:
             return None
         row = self.conn.execute(
-            "SELECT s.*, p.is_manager FROM profile_sessions s JOIN profiles p ON p.id = s.profile_id"
-            " WHERE s.token_hash = ?", (token_hash(token),)).fetchone()
+            f"{_SESSION} WHERE s.token_hash = ?", (token_hash(token),)).fetchone()
         if row is None or row["expires_at"] <= self.clock().isoformat():
             return None
         return self._session(row)
 
     @staticmethod
     def _session(row: sqlite3.Row) -> ProfileSession:
-        return ProfileSession(row["id"], row["profile_id"], bool(row["is_manager"]), row["label"],
-                              bool(row["remembered"]), row["created_at"], row["last_active_at"], row["expires_at"])
+        needs_password = bool(row["needs_password"])
+        return ProfileSession(row["id"], row["profile_id"], bool(row["is_manager"]) and not needs_password,
+                              needs_password, row["label"], bool(row["remembered"]), row["created_at"], row["last_active_at"], row["expires_at"])
 
     def note_activity(self, session: ProfileSession) -> None:
         now = self.clock()
@@ -127,8 +133,7 @@ class ProfileSessions:
 
     def of_profile(self, profile_id: str) -> list[ProfileSession]:
         rows = self.conn.execute(
-            "SELECT s.*, p.is_manager FROM profile_sessions s JOIN profiles p ON p.id = s.profile_id"
-            " WHERE s.profile_id = ? AND s.expires_at > ? ORDER BY s.created_at",
+            f"{_SESSION} WHERE s.profile_id = ? AND s.expires_at > ? ORDER BY s.created_at",
             (profile_id, self.clock().isoformat())).fetchall()
         return [self._session(row) for row in rows]
 

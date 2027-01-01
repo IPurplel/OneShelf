@@ -1,7 +1,9 @@
 """The accounts of this OneShelf: who exists, who may change what, and their passwords (ADR 0006).
 
 An account with a password is closed to everyone who does not know it, managers included: a manager can set a new
-password or delete the account, and its owner finds out. Nothing here touches files or the shared library.
+password or delete the account, and its owner finds out. That is only worth something while nobody else can enter a
+manager's account, so a manager has a password as soon as there is a second account. Nothing here touches files or
+the shared library.
 """
 from __future__ import annotations
 
@@ -38,6 +40,9 @@ _VARIATIONS = {chr(c) for c in (*range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)
 # A stored password counts even when the flag was lost, for example by restoring an older backup.
 _PROFILE = ("SELECT id, name, icon, color, is_manager, (is_protected OR EXISTS (SELECT 1 FROM profile_secrets s"
             " WHERE s.profile_id = profiles.id)) AS is_protected FROM profiles")
+# For a row `p` of profiles: a manager whose account anybody at home can enter, in a house of several.
+NEEDS_PASSWORD = ("(p.is_manager AND NOT p.is_protected AND NOT EXISTS (SELECT 1 FROM profile_secrets k"
+                  " WHERE k.profile_id = p.id) AND EXISTS (SELECT 1 FROM profiles o WHERE o.id != p.id))")
 
 
 class ProfileError(Exception):
@@ -55,6 +60,21 @@ def not_found() -> ProfileError:
 
 def manager_required(message: str = "Only a manager of this OneShelf can do this.") -> ProfileError:
     return ProfileError(403, "MANAGER_REQUIRED", message)
+
+
+def manager_password_required(message: str = "Set a password for your account first.") -> ProfileError:
+    return ProfileError(409, "MANAGER_PASSWORD_REQUIRED", message)
+
+
+def sign_in_first() -> ProfileError:
+    return ProfileError(401, "PROFILE_REQUIRED", "Sign in to your account first.")
+
+
+def require_manager(actor: CurrentProfile) -> None:
+    if actor.needs_password:
+        raise manager_password_required()
+    if not actor.is_manager:
+        raise manager_required()
 
 
 def too_many_attempts(seconds: float) -> ProfileError:
@@ -158,6 +178,20 @@ class ProfileService:
             return None
         return CurrentProfile(rows[0]["id"], bool(rows[0]["is_manager"]))
 
+    def rights(self, profile_id: str, conn: sqlite3.Connection | None = None) -> CurrentProfile:
+        """What this account may do at this moment. A request can wait, for its body or for a password to be hashed,
+        while somebody else changes that, so every change asks again inside its own transaction."""
+        row = (conn or self.conn).execute(f"SELECT p.id, p.is_manager, {NEEDS_PASSWORD} AS needs_password"
+                                          " FROM profiles p WHERE p.id = ?", (profile_id,)).fetchone()
+        if row is None:
+            raise sign_in_first()
+        return CurrentProfile(row["id"], bool(row["is_manager"]) and not row["needs_password"],
+                              bool(row["needs_password"]))
+
+    def open_manager(self) -> bool:
+        """Whether a manager has no password, so that nobody may join yet."""
+        return self.conn.execute(f"SELECT 1 FROM ({_PROFILE}) WHERE is_manager AND NOT is_protected").fetchone() is not None
+
     def setup_required(self) -> bool:
         return self.conn.execute("SELECT 1 FROM profiles WHERE id = ? AND name = ''",
                                  (FIRST_PROFILE_ID,)).fetchone() is not None
@@ -192,6 +226,12 @@ class ProfileService:
         if not self.room_left():
             raise ProfileError(409, "PROFILE_LIMIT", f"OneShelf keeps up to {LIMIT} accounts.")
 
+    def _require_closed_managers(self) -> None:
+        if self.setup_required():
+            raise ProfileError(409, "SETUP_FIRST", "Give the first account a name before someone else joins.")
+        if self.open_manager():
+            raise manager_password_required("Before someone else joins, the manager's account needs a password.")
+
     def _store_secret(self, profile_id: str, phc: str) -> None:
         self.conn.execute(
             "INSERT INTO profile_secrets (profile_id, phc, updated_at) VALUES (?,?,?) ON CONFLICT(profile_id)"
@@ -213,10 +253,20 @@ class ProfileService:
         except PasswordRejected as exc:
             raise ProfileError(422, "INVALID_PASSWORD", str(exc)) from None
 
-    async def set_up_first(self, *, name: object, icon: object, color: object, password: object = None) -> Profile:
+    def _require_entry_to_first(self, actor: CurrentProfile | None, password: object) -> None:
+        """Setup answers before anybody signed in. An account that got its password before its name is not open."""
+        if self.get(FIRST_PROFILE_ID).is_protected:
+            if actor is None or actor.id != FIRST_PROFILE_ID:
+                raise sign_in_first()
+            if password is not None:
+                raise _wrong_password("This account already has a password.")
+
+    async def set_up_first(self, actor: CurrentProfile | None, *, name: object, icon: object, color: object,
+                           password: object = None) -> Profile:
         name, icon, color = clean_name(name), _choice(icon, ICONS, "icons"), _choice(color, COLORS, "colours")
         if not self.setup_required():
             raise _already_set_up()
+        self._require_entry_to_first(actor, password)
         phc = await self._hash_new(password)
         with transaction(self.conn):
             self._require_free_name(name, except_id=FIRST_PROFILE_ID)
@@ -226,17 +276,20 @@ class ProfileService:
                 (name, icon, color, utcnow_iso(), FIRST_PROFILE_ID)).rowcount
             if not named:
                 raise _already_set_up()
+            self._require_entry_to_first(actor, password)
             if phc is not None:
                 self._store_secret(FIRST_PROFILE_ID, phc)
         return self.get(FIRST_PROFILE_ID)
 
     async def create(self, *, name: object, icon: object, color: object, password: object = None) -> Profile:
         name, icon, color = clean_name(name), _choice(icon, ICONS, "icons"), _choice(color, COLORS, "colours")
+        self._require_closed_managers()
         self._require_room()
         self._require_free_name(name)
         phc = await self._hash_new(password)
         profile_id, now = new_id(), utcnow_iso()
         with transaction(self.conn):
+            self._require_closed_managers()
             self._require_room()
             self._require_free_name(name)
             self.conn.execute("INSERT INTO profiles (id, name, icon, color, created_at, updated_at)"
@@ -246,9 +299,7 @@ class ProfileService:
         return self.get(profile_id)
 
     def edit(self, actor: CurrentProfile, profile_id: str, changes: dict) -> Profile:
-        self._require_own_or_manager(actor, profile_id)
-        if "is_manager" in changes and not actor.is_manager:
-            raise manager_required()
+        self._require_may_edit(actor, profile_id, changes)
         fields: dict[str, object] = {}
         if "name" in changes:
             fields["name"] = clean_name(changes["name"])
@@ -263,6 +314,9 @@ class ProfileService:
         if fields:
             assignments = ", ".join(f"{field} = ?" for field in fields)
             with transaction(self.conn):
+                target = self._require_may_edit(actor, profile_id, changes)
+                if fields.get("is_manager") and not (target.is_manager or target.is_protected):
+                    raise manager_password_required("This account needs a password before it can be a manager.")
                 if "name" in fields:
                     self._require_free_name(fields["name"], except_id=profile_id)
                 if fields.get("is_manager") == 0:
@@ -272,9 +326,14 @@ class ProfileService:
         return self.get(profile_id)
 
     def _require_own_or_manager(self, actor: CurrentProfile, profile_id: str) -> Profile:
-        if actor.id != profile_id and not actor.is_manager:
-            raise manager_required()
+        if actor.id != profile_id:
+            require_manager(self.rights(actor.id))
         return self.get(profile_id)
+
+    def _require_may_edit(self, actor: CurrentProfile, profile_id: str, changes: dict) -> Profile:
+        if "is_manager" in changes:
+            require_manager(self.rights(actor.id))
+        return self._require_own_or_manager(actor, profile_id)
 
     @staticmethod
     def _require_another_manager(conn: sqlite3.Connection, profile_id: str) -> None:
@@ -286,8 +345,8 @@ class ProfileService:
     def _secret(self, profile_id: str) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM profile_secrets WHERE profile_id = ?", (profile_id,)).fetchone()
 
-    async def check_password(self, profile_id: str, password: object) -> None:
-        """Raise unless this is the account's password. Only for an account that has one."""
+    async def check_password(self, profile_id: str, password: object) -> str:
+        """Raise unless this is the account's password, and return its stored form. Only for an account that has one."""
         if password is None or password == "":
             raise _wrong_password("This account has a password.")
         async with self.passwords.turn:
@@ -316,6 +375,7 @@ class ProfileService:
                     " WHERE profile_id = ? AND phc = ?", (profile_id, secret["phc"])).rowcount
             if not unchanged:
                 raise _wrong_password()
+            return secret["phc"]
 
     async def open(self, profile_id: str, password: object) -> Profile:
         """The account, once whoever asks may enter it."""
@@ -328,27 +388,34 @@ class ProfileService:
             await self.check_password(profile_id, password)
         return profile
 
-    async def _authorise(self, actor: CurrentProfile, target: Profile, current_password: object) -> None:
-        """Password changes and deletion: one's own password, whoever's account it is about.
+    async def _authorise(self, actor: CurrentProfile, current_password: object) -> str | None:
+        """Password changes and deletion ask for one's own password, whoever's account they are about. Returns what
+        it was checked against, for `_require_same_password`; None while the account has none."""
+        if not self.get(actor.id).is_protected:
+            return None
+        return await self.check_password(actor.id, current_password)
 
-        A manager without a password can be opened by anyone in the house, so such a manager has no say over an
-        account that is protected. Over an open account there is nothing to guard: anyone can open it as well.
-        """
-        if self.get(actor.id).is_protected:
-            await self.check_password(actor.id, current_password)
-        elif target.id != actor.id and target.is_protected:
-            raise _wrong_password("Set a password on your own account first.", own_password_required=True)
+    @staticmethod
+    def _require_same_password(conn: sqlite3.Connection, actor: CurrentProfile, checked: str | None) -> None:
+        """Somebody else may have given this account another password, or its first one, since it was checked."""
+        row = conn.execute("SELECT p.is_protected, s.phc FROM profiles p LEFT JOIN profile_secrets s"
+                           " ON s.profile_id = p.id WHERE p.id = ?", (actor.id,)).fetchone()
+        if row is None:
+            raise sign_in_first()
+        if row["phc"] != checked or (checked is None and row["is_protected"]):
+            raise _wrong_password("This account has a password.")
 
     async def set_password(self, actor: CurrentProfile, profile_id: str, *, current_password: object,
                            new_password: object) -> Profile:
         """Store a new password and sign the account out everywhere. The caller signs this browser in again."""
-        target = self._require_own_or_manager(actor, profile_id)
+        self._require_own_or_manager(actor, profile_id)
         self.require_acceptable(new_password)
-        await self._authorise(actor, target, current_password)
+        checked = await self._authorise(actor, current_password)
         async with self.passwords.turn:
             phc = await self.passwords.hash(new_password)
             with transaction(self.conn):
-                self.get(profile_id)
+                self._require_own_or_manager(actor, profile_id)
+                self._require_same_password(self.conn, actor, checked)
                 self._store_secret(profile_id, phc)
                 self.conn.execute("DELETE FROM profile_sessions WHERE profile_id = ?", (profile_id,))
         return self.get(profile_id)
@@ -356,9 +423,13 @@ class ProfileService:
     async def clear_password(self, actor: CurrentProfile, profile_id: str, *, current_password: object) -> Profile:
         if actor.id != profile_id:
             raise manager_required("Only the person who uses this account can remove its password.")
-        if self.get(profile_id).is_protected:
-            await self.check_password(profile_id, current_password)
-            remove_password(self.conn, profile_id)
+        checked = await self._authorise(actor, current_password)
+        if checked is not None:
+            with transaction(self.conn):
+                self._require_same_password(self.conn, actor, checked)
+                forget_password(self.conn, profile_id)
+                if self.rights(profile_id).needs_password:
+                    raise manager_password_required("A manager keeps a password while others have an account here.")
         return self.get(profile_id)
 
     # -- deleting -------------------------------------------------------------------------------------
@@ -370,21 +441,29 @@ class ProfileService:
         return {what: self.conn.execute(f"SELECT count(*) FROM {table} WHERE profile_id = ?",
                                         (profile_id,)).fetchone()[0] for what, table in tables.items()}
 
+    def _require_may_delete(self, conn: sqlite3.Connection, actor: CurrentProfile, profile_id: str) -> None:
+        rights = self.rights(actor.id, conn)
+        if actor.id != profile_id or rights.needs_password:      # whoever is inside an open manager's account, even that
+            require_manager(rights)
+
     async def delete(self, actor: CurrentProfile, profile_id: str, *, current_password: object) -> None:
         """Everything that belongs to the person goes with the row (ON DELETE CASCADE). Files never do."""
-        target = self._require_own_or_manager(actor, profile_id)
+        self._require_may_delete(self.conn, actor, profile_id)
+        self.get(profile_id)
         self._require_another_manager(self.conn, profile_id)
-        await self._authorise(actor, target, current_password)
+        checked = await self._authorise(actor, current_password)
 
         def remove(conn: sqlite3.Connection) -> None:
             with transaction(conn):
+                self._require_may_delete(conn, actor, profile_id)
+                self._require_same_password(conn, actor, checked)
                 self._require_another_manager(conn, profile_id)
                 conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
 
         await in_worker(self.conn, remove)      # years of reading history can take a moment
 
 
-def remove_password(conn: sqlite3.Connection, profile_id: str) -> None:
-    with transaction(conn):
-        conn.execute("DELETE FROM profile_secrets WHERE profile_id = ?", (profile_id,))
-        conn.execute("UPDATE profiles SET is_protected = 0, updated_at = ? WHERE id = ?", (utcnow_iso(), profile_id))
+def forget_password(conn: sqlite3.Connection, profile_id: str) -> None:
+    """Inside a transaction of the caller."""
+    conn.execute("DELETE FROM profile_secrets WHERE profile_id = ?", (profile_id,))
+    conn.execute("UPDATE profiles SET is_protected = 0, updated_at = ? WHERE id = ?", (utcnow_iso(), profile_id))

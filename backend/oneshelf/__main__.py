@@ -15,7 +15,7 @@ from oneshelf.db.connection import open_database, transaction
 from oneshelf.db.migrate import current_version
 from oneshelf.db.schema import MIGRATIONS
 from oneshelf.domain.clock import utcnow_iso
-from oneshelf.profiles.service import ProfileService, remove_password
+from oneshelf.profiles.service import ProfileService, forget_password
 
 
 def _arguments(argv: Sequence[str]) -> argparse.Namespace:
@@ -54,15 +54,18 @@ def _profile_command(action: str, profile_id: str | None) -> int:
             return 1
         name = profile.name or profile.id
         if action == "clear-password":
-            remove_password(conn, profile.id)
             with transaction(conn):
+                forget_password(conn, profile.id)
                 conn.execute("DELETE FROM profile_sessions WHERE profile_id = ?", (profile.id,))
-            print(f"{name} has no password now, so anyone at home can open it. Set a new one in OneShelf.")
+            print(f"{name} has no password now, so anyone at home can open it. Set a new one in OneShelf right away.")
         else:
             with transaction(conn):
                 conn.execute("UPDATE profiles SET is_manager = 1, updated_at = ? WHERE id = ?",
                              (utcnow_iso(), profile.id))
-            print(f"{name} is a manager now.")
+            if service.rights(profile.id).needs_password:
+                print(f"{name} is a manager once the account has a password. Set one in OneShelf right away.")
+            else:
+                print(f"{name} is a manager now.")
     return 0
 
 

@@ -11,7 +11,8 @@ from oneshelf.__main__ import run
 from oneshelf.api.app import AppConfig, create_app
 from oneshelf.api.rate_limit import RateLimiter
 from oneshelf.auth.sessions import COOKIE_NAME as PASSKEY_COOKIE
-from oneshelf.db.connection import open_database
+from oneshelf.db.connection import open_database, transaction
+from oneshelf.profiles.registry import ROUTES
 from oneshelf.profiles.sessions import COOKIE_NAME
 
 LAN, PHONE, REMOTE, PROXY = (("192.168.1.10", 5000), ("192.168.1.11", 5000), ("203.0.113.9", 5000),
@@ -67,6 +68,18 @@ def parent(browser):
     return client
 
 
+@pytest.fixture
+def host(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ONESHELF_DATA_DIR", str(tmp_path / "data"))
+
+    def command(*arguments):
+        code = run(["profile", *arguments])
+        printed = capsys.readouterr()
+        return code, printed.out, printed.err
+
+    return command
+
+
 def create(client, name, **body):
     response = client.post("/api/profiles", json={"name": name, **LOOK, **body})
     assert response.status_code == 201, response.text
@@ -105,7 +118,8 @@ def test_a_library_from_before_accounts_works_as_it_did(browser):
     anyone = browser()
     assert anyone.get(OPEN).status_code == 200 and anyone.get(MANAGERS).status_code == 200
     answer = anyone.get("/api/profiles")
-    assert answer.json() == {"current": "first", "setup_required": True, "can_create": True, "limit": 12, "profiles": [
+    assert answer.json() == {"current": "first", "setup_required": True, "can_create": True, "limit": 12,
+                             "manager_password_required": False, "profiles": [
         {"id": "first", "name": "", "icon": "book", "color": "pine", "is_manager": True, "is_protected": False}]}
     assert answer.headers["cache-control"] == "no-store" and "set-cookie" not in answer.headers
 
@@ -336,17 +350,6 @@ def test_a_reset_by_a_manager_is_told_to_the_account_and_to_nobody_else(parent, 
     assert notices(parent) == []
 
 
-def test_a_manager_without_a_password_has_no_say_over_a_protected_account(browser):
-    """Anyone at home can open such a manager's account, so it must not be a way into the others."""
-    owner = browser()
-    owner.post("/api/profiles/setup", json={"name": "Mona", **LOOK})
-    child, guest = create(browser(PHONE), "Sami", password="sami sami"), create(browser(PHONE), "Guest")
-    path = f"/api/profiles/{child['id']}"
-    for answer in (owner.put(f"{path}/password", json={"new_password": "abcdef"}), owner.request("DELETE", path, json={})):
-        assert refused(answer, 401, "WRONG_PASSWORD")["own_password_required"] is True
-    assert owner.request("DELETE", f"/api/profiles/{guest['id']}").json() == {"deleted": True}
-
-
 def test_an_account_restored_from_a_backup_stays_closed_until_a_manager_acts(app, browser, parent, child):
     """Backups carry that there was a password, never the password."""
     app.state.services.conn.execute("DELETE FROM profile_secrets WHERE profile_id = ?", (child.profile["id"],))
@@ -373,6 +376,186 @@ def test_no_password_is_ever_logged(browser, caplog, parent):
     assert not any(word in caplog.text for word in ("a wrong guess", SECRET, "brand new words", "half a bod"))
 
 
+# -- a manager has a password as soon as there is a second account ------------------------------------
+
+@pytest.fixture
+def opened(browser, parent, child, host):
+    """A stranger at home inside the manager's account, which the host command has just opened."""
+    assert host("clear-password", "first")[0] == 0
+    stranger = browser(("192.168.1.66", 5000))
+    assert select(stranger, "first").status_code == 200
+    return stranger
+
+
+def state_of(app):
+    """All that a takeover would change."""
+    conn = app.state.services.conn
+    return ([tuple(row) for row in conn.execute("SELECT id, name, icon, is_manager, is_protected FROM profiles ORDER BY id")],
+            [tuple(row) for row in conn.execute("SELECT profile_id, phc FROM profile_secrets ORDER BY profile_id")])
+
+
+def test_an_open_manager_is_no_way_into_a_protected_account(app, browser, child, opened):
+    """Attack 1: enter the open manager's account, then try every route that could reach the member."""
+    accomplice = create_directly(app, "Eve", password=True)
+    before = state_of(app)
+    member = f"/api/profiles/{child.profile['id']}"
+    for method, path, body in (
+            ("PUT", f"{member}/password", {"new_password": "stolen it"}),
+            ("PUT", f"{member}/password", {"current_password": "stolen it", "new_password": "stolen it"}),
+            ("PATCH", member, {"is_manager": True}), ("PATCH", member, {"name": "Gone"}),
+            ("PATCH", f"/api/profiles/{accomplice}", {"is_manager": True}),      # promote an account of one's own
+            ("PATCH", "/api/profiles/first", {"is_manager": False}),
+            ("GET", f"{member}/deletion-summary", None), ("DELETE", member, {}),
+            ("DELETE", member, {"current_password": "stolen it"}), ("DELETE", "/api/profiles/first", {}),
+            ("POST", "/api/profiles", {"name": "Helper", **LOOK}),
+            ("POST", "/api/profiles", {"name": "Helper", **LOOK, "stay": True}),
+            ("GET", "/api/profiles/settings", None), ("PUT", "/api/profiles/settings", {"open_sign_up": False}),
+            ("GET", "/api/backups", None), ("POST", "/api/restore", {}), ("POST", "/api/auth/networks", {})):
+        refused(opened.request(method, path, json=body), 409, "MANAGER_PASSWORD_REQUIRED")
+    refused(opened.request("DELETE", f"{member}/password", json={"current_password": "x"}), 403, "MANAGER_REQUIRED")
+    refused(opened.post("/api/profiles/setup", json={"name": "Me", **LOOK, "password": "stolen it"}), 409, "ALREADY_SET_UP")
+    refused(select(opened, child.profile["id"]), 401, "WRONG_PASSWORD")
+    assert state_of(app) == before
+    assert child.get(OPEN).status_code == 200
+    assert "passkeys" not in opened.get("/api/auth/state").json()
+
+
+def create_directly(app, name, *, password=False):
+    """An account from a state the API no longer lets anybody reach, as a restore may leave behind."""
+    with transaction(app.state.services.conn) as conn:
+        conn.execute("INSERT INTO profiles (id, name, icon, color, is_protected, created_at, updated_at)"
+                     " VALUES (?, ?, 'cat', 'sea', ?, '2027-01-01', '2027-01-01')", (name.lower(), name, int(password)))
+    return name.lower()
+
+
+def test_after_the_host_command_the_account_sets_its_password_and_then_everything_works(browser, child, opened):
+    """Attack 4, and the way back for the owner."""
+    owner = browser()
+    listed = owner.get("/api/profiles").json()
+    assert listed["current"] is None and listed["manager_password_required"] is True
+    assert select(owner, "first").status_code == 200
+    assert owner.get(OPEN).status_code == 200
+    refused(owner.get(MANAGERS), 409, "MANAGER_PASSWORD_REQUIRED")
+    assert owner.patch("/api/profiles/first", json={"icon": "star"}).status_code == 200      # one's own look is no matter
+    assert owner.put("/api/profiles/first/password", json={"new_password": "a new one"}).status_code == 200
+    assert owner.get(MANAGERS).status_code == 200
+    assert owner.get("/api/profiles").json()["manager_password_required"] is False
+    refused(opened.get(OPEN), 401, "PROFILE_REQUIRED")                                       # whoever else was inside is out
+    assert owner.put(f"/api/profiles/{child.profile['id']}/password",
+                     json={"current_password": "a new one", "new_password": "fresh start"}).status_code == 200
+    create(owner, "Noor", stay=True)
+
+
+def test_a_member_made_manager_on_the_host_needs_a_password_first(browser, parent, host):
+    guest = browser(PHONE)
+    made = create(guest, "Guest")
+    code, out, _ = host("make-manager", made["id"])
+    assert code == 0 and "password" in out
+    refused(guest.get(MANAGERS), 409, "MANAGER_PASSWORD_REQUIRED")
+    refused(parent.post("/api/profiles", json={"name": "New", **LOOK}), 409, "MANAGER_PASSWORD_REQUIRED")
+    assert parent.get(MANAGERS).status_code == 200                # a manager with a password is not held up by another
+    guest.put(f"/api/profiles/{made['id']}/password", json={"new_password": "guest guest"})
+    assert guest.get(MANAGERS).status_code == 200
+
+
+def test_nobody_joins_before_the_first_account_is_named_and_protected(browser):
+    """Attack 2: be the second account of a house whose first one is still open."""
+    owner, stranger = browser(), browser(PHONE)
+    for client in (owner, stranger):
+        refused(client.post("/api/profiles", json={"name": "Eve", **LOOK, "password": "eve eve"}), 409, "SETUP_FIRST")
+    owner.post("/api/profiles/setup", json={"name": "Mona", **LOOK})
+    assert stranger.get("/api/profiles").json()["manager_password_required"] is True
+    for client in (owner, stranger):
+        refused(client.post("/api/profiles", json={"name": "Eve", **LOOK, "password": "eve eve"}),
+                409, "MANAGER_PASSWORD_REQUIRED")
+    assert len(owner.get("/api/profiles").json()["profiles"]) == 1
+    owner.put("/api/profiles/first/password", json={"new_password": SECRET})
+    assert create(stranger, "Sami")["is_manager"] is False
+
+
+def at_once(*attempts):
+    with ThreadPoolExecutor(len(attempts)) as pool:
+        return [answer.result() for answer in [pool.submit(attempt) for attempt in attempts]]
+
+
+@pytest.mark.parametrize("_round", range(3))
+def test_joining_while_the_first_account_is_being_set_up_leaves_no_open_manager(app, browser, _round):
+    """Attack 2 with two requests at the same moment."""
+    joining = {"name": "Eve", **LOOK, "password": "eve eve"}
+    at_once(lambda: browser(PHONE).post("/api/profiles", json=joining),
+            lambda: browser().post("/api/profiles/setup", json={"name": "Mona", **LOOK}),
+            lambda: browser(PHONE).post("/api/profiles", json={**joining, "name": "Eva"}))
+    assert [row[0] for row in state_of(app)[0]] == ["first"]
+
+
+@pytest.mark.parametrize("_round", range(3))
+def test_joining_while_the_manager_removes_the_password_ends_with_one_of_the_two(app, browser, parent, _round):
+    removed, joined = at_once(
+        lambda: parent.request("DELETE", "/api/profiles/first/password", json={"current_password": SECRET}),
+        lambda: browser(PHONE).post("/api/profiles", json={"name": "Eve", **LOOK, "password": "eve eve"}))
+    assert {removed.status_code, joined.status_code} in ({200, 409}, {409, 201})
+    refused(removed if removed.status_code == 409 else joined, 409, "MANAGER_PASSWORD_REQUIRED")
+    profiles = state_of(app)[0]
+    assert len(profiles) == 1 or all(protected for _id, _name, _icon, manager, protected in profiles if manager)
+
+
+def test_two_people_giving_the_open_account_its_first_password(browser):
+    """Only the first one counts. The second must not replace a password that was set while theirs was waiting."""
+    words = ["first words", "other words", "third words"]
+    answers = at_once(*(lambda word=word: browser().put("/api/profiles/first/password", json={"new_password": word})
+                        for word in words))
+    assert sorted(answer.status_code for answer in answers) == [200, 401, 401]
+    winner = next(word for word, answer in zip(words, answers) if answer.status_code == 200)
+    assert select(browser(PHONE), "first", winner).status_code == 200
+
+
+def test_a_manager_keeps_a_password_while_others_exist(app, browser, parent, child):
+    """Attack 3."""
+    path = "/api/profiles/first/password"
+    refused(parent.request("DELETE", path, json={"current_password": "wrong one"}), 401, "WRONG_PASSWORD")
+    refused(parent.request("DELETE", path, json={"current_password": SECRET}), 409, "MANAGER_PASSWORD_REQUIRED")
+    refused(select(browser(), "first"), 401, "WRONG_PASSWORD")
+    child.request("DELETE", f"/api/profiles/{child.profile['id']}/password", json={"current_password": "sami sami"})
+    refused(parent.patch(f"/api/profiles/{child.profile['id']}", json={"is_manager": True}),
+            409, "MANAGER_PASSWORD_REQUIRED")
+    assert child.get("/api/profiles").json()["manager_password_required"] is False
+    parent.request("DELETE", f"/api/profiles/{child.profile['id']}", json={"current_password": SECRET})
+    assert parent.request("DELETE", path, json={"current_password": SECRET}).status_code == 200     # alone again
+    assert browser(PHONE).get(MANAGERS).status_code == 200
+
+
+def test_setting_up_cannot_replace_a_password_the_first_account_already_has(browser):
+    """The password can come before the name. Setup answers without an account, so it must not open this one."""
+    owner, stranger = browser(), browser(PHONE)
+    owner.put("/api/profiles/first/password", json={"new_password": SECRET})
+    for body in ({"password": "stolen it"}, {}):
+        response = stranger.post("/api/profiles/setup", json={"name": "Eve", **LOOK, **body})
+        refused(response, 401, "PROFILE_REQUIRED")
+        assert "set-cookie" not in response.headers
+    refused(owner.post("/api/profiles/setup", json={"name": "Mona", **LOOK, "password": "another"}), 401, "WRONG_PASSWORD")
+    assert owner.post("/api/profiles/setup", json={"name": "Mona", **LOOK}).status_code == 200
+    assert select(stranger, "first", SECRET).status_code == 200
+
+
+def test_one_person_alone_is_asked_for_nothing_and_manages_everything(browser):
+    """Attack 5 is none: OneShelf for one person stays as it was, before and after the account has a name."""
+    def check(client):
+        assert client.get(OPEN).status_code == 200 and client.get(MANAGERS).status_code == 200
+        managers = [path for (method, path), rule in ROUTES.items()
+                    if method == "GET" and rule.access == "manager" and "{" not in path]
+        assert len(managers) >= 10
+        for path in managers:                # some want parameters; none wants an account or a password
+            assert client.get(path).status_code in (200, 422), path
+        assert client.put("/api/profiles/settings", json={"open_sign_up": True}).status_code == 200
+        listed = client.get("/api/profiles").json()
+        assert listed["current"] == "first" and listed["profiles"][0]["is_protected"] is False
+        assert client.cookies.get(COOKIE_NAME) is None
+
+    check(browser())
+    browser().post("/api/profiles/setup", json={"name": "Mona", **LOOK})
+    check(browser(PHONE))
+
+
 # -- making accounts -----------------------------------------------------------------------------------
 
 def test_creating_an_account_signs_this_browser_in_unless_a_manager_stays(browser, parent):
@@ -382,13 +565,6 @@ def test_creating_an_account_signs_this_browser_in_unless_a_manager_stays(browse
     create(parent, "Noor", stay=True)
     assert current(parent) == "first"
     refused(phone.post("/api/profiles", json={"name": "Third", **LOOK, "stay": True}), 403, "MANAGER_REQUIRED")
-
-
-def test_a_manager_who_never_signed_in_stays_in_after_making_the_second_account(browser):
-    owner = browser()
-    create(owner, "Sami", stay=True)
-    assert current(owner) == "first" and owner.get(MANAGERS).status_code == 200
-    assert current(browser(PHONE)) is None
 
 
 def test_nobody_makes_themselves_a_manager(browser, parent):
@@ -603,18 +779,6 @@ def test_the_state_of_remote_access_is_reduced_for_everyone_but_managers(browser
 
 
 # -- the command on the host ---------------------------------------------------------------------------
-
-@pytest.fixture
-def host(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("ONESHELF_DATA_DIR", str(tmp_path / "data"))
-
-    def command(*arguments):
-        code = run(["profile", *arguments])
-        printed = capsys.readouterr()
-        return code, printed.out, printed.err
-
-    return command
-
 
 def test_the_host_command_lets_a_locked_out_owner_in_while_oneshelf_runs(browser, parent, child, host):
     child_id = child.profile["id"]
