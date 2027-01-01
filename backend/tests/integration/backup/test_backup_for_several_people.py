@@ -169,12 +169,16 @@ def test_an_account_that_is_here_keeps_its_password_sessions_and_role(household,
 
 
 @BOTH_WAYS
-def test_an_account_only_the_archive_has_comes_back_locked_if_it_had_a_password(household, clock, mode):
+@pytest.mark.parametrize("had_password", [True, False])
+def test_an_account_only_the_archive_has_comes_back_locked(household, clock, mode, had_password):
+    """Also when it had no password then: she may have set one before she deleted the account."""
     conn = household.conn
-    protect(conn, SARA)
+    if had_password:
+        protect(conn, SARA)
     record = backups(household, clock).create("library")
     conn.execute("DELETE FROM profiles WHERE id = ?", (SARA,))
-    restore(household, clock, record.path, mode)
+    report = restore(household, clock, record.path, mode)
+    assert report.accounts["locked"] == [{"id": SARA, "name": "Sara"}] and "Sara" in report.accounts["message"]
     assert q(conn, "SELECT name, is_protected, is_manager FROM profiles WHERE id = ?", SARA) == [("Sara", 1, 0)]
     assert q(conn, "SELECT count(*) FROM profile_secrets") == [(0,)]         # locked: nothing it can be opened with
     assert q(conn, "SELECT note FROM work_notes WHERE profile_id = ?", SARA) == [("sara wrote this",)]
@@ -202,7 +206,7 @@ def test_an_archived_manager_returns_as_one_only_behind_a_password(household, cl
     conn.execute("DELETE FROM profiles WHERE id = ?", (SARA,))
     restore(household, clock, record.path, mode)
     assert q(conn, "SELECT is_manager, is_protected FROM profiles WHERE id = ?", SARA) == [
-        (int(had_password), int(had_password))]
+        (int(had_password), 1)]
 
 
 def test_replacing_empties_an_account_the_archive_does_not_know_but_leaves_its_door(household, clock):
@@ -289,11 +293,22 @@ def test_a_household_moves_and_its_manager_is_told_what_to_do(household, clock, 
     record = backups(household, clock).create("library")
     conn, service = new_machine
     report = service.restore(record.path, mode=mode)
-    assert q(conn, WHO_IS_WHO) == [(FIRST, "Omar", 1, 0), ("noor", "Noor", 0, 0), (SARA, "Sara", 0, 1)]
+    assert q(conn, WHO_IS_WHO) == [(FIRST, "Omar", 1, 0), ("noor", "Noor", 0, 1), (SARA, "Sara", 0, 1)]
     assert report.accounts["manager_password_required"] is True
-    assert report.accounts["locked"] == [{"id": SARA, "name": "Sara"}]
+    assert report.accounts["locked"] == [{"id": "noor", "name": "Noor"}, {"id": SARA, "name": "Sara"}]
     message = report.accounts["message"]
-    assert message.index("your own account first") < message.index("Sara") and "Noor" not in message
+    assert message.index("your own account first") < message.index("Noor") < message.index("Sara")
+
+
+@BOTH_WAYS
+def test_one_person_whose_account_is_not_the_first_also_moves_and_goes_on(household, clock, new_machine, mode):
+    """The account the new machine came with has no name: nobody lives in it, so she is still alone."""
+    household.conn.execute("DELETE FROM profiles WHERE id = ?", (FIRST,))
+    record = backups(household, clock).create("library")
+    conn, service = new_machine
+    report = service.restore(record.path, mode=mode)
+    assert q(conn, WHO_IS_WHO) == [(FIRST, "", 1, 0), (SARA, "Sara", 0, 0)]
+    assert report.accounts["locked"] == []
 
 
 @BOTH_WAYS

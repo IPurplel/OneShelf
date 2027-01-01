@@ -350,6 +350,17 @@ def test_a_reset_by_a_manager_is_told_to_the_account_and_to_nobody_else(parent, 
     assert notices(parent) == []
 
 
+def test_the_host_command_opens_an_account_that_a_restore_brought_back(browser, parent, host):
+    sami = create(parent, "Sami", stay=True)
+    backup = parent.post("/api/backups", json={"kind": "library"}).json()["id"]
+    parent.request("DELETE", f"/api/profiles/{sami['id']}", json={"current_password": SECRET})
+    assert parent.post("/api/restore", json={"backup_id": backup, "mode": "merge"}).json()["accounts"]["locked"] == [
+        {"id": sami["id"], "name": "Sami"}]
+    assert refused(select(browser(), sami["id"]), 401, "WRONG_PASSWORD")
+    assert host("clear-password", sami["id"])[0] == 0
+    assert select(browser(), sami["id"]).status_code == 200
+
+
 def password_notice(client):
     found = [n for n in client.get("/api/notifications").json()["notifications"] if n["dedupe_key"] == "account-password"]
     return found[0] if found else None

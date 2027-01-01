@@ -42,5 +42,7 @@ that says who did it and each time the account was opened since. It cannot be pu
 of its own. This leaves a trace, it does not prevent: a manager who is inside can also set that password, and then
 the one the owner was told no longer works.
 
-**Backups carry the accounts, never their passwords or sessions.** After a restore an account that had a password
-stays locked until a manager sets a new one. A backup made before accounts restores into the first account.
+**Backups carry the accounts, never their passwords or sessions.** An account that a restore
+adds stays locked until a manager sets a password for it, also when it had none in the backup: it may have got one, or
+have been deleted, since. Only a person alone in the library goes on without one. An account that is still here keeps
+its own password. A backup made before accounts restores into the first account.

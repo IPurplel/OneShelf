@@ -59,12 +59,14 @@ def test_alone_and_without_a_password_nothing_is_left_to_do(tmp_path, mode):
         ok(anyone.get("/api/backups"))                                      # and manages everything
 
 
+@pytest.mark.parametrize("had_password", [True, False])
 @pytest.mark.parametrize("mode", ["merge", "replace"])
-def test_a_household_gets_back_in_by_doing_what_the_answer_says(tmp_path, mode):
+def test_a_household_gets_back_in_by_doing_what_the_answer_says(tmp_path, mode, had_password):
     with machine(tmp_path / "old") as browser:
         omar, sara = browser(), browser()
         ok(omar.post("/api/profiles/setup", json={"name": "Omar", "password": "omar at the old place", **LOOKS}))
-        ok(sara.post("/api/profiles", json={"name": "Sara", "password": "sara at the old place", **LOOKS}))
+        ok(sara.post("/api/profiles", json={
+            "name": "Sara", "password": "sara at the old place" if had_password else None, **LOOKS}))
         ok(sara.post("/api/tags", json={"name": "Sara's tag"}))
         archive = ok(omar.post("/api/backups", json={"kind": "library"}))["path"]
     with machine(tmp_path / "new") as browser:
@@ -88,3 +90,30 @@ def test_a_household_gets_back_in_by_doing_what_the_answer_says(tmp_path, mode):
         assert "Sara's tag" in sara.get("/api/tags").text and "Sara's tag" not in omar.get("/api/tags").text
         ok(omar.get("/api/backups"))
         assert code(sara.get("/api/backups")) == (403, "MANAGER_REQUIRED")
+
+
+@pytest.mark.parametrize("mode", ["merge", "replace"])
+def test_a_household_without_its_first_account_gets_back_in_through_the_setup(tmp_path, mode):
+    """Nobody in the archive has a password or the first account, so whoever sets the machine up lets them in."""
+    with machine(tmp_path / "old") as browser:
+        omar, sara = browser(), browser()
+        ok(omar.post("/api/profiles/setup", json={"name": "Omar", "password": "omar at the old place", **LOOKS}))
+        sara_id = ok(sara.post("/api/profiles", json={"name": "Sara", "password": "sara at the old place", **LOOKS}))[
+            "profile"]["id"]
+        ok(browser().post("/api/profiles", json={"name": "Noor", **LOOKS}))
+        ok(omar.patch(f"/api/profiles/{sara_id}", json={"is_manager": True}))
+        ok(omar.request("DELETE", "/api/profiles/first", json={"current_password": "omar at the old place"}))
+        archive = ok(sara.post("/api/backups", json={"kind": "library"}))["path"]
+    with machine(tmp_path / "new") as browser:
+        who = browser()
+        left = ok(who.post("/api/restore", json={"path": archive, "mode": mode}))["accounts"]
+        assert [each["name"] for each in left["locked"]] == ["Noor", "Sara"]
+        assert ok(who.get("/api/profiles"))["setup_required"] is True
+        assert code(browser().post("/api/profiles", json={"name": "Lea", **LOOKS})) == (409, "SETUP_FIRST")
+        ok(who.post("/api/profiles/setup", json={"name": "Omar", "password": "omar at the new place", **LOOKS}))
+        for each in left["locked"]:
+            theirs = browser()
+            assert code(theirs.post(f"/api/profiles/{each['id']}/select", json={})) == (401, "WRONG_PASSWORD")
+            ok(who.put(f"/api/profiles/{each['id']}/password",
+                       json={"current_password": "omar at the new place", "new_password": "welcome back"}))
+            ok(theirs.post(f"/api/profiles/{each['id']}/select", json={"password": "welcome back"}))

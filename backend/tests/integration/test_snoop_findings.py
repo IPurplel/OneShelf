@@ -29,7 +29,6 @@ def test_a_manager_who_set_a_password_cannot_take_the_notice_about_it_away(brows
     assert "A new password was set for you" in titles
 
 
-@pytest.mark.xfail(strict=True, reason="merge adds the account as it was: without a password, open to anyone")
 def test_an_account_deleted_with_a_password_does_not_come_back_open(browser, parent):
     sami = browser()
     sami_id = create(sami, "Sami")["id"]
