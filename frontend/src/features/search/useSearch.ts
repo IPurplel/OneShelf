@@ -65,6 +65,8 @@ export function useSearch({ words, isLink, categories, languages, turn }: {
       if (!current() || stream.current !== source) return;
       setProblem(t("search.connectionFailed"));
       close();
+      // A stream does not say why it was refused. If it is because this page belongs to another account, this does.
+      void api.get("/api/profiles").catch(() => {});
     });
     for (const stage of ["local", "partial", "complete"] as const) {
       source.addEventListener(stage, (event) => {

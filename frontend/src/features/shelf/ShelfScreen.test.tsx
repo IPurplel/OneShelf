@@ -363,6 +363,30 @@ describe("new chapters", () => {
     expect(screen.getByText("Today")).toBeInTheDocument();
   });
 
+  it("leaves out what is only followed while several are chosen: nothing here can be done with it", async () => {
+    const user = userEvent.setup();
+    const calls = open("/shelf?view=new", { follows: [FOLLOW, OTHER], more: [post("/api/shelf/batch", { affected: 1 })] });
+    await waitFor(() => expect(titles()).toEqual(["Zebra Tales", "Only Followed"]));
+    await user.click(screen.getByRole("button", { name: "More for your shelf" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Choose several" }));
+    const bar = await screen.findByRole("toolbar", { name: "What to do with them" });
+    expect(screen.getAllByRole("checkbox").map((box) => box.getAttribute("aria-label"))).toEqual(["Zebra Tales"]);
+    await user.click(within(bar).getByRole("button", { name: "Choose all" }));
+    expect(bar).toHaveTextContent("1 selected");
+    await user.click(within(bar).getByRole("button", { name: "Actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add to favorites" }));
+    await waitFor(() => expect(calls.find(({ url }) => url === "/api/shelf/batch")?.body).toEqual({ work_ids: ["w2"], action: "favorite" }));
+    await waitFor(() => expect(titles()).toEqual(["Zebra Tales", "Only Followed"]));
+  });
+
+  it("offers no choosing where everything is only followed", async () => {
+    const user = userEvent.setup();
+    open("/shelf?view=new", { entries: [], follows: [OTHER] });
+    await waitFor(() => expect(titles()).toEqual(["Only Followed"]));
+    await user.click(screen.getByRole("button", { name: "More for your shelf" }));
+    expect(await screen.findByRole("menuitem", { name: "Choose several" })).toBeDisabled();
+  });
+
   it("can be marked as seen", async () => {
     const user = userEvent.setup();
     const calls = open("/shelf?view=new", { more: [post("/api/follows/w2/seen", { marked: 3 })] });

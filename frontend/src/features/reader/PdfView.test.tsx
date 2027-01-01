@@ -1,7 +1,7 @@
 /** Master §26.22: a PDF is navigated, searched through its own text layer, bookmarked and highlighted. */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BookReader } from "./BookReader";
@@ -215,6 +215,43 @@ describe("Book Reader (PDF)", () => {
       <Document storedPage={2}
                onProgress={() => {}} onLeave={() => {}} />);
 
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/2 of 2/i));
+  });
+
+  it("goes to a newer place from the library, unless a page was turned here", async () => {
+    const user = userEvent.setup();
+    stubMarks();
+    function Told() {
+      const [page, setPage] = useState(1);
+      return <><button onClick={() => setPage((now) => 3 - now)}>told</button><Document storedPage={page} /></>;
+    }
+    renderWithProviders(<Told />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/1 of 2/i));
+    await user.click(screen.getByRole("button", { name: "told" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/2 of 2/i));
+    fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/1 of 2/i));
+    await user.click(screen.getByRole("button", { name: "told" }));
+    await user.click(screen.getByRole("button", { name: "told" }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole("status")).toHaveTextContent(/1 of 2/i);      // turned by hand: it stays
+  });
+
+  it("writes no page before it is known where the document was left", async () => {
+    const calls = stubMarks();
+    const answers = globalThis.fetch;
+    let tell!: () => void;
+    const known = new Promise<void>((resolve) => { tell = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).endsWith("/progress") || init?.method === "POST") return answers(input, init);
+      await known;
+      return new Response(JSON.stringify({ read_state: "partial", fraction: 1, locator: { page: 2 }, revision: 3 }), { status: 200 });
+    }));
+    renderWithProviders(<BookReader {...ONLY} unitId="u9" format="pdf" workId="w1" />);
+    await waitFor(() => expect(calls.some(({ url }) => url.includes("/file"))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(scales).toEqual([]);                                // nothing was drawn, so nothing counts as read
+    tell();
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/2 of 2/i));
   });
 

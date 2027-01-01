@@ -67,7 +67,10 @@ export function PdfView({ book, marks, data, onProgress, onLeave, storedPage = n
   const [text, setText] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const resumed = useRef<string | null>(null);
+  /** Where the library has put this document; a newer place still moves it while nobody has turned a page. */
+  const resumed = useRef<{ unitId: string; page: number } | null>(null);
+  const at = useRef(page);
+  at.current = page;
   const frame = useRef<HTMLDivElement | null>(null);
   const sheet = useRef<HTMLDivElement | null>(null);
   /** The page that is drawn: what was there stays in sight until the next one is ready. */
@@ -183,9 +186,11 @@ export function PdfView({ book, marks, data, onProgress, onLeave, storedPage = n
   }, [document_, page, onProgress, scaleFor, t]);
 
   useEffect(() => {
-    if (document_ === null || storedPage === null || resumed.current === unitId) return;
-    resumed.current = unitId;
-    setPage(Math.min(Math.max(1, storedPage), document_.numPages));
+    if (document_ === null || storedPage === null) return;
+    if (resumed.current?.unitId === unitId && resumed.current.page !== at.current) return;
+    const to = Math.min(Math.max(1, storedPage), document_.numPages);
+    resumed.current = { unitId, page: to };
+    setPage(to);
   }, [document_, storedPage, unitId]);
 
   const count = document_?.numPages ?? 0;

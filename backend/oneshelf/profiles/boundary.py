@@ -21,6 +21,7 @@ from oneshelf.profiles.sessions import COOKIE_NAME, ProfileSession, ProfileSessi
 
 PROFILE_HEADER = b"x-oneshelf-profile"
 EVENTS_PATH = "/api/events"
+STREAMS = (EVENTS_PATH, "/api/search")        # read by an EventSource, which cannot send a header
 
 # Probes of the container and its scripts. They ask about the machine, not for a person, and must answer even when
 # the accounts cannot be read.
@@ -37,7 +38,7 @@ def session_token(scope: dict) -> str | None:
 def _loaded_for(scope: dict) -> set[str]:
     """The account the page says it was loaded for. It can only stop a request, never let one through."""
     stated = {value.decode("latin-1").strip() for name, value in scope.get("headers", ()) if name == PROFILE_HEADER}
-    if scope["path"] == EVENTS_PATH:                # an EventSource cannot send a header
+    if scope["path"] in STREAMS:
         stated.update(parse_qs(scope.get("query_string", b"").decode("latin-1")).get("profile", ()))
     return stated - {""}
 

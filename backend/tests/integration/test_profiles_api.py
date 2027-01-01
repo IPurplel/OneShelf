@@ -212,6 +212,8 @@ def test_two_tabs_an_old_page_does_nothing_in_the_new_account(browser, parent, c
     select(parent, child.profile["id"], "sami sami")
     refused(parent.post("/api/tags", json={"name": "mine"}, headers=old_page), 409, "PROFILE_CHANGED")
     refused(parent.get("/api/events?profile=first"), 409, "PROFILE_CHANGED")
+    refused(parent.get("/api/search?q=sun&profile=first"), 409, "PROFILE_CHANGED")
+    assert parent.get(f"/api/search?q=sun&profile={child.profile['id']}").status_code == 200
     refused(browser().get(OPEN, headers=old_page), 401, "PROFILE_REQUIRED")     # the header grants nothing
 
 
