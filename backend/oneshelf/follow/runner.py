@@ -79,11 +79,11 @@ class FollowRunner:
             if self.notifications:
                 self.notifications.new_releases(work_id, title, check.new_units, profile_id=profile_id)
             if row["auto_download"]:
-                self._download_new(work_id, title, check.new_units, profile_id)
+                self._download_new(title, check.new_units, profile_id)
         return {"work_id": work_id, "state": check.state, "new_units": check.new_units,
                 "catalog_state": catalog_state}
 
-    def _download_new(self, work_id: str, title: str, new_units: list[dict], profile_id: str) -> None:
+    def _download_new(self, title: str, new_units: list[dict], profile_id: str) -> None:
         """Queue exactly the releases this check reported, in catalogue order, labelled with the Work (ADR 0005).
         A download that cannot be queued (no storage location yet, a source that is read-only) leaves the
         release reported as usual; it is recorded, never raised into the check. The engine skips what is stored or
@@ -94,18 +94,19 @@ class FollowRunner:
         try:
             self.downloads.enqueue(unit_ids, label=title, profile_id=profile_id)
         except Exception as exc:
-            logger.warning("follow auto-download for %s could not be queued: %s", work_id, type(exc).__name__)
+            logger.warning("follow auto-download could not be queued: %s", type(exc).__name__)
 
     def _failed(self, track_id: str, source_id: str, category: str, answer: dict) -> dict[str, dict]:
         """A check that did not work is worth keeping: Follow's own record, and a local diagnostic (§20, §43).
 
-        The reason is a category and identifiers, never anything the source sent back.
+        The reason is a category, never anything the source sent back. The log says which source, not which work:
+        whoever manages OneShelf reads it, and only some at home follow that work.
         """
         rows = self.follows.on_track(track_id)
         for row in rows:
             self.follows.record_attempt(row["id"], successful=False, category=category)
         if rows:
-            logger.warning("follow check for %s via %s failed: %s", rows[0]["work_id"], source_id, category)
+            logger.warning("follow check via %s failed: %s", source_id, category)
         return {row["id"]: {"work_id": row["work_id"], **answer, "new_units": []} for row in rows}
 
     async def check_all(self, *, concurrency: int = 5) -> list[dict]:

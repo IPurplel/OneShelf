@@ -16,6 +16,7 @@ from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 
+import httpx2
 import pytest
 from starlette.testclient import TestClient
 
@@ -59,9 +60,9 @@ class Person:
     words: tuple[str, ...] = ()
 
     def without_ids(self) -> Person:
-        """The same requests, with ids of personal things that nobody has."""
+        """The same requests, with ids of personal things that nobody has. Downloads are among them for a member."""
         return replace(self, tag=NOBODYS, collection=NOBODYS, bookmark=NOBODYS, highlight=NOBODYS, session=NOBODYS,
-                       undo=NOBODYS)
+                       undo=NOBODYS, batch=NOBODYS, job=NOBODYS)
 
 
 @dataclass
@@ -221,8 +222,7 @@ def house(source_server, tmp_path_factory):
                          moving_in(house, sara, "Sara", "paged", library))
         house.people["Omar"] = living(house, first, library)
         ready = second.without_ids()
-        for _ in range(2):                              # the second time as the first: a search is then remembered
-            house.quiet["before"] = answers(house.people["Omar"], ready, kinds=("personal", "mixed"))
+        house.quiet["before"] = answers(house.people["Omar"], ready, kinds=("personal", "mixed"))
         house.people["Sara"] = living(house, second, library)
         house.quiet["after"] = answers(house.people["Omar"], ready, kinds=("personal", "mixed"))
         yield house
@@ -315,7 +315,6 @@ CHANGES = {
     ("PATCH", "/api/reading-units/{unit_id}"): [{"title": "Corrected"}, {"title": None}],
     ("POST", "/api/tracks/{track_id}/catalog/refresh"): NOTHING,
     ("POST", "/api/tracks/{track_id}/catalog/trust"): [{"snapshot_id": NOBODYS}],
-    ("POST", "/api/mappings/never-match"): [lambda whose: {"listing_id": whose.listing, "work_id": whose.work}],
     ("POST", "/api/shelf/batch"): [lambda whose, action=action: {"work_ids": [whose.work], "action": action}
                                    for action in ("unfavorite", "complete", "remove", "delete_files")],
     ("POST", "/api/shelf/{work_id}"): [{"favorite": False, "pinned": False, "completed": True}],
@@ -366,6 +365,7 @@ CORRECTIONS = {
     ("POST", "/api/mappings/merge"): lambda whose, other: {"work_id": whose.work, "other_work_id": other},
     ("POST", "/api/mappings/split"): lambda whose, other: {"listing_id": whose.listing, "title": "On its own"},
     ("POST", "/api/mappings/unlink"): lambda whose, other: {"listing_id": whose.listing},
+    ("POST", "/api/mappings/never-match"): lambda whose, other: {"listing_id": whose.listing, "work_id": whose.work},
     ("POST", "/api/maintenance/reclassification"): lambda whose, other: None,
 }
 # What a manager may do to somebody else's account or download, and is tested to do in test_profiles_api.py and
@@ -392,7 +392,8 @@ def request(house: House, who: Person, whose: Person, method: str, template: str
 
 def neutral(response, whose: Person) -> tuple[int, str]:
     text = response.text
-    for own in (whose.tag, whose.collection, whose.bookmark, whose.highlight, whose.session, whose.undo):
+    for own in (whose.tag, whose.collection, whose.bookmark, whose.highlight, whose.session, whose.undo, whose.batch,
+                whose.job):
         text = text.replace(own, NOBODYS)
     return response.status_code, text
 
@@ -405,16 +406,18 @@ def test_every_route_is_crawled():
     assert {t for _, t in CHANGES if "{action}" in t} == set(ACTIONS)
 
 
-def private(house: House, whose: Person) -> set[str]:
-    """Everything that names something of this person's: their own words, and the id of every row that is theirs."""
-    ids = {row["id"] for table, rows in house.owned(whose).items() if table not in ("profiles", "download_batches")
+def private(house: House, who: Person, whose: Person) -> set[str]:
+    """Everything that names something of this person's: their own words, and the id of every row that is theirs. Who
+    manages OneShelf sees what others download."""
+    open_to_who = ("profiles", "download_batches") if who.manager else ("profiles",)
+    ids = {row["id"] for table, rows in house.owned(whose).items() if table not in open_to_who
            for row in rows if "id" in row}
-    return ids | set(whose.words)
+    return ids | set(whose.words) | (set() if who.manager else {whose.job})
 
 
 def test_what_the_other_wrote_and_marked_is_in_no_answer(house, pair):
     who, whose = pair
-    secrets = private(house, whose)
+    secrets = private(house, who, whose)
     theirs = "\n".join(answers(whose, whose).values())
     shown = {secret for secret in secrets if secret in theirs}
     assert set(whose.words) <= shown and {whose.tag, whose.collection, whose.bookmark, whose.highlight} <= shown, \
@@ -479,9 +482,12 @@ def test_sara_reads_a_file_omar_downloaded_and_removes_the_work_from_her_shelf_w
     # The same bytes for both, from the copy that is already here.
     pages = [who.browser.get(f"/api/reader/units/{omar.unit}/pages/1") for who in (omar, sara)]
     assert pages[0].status_code == pages[1].status_code == 200 and pages[0].content == pages[1].content
-    files = [who.browser.get(f"/api/downloads/jobs/{omar.job}/file") for who in (omar, sara)]
-    assert files[0].status_code == files[1].status_code == 200 and files[0].content == files[1].content
+    # Saving the file to a device goes through the download list, and that is for who asked.
+    assert omar.browser.get(f"/api/downloads/jobs/{omar.job}/file").status_code == 200
+    assert sara.browser.get(f"/api/downloads/jobs/{omar.job}/file").status_code == 404
     kept = house.rows("SELECT * FROM assets ORDER BY id")
+    # Before he deletes the file for everybody Omar is told that somebody else has the work; she is told nothing.
+    assert ok(omar.browser.get(f"/api/shelf/{omar.work}/removal-summary"))["others_with_it"] == 1
     assert ok(sara.browser.get(f"/api/shelf/{omar.work}/removal-summary"))["others_with_it"] is None
     refused = sara.browser.delete(f"/api/shelf/{omar.work}", params={"delete_files": "true"})
     assert (refused.status_code, refused.json()["error"]["code"]) == (403, "MANAGER_REQUIRED")
@@ -490,6 +496,68 @@ def test_sara_reads_a_file_omar_downloaded_and_removes_the_work_from_her_shelf_w
     assert omar.work in json.dumps(ok(omar.browser.get("/api/shelf")))
     assert house.rows("SELECT * FROM assets ORDER BY id") == kept
     assert sara.browser.get(f"/api/reader/units/{omar.unit}/pages/1").status_code == 200
+
+
+def found(person: Person, query: str, listing_key: str) -> tuple[dict, dict]:
+    """A search result and one listing of it, as the interface has them."""
+    last = person.browser.get("/api/search", params={"q": query}).text.strip().splitlines()[-1]
+    return next((result, listing) for result in json.loads(last.removeprefix("data: "))["results"]
+                for listing in result["provenance"] if listing["listing_key"] == listing_key)
+
+
+@pytest.mark.parametrize("route", ["open", "download", "bind"])
+def test_a_search_result_opens_the_work_it_is_in_and_a_member_cannot_move_it(house, route):
+    omar, sara = house.people["Omar"], house.people["Sara"]
+    result, listing = found(sara, "Chronicle", omar.listing_key)
+    assert result["work_id"] == omar.work
+    sent = {"source_id": TS, "listing_key": listing["listing_key"], "title": listing["title"], "url": listing["url"],
+            "language": listing["language"], "content_type": result["content_type"]}
+    # As the search says; as somebody who did not search; and with the id of another Work, old or made up by hand.
+    for work in ({"work_id": result["work_id"]}, {}, {"work_id": sara.work}):
+        opened = ok(sara.browser.post(f"/api/listings/{route}", json={**sent, **work}))
+        assert (opened["work_id"], opened["listing_id"], opened["track_id"]) == (omar.work, omar.listing, omar.track)
+    assert ok(omar.browser.get(f"/api/tracks/{omar.track}/catalog"))["trusted"] is not None
+    assert house.rows("SELECT listing_id, availability FROM source_tracks WHERE id = ?", omar.track) == [
+        (omar.listing, "available")]
+
+
+def test_a_member_sees_their_own_downloads_and_a_manager_everybodys(house):
+    omar, sara = house.people["Omar"], house.people["Sara"]
+
+    def listed(person, **params):
+        return ok(person.browser.get("/api/downloads", params=params))["batches"]
+
+    assert {sara.batch, omar.batch} <= {b["batch_id"] for b in listed(omar)}
+    theirs = house.rows("SELECT id FROM download_batches WHERE profile_id = ?", sara.id)
+    assert {b["batch_id"] for b in listed(sara, limit=200)} == {row[0] for row in theirs}
+    assert all(b["mine"] and b["may_change"] for b in listed(sara))
+    # Newer downloads of somebody else do not push hers out of a short list.
+    ok(omar.browser.post("/api/downloads", json={"unit_ids": [omar.unit]}))
+    assert len(listed(sara, limit=1)) == 1
+    asks = [("GET", "/api/downloads/{b}", None), ("POST", "/api/downloads/{b}/cancel", None),
+            ("POST", "/api/downloads/{b}/reorder", {"job_ids": ["x"]}), ("POST", "/api/downloads/jobs/{j}/retry", {}),
+            ("GET", "/api/downloads/jobs/{j}/file", None)]
+    for method, path, body in asks:
+        real, made_up = (sara.browser.request(method, path.format(b=batch, j=job), json=body)
+                         for batch, job in ((omar.batch, omar.job), (NOBODYS, NOBODYS)))
+        assert real.status_code == 404 and real.json() == made_up.json(), path
+    # The Work's page still says which chapter is here and which is on its way, whoever asked for it.
+    with closing(sqlite3.connect(house.database)) as conn, conn:            # paused, so that it stays on its way
+        conn.execute("INSERT INTO reading_units (id, track_id, source_order, source_unit_key, first_seen_at)"
+                     " VALUES ('waiting', ?, 999, 'waiting', '2026-12-01')", (omar.track,))
+        conn.execute("INSERT INTO download_batches (id, profile_id, paused, created_at, updated_at)"
+                     " VALUES ('waiting', ?, 1, '2026-12-01', '2026-12-01')", (omar.id,))
+        conn.execute("INSERT INTO download_jobs (id, batch_id, reading_unit_id, state, queue_position, attempts,"
+                     " created_at, updated_at)"
+                     " VALUES ('waiting', 'waiting', 'waiting', 'QUEUED', 1, 0, '2026-12-01', '2026-12-01')")
+    try:
+        units = {u["id"]: u for u in ok(sara.browser.get(f"/api/works/{omar.work}"))["units"]}
+        assert units[omar.unit]["downloaded"] is True and units["waiting"]["download_state"] == "queued"
+        assert "waiting" not in {b["batch_id"] for b in listed(sara, limit=200)}
+    finally:
+        with closing(sqlite3.connect(house.database)) as conn, conn:
+            for table in ("download_jobs", "download_batches", "reading_units"):
+                conn.execute(f"DELETE FROM {table} WHERE id = 'waiting'")
 
 
 def test_the_event_stream_of_each_carries_only_their_own_and_the_households(house):
@@ -523,6 +591,18 @@ def test_the_event_stream_of_each_carries_only_their_own_and_the_households(hous
         for person in people:
             services.shelf.set_pinned(person.work, False, profile_id=person.id)
             services.shelf.set_pinned(person.work, True, profile_id=person.id)
+        # Sara opens a search result: its details arrive a moment later, and only her screen waits for them.
+        transport = httpx2.ASGITransport(app=house.app, client=("127.0.0.1", 50001))
+        async with httpx2.AsyncClient(transport=transport, base_url="http://testserver",
+                                     cookies=dict(people[1].browser.cookies)) as sara_here:
+            opened = await sara_here.post("/api/listings/open", json={
+                "source_id": TS, "listing_key": people[1].listing_key, "title": "Paged Archive", "language": "en",
+                "defer": True})
+        assert opened.json()["details"] == "pending", opened.text
+        deadline = time.time() + 20
+        while "work.changed" not in "".join(frames["Sara"]):
+            assert time.time() < deadline, frames
+            await asyncio.sleep(0.01)
         house.app.state.bus.publish("download.progress", {"for": "everybody"}, profile_id=None)
         deadline = time.time() + 10
         while not all("everybody" in "".join(said) for said in frames.values()):
@@ -534,6 +614,7 @@ def test_the_event_stream_of_each_carries_only_their_own_and_the_households(hous
 
     people[0].browser.portal.call(scenario)
     omar, sara = house.people["Omar"], house.people["Sara"]
+    assert "work.changed" not in "".join(frames["Omar"])
     for person, other in ((omar, sara), (sara, omar)):
         said = "".join(frames[person.name])
         assert said.count("shelf.changed") == 2 and person.work in said

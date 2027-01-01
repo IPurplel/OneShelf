@@ -32,7 +32,7 @@ TABLE_OWNERSHIP: dict[str, TableOwner] = {
     **dict.fromkeys(("shelf_entries", "reading_state", "reading_bookmarks", "reading_highlights", "reading_activity",
                      "work_notes", "tags", "collections", "follows", "profile_settings", "notification_seen"), _PERSONAL),
     "notifications": _MIXED,                 # NULL: a problem of the whole house, such as a full disk
-    "download_batches": _MIXED,              # who asked; everybody may see that it is being downloaded
+    "download_batches": _MIXED,              # who asked, and only they and the managers see it; NULL once that account is gone
     "work_tags": TableOwner("through", "tags", "tag_id"),
     "collection_works": TableOwner("through", "collections", "collection_id"),
     "follow_baselines": TableOwner("through", "follows", "follow_id"),
@@ -120,8 +120,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/discover/list"): _M,
     ("GET", "/api/discover/random"): _M,
     ("POST", "/api/resolve-url"): _M,
-    ("POST", "/api/listings/bind"): _S,
-    ("POST", "/api/listings/open"): _S,
+    ("POST", "/api/listings/bind"): _M,
+    ("POST", "/api/listings/open"): _M,
     ("POST", "/api/listings/download"): _M,
     ("GET", "/api/covers"): _S,
     ("POST", "/api/covers/kept"): _S,
@@ -134,11 +134,11 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/tracks/{track_id}/catalog/refresh"): _S,
     ("POST", "/api/tracks/{track_id}/catalog/trust"): _S,
     ("GET", "/api/tracks/{track_id}/languages"): _S,
-    # These move chapters, and with them everybody's reading position, from one work to another.
+    # These move chapters, and with them everybody's reading position, from one work to another, or take a source away.
     ("POST", "/api/mappings/merge"): _MANAGER,
     ("POST", "/api/mappings/split"): _MANAGER,
     ("POST", "/api/mappings/unlink"): _MANAGER,
-    ("POST", "/api/mappings/never-match"): _S,
+    ("POST", "/api/mappings/never-match"): _MANAGER,
     ("GET", "/api/maintenance/reclassification"): _MANAGER,
     ("POST", "/api/maintenance/reclassification"): _MANAGER,
     # The shelf and what a person keeps with it
@@ -212,7 +212,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/downloads/{batch_id}/reorder"): _M,
     ("POST", "/api/downloads/{batch_id}/{action}"): _M,
     ("POST", "/api/downloads/jobs/{job_id}/{action}"): _M,
-    ("GET", "/api/downloads/jobs/{job_id}/file"): _S,
+    ("GET", "/api/downloads/jobs/{job_id}/file"): _M,
     ("DELETE", "/api/downloads/history"): _MANAGER,
     ("DELETE", "/api/works/{work_id}/files"): _MANAGER,
     ("DELETE", "/api/units/{unit_id}/files"): _MANAGER,

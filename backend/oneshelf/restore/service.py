@@ -204,16 +204,22 @@ class RestoreService:
 
     def _restore_accounts(self, staged: Path) -> None:
         """Add the accounts that are missing here, so that every restored row has its owner. Deleting and inserting
-        them instead would take passwords and sessions along (ON DELETE CASCADE) and leave accounts open."""
-        for saved in self._rows(staged, "profiles"):
+        them instead would take passwords and sessions along (ON DELETE CASCADE) and leave accounts open.
+
+        An account that is added comes back locked, also one the archive knew without a password: its owner may have
+        set one later, or have deleted it. Only somebody who lives here alone goes on without a password."""
+        archived = self._rows(staged, "profiles")
+        people = {row["id"] for row in archived} | {
+            row["id"] for row in self.conn.execute("SELECT id FROM profiles WHERE name != ''")}
+        for saved in archived:
             row = dict(saved)
             here = self.conn.execute("SELECT name FROM profiles WHERE id = ?", (row["id"],)).fetchone()
             if here is None:
-                if not row["name"]:         # from before accounts, and the first account is gone: nobody's to open
-                    row.update(name=NAMELESS, is_protected=1, is_manager=0)
-                row["name"] = self._free_name(row["name"])
-                # An open account anyone at home can enter does not come back with a manager's rights.
+                # A library from before accounts has no name to come back under.
+                row["name"] = self._free_name(row["name"] or NAMELESS)
+                # Whoever managed OneShelf without a password does not come back with a manager's rights.
                 row["is_manager"] = int(row["is_manager"] and row["is_protected"])
+                row["is_protected"] = int(row["is_protected"] or len(people) > 1)
                 self._insert("profiles", [row])
             elif not here["name"] and row["name"]:      # a new OneShelf that nobody has named yet
                 self.conn.execute("UPDATE profiles SET name = ?, icon = ?, color = ?, updated_at = ? WHERE id = ?",

@@ -29,10 +29,6 @@ from oneshelf.profiles.registry import TABLE_OWNERSHIP
 PRODUCT = str(Path(oneshelf.__file__).parent)
 NAMES_AN_OWNER = re.compile(r"\bprofile_id\b\s*(!?=|IS\b|IN\b)|\bINSERT\s+INTO\s+\w+\s*\([^)]*\bprofile_id\b", re.IGNORECASE)
 
-# The download list is the household's: everybody sees what is being downloaded, nobody is told who asked, and only
-# who asked or a manager changes it. test_two_people.py and test_library_api.py hold that.
-EVERYBODY_SEES = {"download_batches"}
-
 # These work for the whole household: one source is asked once for everybody, one cover is fetched once.
 FOR_EVERYBODY: dict[str, str] = {
     "oneshelf.follow.service.FollowService.due_tracks": "which tracks a source is asked for, once for all who follow",
@@ -40,6 +36,9 @@ FOR_EVERYBODY: dict[str, str] = {
     "oneshelf.covers.service.CoverWarmer._on_shelf": "covers of every shelf are kept on the device, once; names nobody",
     "oneshelf.notifications.service.NotificationService.resolve": "a problem that is over is over for all who were told",
     "oneshelf.notifications.service.NotificationService.source_recovered": "asks who turned this notice on, tells each",
+    **dict.fromkeys(("oneshelf.downloads.engine.DownloadEngine._runnable_jobs",
+                     "oneshelf.downloads.engine.DownloadEngine._waiting_until"), "one queue fetches for everybody"),
+    "oneshelf.downloads.engine.DownloadEngine.clear_history": "a manager clears what is finished for everybody",
     **dict.fromkeys(("oneshelf.search.mapping.MappingService._merge_people",
                      "oneshelf.search.mapping.MappingService._split_people", "oneshelf.library.reclassify._merge",
                      "oneshelf.library.reclassify._merge_unit", "oneshelf.library.reclassify._repoint"),
@@ -56,6 +55,11 @@ BY_ID: dict[str, tuple[str, str]] = {
         "change_preferred_source", "set_auto_download", "check", "status", "mark_releases_seen")},
     "oneshelf.notifications.service.NotificationService.notify": (
         r"\b(notification_id|id) = \?", "the notice was looked up by its owner and key just before"),
+    **{f"oneshelf.downloads.engine.DownloadEngine.{name}": (
+        r"\bid = \?", "a batch the handler found with `_may_see`, or one being made for its owner")
+       for name in ("asked_by", "batch", "enqueue", "pause", "resume")},
+    "oneshelf.downloads.engine.register_download": (r"\bj\.id = \?", "asks who the finished job was for"),
+    "oneshelf.api.library.batch_detail": (r"\bid = \?", "the handler refuses a batch that is not theirs first"),
     "oneshelf.api.tags.tag_work": (r"^INSERT INTO work_tags", "the handler refuses a tag that is not theirs first"),
     "oneshelf.api.tags.add_to_collection": (r"^INSERT INTO collection_works",
                                             "the handler refuses a collection that is not theirs first"),
@@ -71,7 +75,7 @@ def _owner(table: str) -> str | None:
     rule = TABLE_OWNERSHIP.get(table)
     while rule is not None and rule.kind == "through":
         table, rule = rule.parent, TABLE_OWNERSHIP.get(rule.parent)
-    return table if rule is not None and rule.kind in ("personal", "mixed") and table not in EVERYBODY_SEES else None
+    return table if rule is not None and rule.kind in ("personal", "mixed") else None
 
 
 class _Schema:

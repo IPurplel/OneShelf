@@ -104,8 +104,8 @@ accounts. From the moment the first account has a password, every browser has to
   `clear-password` also signs that account out everywhere. Open it and set a new password right away: until then
   anybody at home can do the same, and the account manages nothing. An account given to `make-manager` without a
   password also manages nothing until it has one. With Podman, write `podman compose`. Without a container, run the same module with the server's `ONESHELF_DATA_DIR`.
-- **After a restore** passwords are not there, because a backup never holds them. An account that had one stays closed
-  until a manager, or `clear-password`, opens it.
+- **After a restore** passwords are not there, because a backup never holds them. Every account that the restore
+  added stays closed until a manager, or `clear-password`, opens it. See [§6](#6-restore).
 - Scripts that call the API are asked for an account too. Sign in once and keep the cookie:
   `curl -c jar -H 'Content-Type: application/json' -d @password.json http://127.0.0.1:8420/api/profiles/<id>/select`,
   then `curl -b jar …`. `/api/health` and `/api/ready` stay open for health checks.
@@ -162,8 +162,10 @@ curl http://127.0.0.1:8420/api/backups           # list, due, same-disk warning
 4. Missing plugins never block a restore; they are listed so you can reinstall or skip. New plugin permissions are
    reported for approval, never granted by a restore.
 5. **Accounts** come back with everything that is theirs, but never with a password. An account that is already here
-   keeps its name, its password and whether it is a manager. One that had a password and comes only from the archive
-   stays closed until a manager sets a new one. A library from before accounts goes to the first account.
+   keeps its name, its password and whether it is a manager. One that comes only from the archive is closed until a
+   manager sets a password for it, **also if it had none**: somebody may have protected or deleted it since the backup.
+   The answer names these accounts under `accounts.locked`. Only a person who is alone in the library goes on without a
+   password. A library from before accounts goes to the first account.
 
 **Moving to a new machine.** Start OneShelf there and restore before naming the first account: whoever was the first
 account in the archive is then the first here. The interface offers only backups made on that machine, so copy the
@@ -180,7 +182,10 @@ curl -X POST http://127.0.0.1:8420/api/restore -H 'Content-Type: application/jso
 - If you were alone and had no password, you go on as before, with nothing to do.
 - If others have accounts too, the answer of the restore (`accounts`) says what is left. Open the manager's account,
   which has no password yet, and **set one right away**: until then it manages nothing, and anybody at home can open it. Then
-  set a new password for every account the answer lists as locked, and tell each person theirs.
+  set a new password for every account the answer lists as locked, and tell each person theirs. Who wants none can
+  remove it again after signing in.
+- If the first account was no longer in the archive, OneShelf asks for a name first. Whoever gives it manages this
+  OneShelf and can let the others in.
 
 ## 7. Upgrades
 

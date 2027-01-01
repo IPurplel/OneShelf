@@ -99,10 +99,12 @@ def test_seeing_a_release_or_clearing_its_notice_changes_nothing_for_the_other(b
     assert unseen == [(SARA,)]
 
 
-def test_a_failed_check_is_on_both_records(both):
+def test_a_failed_check_is_on_both_records(both, caplog):
     both.source.failure = CapabilityError("transport", "no connection")
     overdue(both.db)
     assert [r["state"] for r in asyncio.run(both.runner.check_all())] == ["degraded", "degraded"]
+    # A manager reads the log, and may not be one of the two: it names the source, not what they follow.
+    assert "follow check via" in caplog.text and both.work not in caplog.text
     assert both.source.asked == 1
     for who in (FIRST, SARA):
         assert both.follow.status(both.work, profile_id=who).state == "degraded"
