@@ -22,6 +22,7 @@ from oneshelf.importer.suggest import suggest_targets
 from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.restore.service import RestoreBlocked, RestoreError
 from oneshelf.storage.migration import MigrationError
+from oneshelf.storage.places import places
 from oneshelf.storage.roots import RootError, RootRefused, check_availability, get_root, list_roots, register_root, root_space, set_default_root
 from oneshelf.storage.scanner import reconcile
 
@@ -72,8 +73,8 @@ async def storage_overview(request: Request):
 
 
 @router.get("/storage/browse")
-async def browse_directories(path: str = Query(default="", max_length=4096)):
-    """List subdirectories of a path on the server for the folder picker."""
+async def browse_directories(request: Request, path: str = Query(default="", max_length=4096)):
+    """List subdirectories of a path on the server for the folder picker. Without a path: where to begin."""
     if not path:
         if os.name == "nt":
             import string
@@ -83,8 +84,9 @@ async def browse_directories(path: str = Query(default="", max_length=4096)):
                 if os.path.isdir(drive):
                     drives.append({"name": f"{letter}:", "path": drive})
             return {"parent": None, "entries": drives}
-        else:
-            path = "/"
+        config = request.app.state.config
+        own = [Path(config.data_dir), *([Path(config.session_key_file).parent] if config.session_key_file else [])]
+        return {"parent": None, "entries": places(services(request).conn, own=[each.absolute() for each in own])}
 
     target = Path(path).resolve()
     if not target.is_dir():

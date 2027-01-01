@@ -23,7 +23,7 @@ const ALL = [get("/api/auth/state", AUTH), get("/api/storage", STORAGE), get("/a
              get("/api/backups", { backups: [], due: false, location_warning: null })];
 const at = (group: string) => renderApp({ route: `/settings/${group}` });
 const groups = () => within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("link").filter((link) => link.closest("li")).map((link) => link.textContent);
-const EVERYTHING = ["Look and language", "Reading", "Notices", "Downloads and storage", "Sources", "Backup", "Access from outside", "Advanced"];
+const EVERYTHING = ["Look and language", "Reading", "Notifications", "Downloads and storage", "Sources", "Backup", "Access from outside", "Advanced"];
 
 beforeEach(() => void mockApi(ALL));
 afterEach(() => vi.unstubAllGlobals());
@@ -56,8 +56,8 @@ describe("The groups of the settings", () => {
     setViewport("mobile");
     renderApp({ route: "/settings" });
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("link", { name: /^Notices/ }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Notices" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: /^Notifications/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Notifications" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Settings" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Settings" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
@@ -82,7 +82,7 @@ describe("The groups of the settings", () => {
       current: "p2", setup_required: false, can_create: true, manager_password_required: false, limit: 12 })]);
     render(<TestProviders route="/settings/downloads"><AccountProvider><App /></AccountProvider></TestProviders>);
     expect(await screen.findByRole("switch", { name: "Download what I read" })).toBeInTheDocument();
-    expect(groups()).toEqual(["Look and language", "Reading", "Notices", "Downloads and storage"]);
+    expect(groups()).toEqual(["Look and language", "Reading", "Notifications", "Downloads and storage"]);
     expect(screen.getByRole("region", { name: "Add your own file" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Where files are kept" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "How files are fetched" })).not.toBeInTheDocument();

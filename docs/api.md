@@ -145,6 +145,7 @@ exist. Deleting files is for managers, also as `delete_files` of a shelf route; 
 
 | Route | Purpose |
 |---|---|
+| `GET /api/storage/browse[?path=…]` | The folders in a folder of this computer, for choosing one: `{parent, current, entries: [{name, path}]}`. Without `path`, where to begin: `parent` is null and each entry has a `kind`, `storage` (files are kept there already), `disk` (connected or given to the container), `home` or `all` (`/`). On Windows these are the drives, without `kind`. |
 | `GET /api/storage` · `POST /api/storage/roots` · `/{root}/default` · `/{root}/remap` · `/{root}/migrate` · `POST /api/storage/migrations/{id}/discard-old-copy` · `POST /api/storage/scan` | Locations with space and reserve, resumable migration, mount remap, reconciliation. Old storage is never deleted automatically. `422 ROOT_REJECTED` adds `category`: `folder_missing`, `folder_overlaps` (inside or around a location there is), `folder_used` (holds another library) or `folder_closed` (no writing there). |
 | `POST /api/import/uploads?filename=` · `POST /api/import` | Review an upload (format, pages, association suggestions), then import by Copy or Move. |
 | `GET|POST /api/backups` · `POST /api/backups/verify` | Library and Full backups, retention, due state, same-disk warning. The list gives the file name only. Verifying and restoring take `{backup_id}`, the `id` from the list, or `{path}`, the full path of an archive that is in no list (one brought from another machine): `404 BACKUP_NOT_FOUND`, `422 BACKUP_FILE_GONE` when the recorded file is not there, `422 BACKUP_PATH_INCOMPLETE` for a name without its folder. |
@@ -155,13 +156,13 @@ exist. Deleting files is for managers, also as `delete_files` of a shelf route; 
 
 | Route | Purpose |
 |---|---|
-| `GET /api/auth/state` | For managers: passkeys, sessions, recovery state, trusted networks, the single-gateway warning. Everybody else, signed in or not, gets `{canonical_hostname, remote_enabled, access, session_lifetimes}`. |
+| `GET /api/auth/state` | For managers: passkeys, sessions, recovery state, trusted networks, the single-gateway warning, and `home_networks`: the private networks this computer and its router are in. They are proposed, not trusted; empty where the computer does not say. Everybody else, signed in or not, gets `{canonical_hostname, remote_enabled, access, session_lifetimes}`. |
 | `POST /api/auth/hostname` · `POST /api/auth/networks` | The canonical HTTPS hostname and the trusted network configuration. |
 | `POST /api/auth/passkeys/register/options` · `/register` · `DELETE /api/auth/passkeys/{id}` | Registration needs LAN, a Recovery Code or an existing session. The first passkey returns the Recovery Code once. |
 | `POST /api/auth/sign-in/options` · `/sign-in` · `/sign-out` | The passkey ceremony; the session token only ever travels in an HttpOnly cookie. Signing out also leaves the account this browser was in. |
 | `GET /api/auth/sessions` · `DELETE /api/auth/sessions/{id}` · `POST /api/auth/sessions/revoke-others` | Session list with labels and activity, revoke one or all others. |
 | `POST /api/auth/recovery/regenerate` · `POST /api/auth/lan-recovery` | A new code invalidates the old one; LAN Recovery clears remote auth only and says so. |
-| `GET /api/first-run` · `POST /api/first-run/{storage,access-mode,finish}` | The short setup flow. Nothing else is gated on it. |
+| `GET /api/first-run` · `POST /api/first-run/{storage,access-mode,finish}` | The short setup flow. Nothing else is gated on it. `network` is as in `GET /api/auth/state`, `home_networks` included. |
 
 ## Adapter generator (§12)
 

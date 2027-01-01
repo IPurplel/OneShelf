@@ -134,7 +134,7 @@ describe("a new account at Who is reading?", () => {
   it("is not offered where only a manager adds people, and the page says who can", async () => {
     state.can_create = false;
     open();
-    expect(await screen.findByText(/an account manager can make an account for you/i)).toBeInTheDocument();
+    expect(await screen.findByText(/ask .*Sara.* to make an account for you/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New account" })).not.toBeInTheDocument();
   });
 

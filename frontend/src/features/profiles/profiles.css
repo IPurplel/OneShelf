@@ -35,7 +35,7 @@
 .accountform__book > .ledge { inline-size: 100%; }
 .accountform__name { max-inline-size: 100%; padding-block-start: 10px; font-weight: 500; overflow-wrap: anywhere; }
 .accountform__fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-inline-size: 0; }
-.accountform__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.accountform__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
 @media (min-width: 600px) { .accountform { grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-5); } .accountform__book { padding-block-start: var(--space-5); } }
 @media (max-width: 599px) { .who__title { font-size: var(--text-xl); } .who__new > .accountform { padding: var(--space-4); } }
 
