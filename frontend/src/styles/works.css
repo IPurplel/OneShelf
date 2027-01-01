@@ -113,7 +113,7 @@
 .workrow__head { display: flex; align-items: center; gap: var(--space-3); min-block-size: var(--target); min-inline-size: 0; }
 .workrow__head > h2 { min-inline-size: 0; }
 .workrow__titlebar { inline-size: 160px; }
-.workrow__all { flex: none; display: inline-flex; align-items: center; min-block-size: var(--target); padding-inline: var(--space-1); color: var(--pine); font-weight: 500; text-decoration: none; }
+.workrow__all { flex: none; display: inline-flex; align-items: center; justify-content: center; min-block-size: var(--target); min-inline-size: var(--target); padding-inline: var(--space-1); color: var(--pine); font-weight: 500; text-decoration: none; }
 .workrow__all:hover { text-decoration: underline; text-underline-offset: 4px; }
 .workrow__steps { display: flex; flex: none; margin-inline-start: auto; }
 .workrow__steps > [aria-disabled="true"] { opacity: 0.35; }

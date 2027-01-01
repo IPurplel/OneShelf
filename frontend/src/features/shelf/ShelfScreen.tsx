@@ -257,7 +257,7 @@ export function ShelfScreen() {
         {entries.length === 0 && data !== null && !loading && (
           <Empty title={t(searchTerm ? "shelf.searchEmpty" : "shelf.empty")}
                  action={searchTerm ? undefined
-                   : activeView === "all" ? <LinkButton variant="primary" to="/discover">{t("home.empty.search")}</LinkButton>
+                   : activeView === "all" ? <LinkButton variant="primary" to="/discover">{t("home.start.search")}</LinkButton>
                    : activeView === "downloaded" ? <LinkButton variant="primary" to="/downloads">{t("nav.downloads")}</LinkButton> : undefined} />
         )}
         {entries.length > 0 && (

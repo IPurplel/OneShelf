@@ -221,7 +221,7 @@ describe("My Shelf", () => {
     mockApi([get("/api/shelf", { view: "all", entries: [] })]);
     renderWithProviders(<ShelfScreen />);
     expect(await screen.findByText(/nothing on this shelf yet/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /search sources/i })).toHaveAttribute("href", "/discover");
+    expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("href", "/discover");
   });
 
   it("switches between grid and list without losing the works", async () => {
