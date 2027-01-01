@@ -2,6 +2,7 @@
  * A fast scroll used to leave every later cover blank: three cards scrolled far past kept the three slots, and the
  * browser never loads a lazy image that far away (seen in Chromium, 2026-12-31: 0 of 15 covers after 200 s).
  */
+import { Fragment, StrictMode, type ComponentType, type ReactNode } from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -23,17 +24,17 @@ afterEach(() => vi.unstubAllGlobals());
 
 const answer = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 
-function shelf(count: number) {
-  const { container } = render(<MemoryRouter><I18nProvider>
+function shelf(count: number, Around: ComponentType<{ children: ReactNode }> = Fragment) {
+  const { container } = render(<Around><MemoryRouter><I18nProvider>
     {Array.from({ length: count }, (_, i) =>
       <WorkCard key={i} work={{ work_id: `w${i}`, title: `Work ${i}`, cover_url: `/api/covers?source=s${i}&url=${i}` }} />)}
-  </I18nProvider></MemoryRouter>);
-  const cards = [...container.querySelectorAll(".workcard__cover")];
+  </I18nProvider></MemoryRouter></Around>);
+  const cards = [...container.querySelectorAll(".cover")];
   return { image: (i: number) => cards[i]!.querySelector("img"),
            near: (i: number, value: boolean) => act(() => observers.get(cards[i]!)!(value)) };
 }
 
-it("gives up the turn of a card that was scrolled past before its cover came", () => {
+it("gives up the turn of a card that was scrolled past before its cover came", async () => {
   const { image, near } = shelf(4);
   for (const i of [0, 1, 2, 3]) near(i, true);
   expect([0, 1, 2, 3].map((i) => image(i) !== null)).toEqual([true, true, true, false]);
@@ -41,9 +42,17 @@ it("gives up the turn of a card that was scrolled past before its cover came", (
   Object.defineProperty(abandoned, "complete", { value: false });
   near(0, false);
   expect(image(0)).toBeNull();
+  await Promise.resolve();
   expect(abandoned).not.toHaveAttribute("src");              // which is what stops the request
   expect(abandoned).not.toHaveAttribute("srcset");
   expect(image(3)).not.toBeNull();
+});
+
+it("does not take the address from a cover that is only mounted twice, as React does in development", async () => {
+  const { image, near } = shelf(1, StrictMode);
+  near(0, true);
+  await Promise.resolve();
+  expect(image(0)).toHaveAttribute("src");
 });
 
 it("keeps a cover that has loaded, however far the page scrolls", () => {

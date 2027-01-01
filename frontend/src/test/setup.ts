@@ -44,7 +44,7 @@ beforeEach(() => {
   }
 });
 
-// jsdom has no IntersectionObserver or ResizeObserver; Embla carousel needs both.
+// jsdom has no IntersectionObserver or ResizeObserver; covers wait for the first, shelves measure with the second.
 if (typeof IntersectionObserver === "undefined") {
   globalThis.IntersectionObserver = class {
     readonly root: Element | null = null;

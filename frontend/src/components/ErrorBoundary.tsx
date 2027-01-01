@@ -1,26 +1,21 @@
-import { Component } from "react";
-import type { ErrorInfo, ReactNode } from "react";
-import { STRINGS } from "@/i18n/strings";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 
-type Props = { children: ReactNode };
-type State = { error: Error | null };
+import { DIRECTION, STRINGS, type Language } from "@/i18n/strings";
 
-function getBoundaryStrings() {
-  const lang = (typeof localStorage !== "undefined" && localStorage.getItem("oneshelf.language")) || "en";
-  const table = lang === "ar" ? STRINGS.ar : STRINGS.en;
-  return {
-    title: table["error.boundary.title"] ?? "Something went wrong",
-    body: table["error.boundary.body"] ?? "An unexpected error occurred. Please reload the page.",
-    reload: table["error.boundary.reload"] ?? "Reload",
-    dir: lang === "ar" ? "rtl" as const : "ltr" as const,
-  };
+/** Read directly: what broke may be the very part that hands out the words. */
+function savedLanguage(): Language {
+  return document.documentElement.lang === "ar" ? "ar" : "en";
 }
 
-export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+/**
+ * When drawing a page fails: say so, in words, with the one thing to do.
+ * One stands around the whole interface and one around each page inside the frame, so the way to every other page stays.
+ */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: boolean }> {
+  state = { broken: false };
 
-  static getDerivedStateFromError(error: Error): State {
-    return { error };
+  static getDerivedStateFromError() {
+    return { broken: true };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -28,29 +23,18 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   render() {
-    if (this.state.error === null) return this.props.children;
-    const s = getBoundaryStrings();
+    if (!this.state.broken) return this.props.children;
+    const language = savedLanguage();
+    const words = STRINGS[language];
     return (
-      <div dir={s.dir} style={{
-        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-        minHeight: "100vh", gap: "16px", padding: "24px", fontFamily: "system-ui, sans-serif",
-        color: "var(--ink-900, #2a2a2a)", background: "var(--ivory-100, #f5f1e7)",
-      }}>
-        <h1 style={{ fontSize: "24px", margin: 0 }}>{s.title}</h1>
-        <p style={{ margin: 0, color: "var(--ink-500, #777)" }}>
-          {s.body}
-        </p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          style={{
-            padding: "10px 24px", fontSize: "16px", cursor: "pointer",
-            border: "1px solid var(--surface-border, #ccc)", borderRadius: "8px",
-            background: "var(--paper, #fff)", color: "inherit",
-          }}
-        >
-          {s.reload}
-        </button>
+      <div className="empty" role="alert" lang={language} dir={DIRECTION[language]}>
+        <h1 className="empty__title">{words["error.boundary.title"]}</h1>
+        <p className="empty__body">{words["error.boundary.body"]}</p>
+        <div className="empty__actions">
+          <button type="button" className="button button--primary" onClick={() => window.location.reload()}>
+            {words["error.boundary.reload"]}
+          </button>
+        </div>
       </div>
     );
   }
