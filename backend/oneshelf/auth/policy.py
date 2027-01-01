@@ -16,6 +16,7 @@ import sqlite3
 from collections import Counter
 
 from oneshelf.api.access import AccessConfig, IPNetwork
+from oneshelf.auth.home_network import home_networks
 from oneshelf.db.connection import transaction
 from oneshelf.domain.clock import utcnow_iso
 
@@ -162,6 +163,8 @@ class AccessPolicy:
         return {"trusted_networks": [str(n) for n in config.trusted_networks],
                 "trusted_proxies": [str(n) for n in config.trusted_proxies],
                 "ignored_proxies": [str(n) for n in ignored],
+                # Not trusted by being here: proposed to a manager, who may not know these numbers.
+                "home_networks": home_networks(),
                 "gateway_warning": self.gateway_warning()}
 
     # -- gateway detection --------------------------------------------------------------------------
