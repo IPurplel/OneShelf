@@ -117,3 +117,11 @@ def _diagnostics_checks(client):
     cleared = client.delete("/api/diagnostics")
     assert cleared.status_code == 200 and cleared.json()["cleared"] >= 0
     assert client.get("/api/diagnostics").json()["size_bytes"] == 0
+
+
+def test_ready_never_touches_the_event_loops_database_connection(config):
+    """The route runs in a worker thread; the shared connection belongs to the event loop alone."""
+    with client(config, "127.0.0.1") as c:
+        c.app.state.services.conn = None
+        ready = c.get("/api/ready")
+        assert ready.status_code == 200 and ready.json()["storage_roots"] == []
