@@ -56,4 +56,5 @@ input, select, textarea { accent-color: var(--pine); }
 }
 
 /* A title in another language reads in its own direction and still stands where the page starts. */
-[dir="auto"] { text-align: -webkit-match-parent; text-align: match-parent; }
+[dir="auto"] { text-align: left; text-align: -webkit-match-parent; text-align: match-parent; }
+[dir="rtl"] [dir="auto"] { text-align: right; text-align: -webkit-match-parent; text-align: match-parent; }
