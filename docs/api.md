@@ -23,6 +23,9 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 - `GET /api/notifications` items carry `about`: `{work_title, unit: {title, number}, source_name, storage_root_name}`, the
   names behind the ids in `payload` as they are now, each null when the notice has none or it is gone. Word a notice
   from its `dedupe_key` kind, `payload` and `about`; `title` and `summary` are English.
+- A notice about the library itself (a source, an update, storage, a failed backup) is in the lists of account managers
+  only. Another person gets `source-auth:<source>` alone, and only while they follow something that source serves; for
+  them it is never one that needs attention. Each item says so in `needs_attention`.
 - `DELETE /api/units/{unit}/files` and `DELETE /api/works/{work}/files` answer `{deleted_files, freed_bytes}`;
   `POST /api/shelf/batch` accepts `delete_files`; `GET /api/shelf?view=downloaded` lists works with files here.
 - Every state-changing request must be same-origin (`Origin` / `Sec-Fetch-Site`), and every request's `Host`
@@ -104,7 +107,7 @@ too: whoever keeps guessing can keep somebody from signing in for as long as the
 | `POST /api/listings/download` | Keep a search result in one tap: bind it, bring its catalogue if the library has none, and queue every available unit not already downloaded. Returns `queued` and `batch_ids`; `409 DOWNLOAD_UNSUPPORTED` for a read-only source, `409 NO_STORAGE_LOCATION` before a storage location exists. Search results mark such listings `downloadable`. |
 | `GET /api/tracks/{id}/catalog` · `POST /api/tracks/{id}/catalog/refresh` · `/trust` | Catalogue state, a refresh, and "Trust This Catalog" for a suspicious one. A refresh always asks the source; with `{"first": true}` (the Work page's own first look) it may use the page the source sent within the last minute. |
 | `POST /api/mappings/{merge,split,unlink,never-match}` | Durable user decisions about identity; they always win over source refreshes. They move everybody's reading positions or take a source away from everybody, so they are for managers. |
-| `GET /api/discover/sources` | Sources that can be browsed, with the lists each offers (`latest`, `trending`). See ADR 0004. |
+| `GET /api/discover/sources` | Sources that can be browsed, with the lists each offers (`latest`, `trending`), and `all_off`: there are sources, and every one is switched off. See ADR 0004. |
 | `GET /api/discover/list?source=…&kind=latest\|trending&page=1..50` | One page of a source's own list, grouped into Works like search results, each with `on_shelf`. Returns `has_more` and `cached`. `422 INVALID_FEED`, `404 SOURCE_UNAVAILABLE`, `429 RATE_LIMITED`, `502 SOURCE_FAILED` (with `category`). |
 | `GET /api/covers?source=…&url=…` · `?source=…&listing_key=…[&language=…]` `[&w=240\|480\|1080]` `[&now=1]` | A cover, through the source's own network policy, and kept on this device after the first time. `w` asks for a display width (WebP, never enlarged); without it the source's own file (over 4 MB, a picture 1080 wide; over 16 MB or 40 megapixels, `413`). `now=1` is for a work's own page: the cover takes its turn beside that page's other requests, not after its chapter list. Answers `ETag` / `304`. `422 INVALID_URL`, `422 INVALID_SIZE`, `403`/`502 COVER_UNAVAILABLE`, `413 COVER_TOO_LARGE`, `415 NOT_AN_IMAGE`, `429 RATE_LIMITED`, `503 SOURCE_BUSY` with `Retry-After` while the source is under pressure. |
 | `POST /api/covers/kept` `{covers: [path, …]}` (at most 100) | `{kept: [path, …]}`: which of these cover paths are already on this device. Asks no source. |
@@ -147,9 +150,10 @@ downloaded.
 
 | Route | Purpose |
 |---|---|
+| `GET /api/storage/browse[?path=…]` | The folders in a folder of this computer, for choosing one: `{parent, current, entries: [{name, path}]}`. Without `path`, where to begin: `parent` is null and each entry has a `kind`, `storage` (files are kept there already), `disk` (connected or given to the container), `home` or `all` (`/`). On Windows these are the drives, without `kind`. |
 | `GET /api/storage` · `POST /api/storage/roots` · `/{root}/default` · `/{root}/remap` · `/{root}/migrate` · `POST /api/storage/migrations/{id}/discard-old-copy` · `POST /api/storage/scan` | Locations with space and reserve, resumable migration, mount remap, reconciliation. Old storage is never deleted automatically. `422 ROOT_REJECTED` adds `category`: `folder_missing`, `folder_overlaps` (inside or around a location there is), `folder_used` (holds another library) or `folder_closed` (no writing there). |
 | `POST /api/import/uploads?filename=` · `POST /api/import` | Review an upload (format, pages, association suggestions), then import by Copy or Move. |
-| `GET|POST /api/backups` · `POST /api/backups/verify` | Library and Full backups, retention, due state, same-disk warning. The list gives the file name only. Verifying and restoring take `{backup_id}`, the `id` from the list, or `{path}`, the full path of an archive that is in no list (one brought from another machine): `404 BACKUP_NOT_FOUND`, `422 BACKUP_FILE_GONE` when the recorded file is not there, `422 BACKUP_PATH_INCOMPLETE` for a name without its folder. |
+| `GET|POST /api/backups` · `POST /api/backups/verify` | Library and Full backups, retention, due state, same-disk warning. The list gives the file name only, and `folder`, where the copies are made: null in a container, whose path for it is not the one on the computer. Verifying and restoring take `{backup_id}`, the `id` from the list, or `{path}`, the full path of an archive that is in no list (one brought from another machine): `404 BACKUP_NOT_FOUND`, `422 BACKUP_FILE_GONE` when the recorded file is not there, `422 BACKUP_PATH_INCOMPLETE` for a name without its folder. |
 | `POST /api/restore/preflight` · `POST /api/restore` | Compatibility, plugins and permissions first; then Merge or Replace with a Safety Snapshot. The answer's `accounts` says what passwords that do not travel leave to do: `locked` (`[{id, name}]`: every account the restore added, closed until a manager sets a password, also if it had none; empty for a person alone), `manager_password_required` (a manager is open next to other accounts and has to set one first) and `message` (the same in words, or `null`). |
 | `POST /api/export/preview` · `POST /api/export` · `GET /api/export/{job}` · `POST /api/export/{job}/retry-failed` · `DELETE /api/export/history` | A resumable one-way copy of one or several works; history cleanup never deletes exported files. `422 EXPORT_REFUSED` adds `category` when it is about the folder: `destination_missing`, `destination_closed` (no writing there) or `destination_full`. |
 
@@ -157,13 +161,13 @@ downloaded.
 
 | Route | Purpose |
 |---|---|
-| `GET /api/auth/state` | For managers: passkeys, sessions, recovery state, trusted networks, the single-gateway warning. Everybody else, signed in or not, gets `{canonical_hostname, remote_enabled, access, session_lifetimes}`. |
+| `GET /api/auth/state` | For managers: passkeys, sessions, recovery state, trusted networks, the single-gateway warning, and `home_networks`: the private networks this computer and its router are in. They are proposed, not trusted; empty where the computer does not say. Everybody else, signed in or not, gets `{canonical_hostname, remote_enabled, access, session_lifetimes}`. |
 | `POST /api/auth/hostname` · `POST /api/auth/networks` | The canonical HTTPS hostname and the trusted network configuration. |
 | `POST /api/auth/passkeys/register/options` · `/register` · `DELETE /api/auth/passkeys/{id}` | Registration needs LAN, a Recovery Code or an existing session. The first passkey returns the Recovery Code once. |
 | `POST /api/auth/sign-in/options` · `/sign-in` · `/sign-out` | The passkey ceremony; the session token only ever travels in an HttpOnly cookie. Signing out also leaves the account this browser was in. |
 | `GET /api/auth/sessions` · `DELETE /api/auth/sessions/{id}` · `POST /api/auth/sessions/revoke-others` | Session list with labels and activity, revoke one or all others. |
 | `POST /api/auth/recovery/regenerate` · `POST /api/auth/lan-recovery` | A new code invalidates the old one; LAN Recovery clears remote auth only and says so. |
-| `GET /api/first-run` · `POST /api/first-run/{storage,access-mode,finish}` | The short setup flow. Nothing else is gated on it. |
+| `GET /api/first-run` · `POST /api/first-run/{storage,access-mode,finish}` | The short setup flow. Nothing else is gated on it. `network` is as in `GET /api/auth/state`, `home_networks` included. |
 
 ## Adapter generator (§12)
 

@@ -224,10 +224,14 @@ def test_cross_site_requests_are_refused(lan, authenticator):
     assert blocked.status_code == 403 and blocked.json()["error"]["code"] == "CROSS_ORIGIN_REQUEST"
 
 
-def test_first_run_is_short_and_never_blocks_home(lan, tmp_path):
+def test_first_run_is_short_and_never_blocks_home(lan, tmp_path, monkeypatch):
+    monkeypatch.setattr("oneshelf.auth.policy.home_networks", lambda: ["192.168.5.0/24"])
     assert lan.get("/api/health").status_code == 200                  # nothing is gated on first run
     state = lan.get("/api/first-run").json()
     assert state["state"] == "pending" and state["steps"][0]["id"] == "welcome"
+    # Proposed to whoever sets this up, and trusted only once they say so.
+    assert state["network"]["home_networks"] == ["192.168.5.0/24"]
+    assert state["network"]["trusted_networks"] == ["192.168.1.0/24"]
 
     (tmp_path / "library").mkdir()
     storage = lan.post("/api/first-run/storage", json={"name": "Library", "path": str(tmp_path / "library")})

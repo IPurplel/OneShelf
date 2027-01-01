@@ -134,8 +134,26 @@ describe("a new account at Who is reading?", () => {
   it("is not offered where only a manager adds people, and the page says who can", async () => {
     state.can_create = false;
     open();
-    expect(await screen.findByText(/an account manager can make an account for you/i)).toBeInTheDocument();
+    expect(await screen.findByText(/ask .*Sara.* to make an account for you/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New account" })).not.toBeInTheDocument();
+  });
+
+  it("says whom to ask for a forgotten password, and to the only manager that it takes the computer itself", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "عمر" }));
+    expect(screen.getByText(/forgot your password\? ask .*Sara.* to set a new one/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sara" }));
+    expect(screen.getByText(/takes the computer OneShelf runs on.*docs\/operations\.md.*Accounts/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ask .*Sara/i)).toBeNull();
+  });
+
+  it("names the other manager to a manager who forgot theirs", async () => {
+    const user = userEvent.setup();
+    people = [SARA, { ...OMAR, is_manager: true }];
+    open();
+    await user.click(await screen.findByRole("button", { name: "Sara" }));
+    expect(screen.getByText(/ask .*عمر.* to set a new one/i)).toBeInTheDocument();
   });
 
   it("sends people to the manager while that account is still open to everyone", async () => {

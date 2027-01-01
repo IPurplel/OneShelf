@@ -102,7 +102,7 @@ export function RegistryPanel() {
 
   const again = <Button onClick={() => void load(true)}>{t("offline.retry")}</Button>;
   if (listing === null) return unreachable ? <Notice kind="problem" action={again}>{t("add.list.unreachable")}</Notice> : <Skeleton shape="rows" />;
-  if (!listing.configured) return <Empty title={t("add.list.none")} action={<LinkButton to="/sources/add/file">{t("add.list.none.action")}</LinkButton>}>{t("add.list.none.why")}</Empty>;
+  if (!listing.configured) return <Empty title={t("add.list.none")} action={<LinkButton to="/sources/add/file">{t("add.list.none.action")}</LinkButton>}>{t("add.list.none.why", { setting: isolate("ONESHELF_REGISTRY_URL"), file: isolate("docs/operations.md") })}</Empty>;
 
   const cards = listing.plugins.filter((card) => matches(card, filter)).sort((a, b) => plainName(a.name).localeCompare(plainName(b.name), language));
   const row = (card: Card): ReactNode => {

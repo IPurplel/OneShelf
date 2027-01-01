@@ -1,6 +1,6 @@
 /** The parts a person presses, writes in and chooses with: by mouse, by keyboard, and as a screen reader hears them. */
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -141,6 +141,52 @@ describe("fields", () => {
     await user.click(screen.getByRole("button", { name: "Hide password" }));
     expect(field).toHaveAttribute("type", "password");
   });
+
+  it("a refused password is selected, so that the next try takes its place", async () => {
+    const user = userEvent.setup();
+    function SignIn() {
+      const [value, setValue] = useState(""), [problem, setProblem] = useState<string | null>(null);
+      return <form onSubmit={(event) => { event.preventDefault(); setProblem(null); queueMicrotask(() => setProblem("Wrong password.")); }}>
+        <PasswordField label="Password" autoComplete="current-password" value={value} onChange={setValue} problem={problem} /><Button type="submit">Open</Button></form>;
+    }
+    show(<SignIn />);
+    await user.click(screen.getByLabelText("Password"));
+    for (const attempt of ["first try", "second try"]) {
+      await user.keyboard(attempt);
+      expect(screen.getByLabelText("Password")).toHaveValue(attempt);
+      await user.click(screen.getByRole("button", { name: "Open" }));
+      expect(await screen.findByText("Wrong password.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Password")).toHaveFocus();
+    }
+    await user.keyboard("right");
+    expect(screen.getByLabelText("Password")).toHaveValue("right");
+  });
+
+  it.each([["en", "This is still empty.", "This is too short."], ["ar", "هذا الحقل فارغ.", "هذه أقصر من المطلوب."]] as const)(
+    "says what the browser will not send in the language of the page, one field at a time (%s)", async (language, empty, short) => {
+      const user = userEvent.setup(), send = vi.fn((event: React.FormEvent) => event.preventDefault());
+      function Join() {
+        const [name, setName] = useState(""), [password, setPassword] = useState("");
+        return <form onSubmit={send}><TextField label="Name" required value={name} onChange={setName} />
+          <PasswordField label="Password" autoComplete="new-password" required minLength={6} value={password} onChange={setPassword} /><Button type="submit">Save</Button></form>;
+      }
+      show(<Join />, language);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      const [who, password] = [screen.getByLabelText("Name"), screen.getByLabelText("Password")];
+      expect(who).toHaveFocus();
+      expect(who).toHaveAccessibleDescription(empty);
+      expect(password).toHaveAccessibleDescription(empty);
+      // jsdom cannot tell that something is too short, so it is told. The browser draws its bubble unless the event was answered.
+      Object.defineProperty(password, "validity", { configurable: true, value: { valid: false, tooShort: true } });
+      expect(fireEvent.invalid(password)).toBe(false);
+      expect(password).toHaveAccessibleDescription(short);
+      await user.type(who, "Sara");
+      await user.type(password, "abcdef");
+      expect(screen.queryByText(empty)).toBeNull();
+      expect(screen.queryByText(short)).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(send).toHaveBeenCalledTimes(1);
+    });
 
   it("SearchField can be emptied, and the focus stays in it", async () => {
     const user = userEvent.setup();

@@ -44,20 +44,12 @@ describe("Remote access", () => {
     expect(screen.getByText(/at home only/i)).toBeInTheDocument();
   });
 
-  it.each([["not set up", UNSET, "Save the name"], ["set up", READY, "Remove Phone"]] as const)("does not promise a way in from outside when it is %s, and hides nothing", async (_name, state, still) => {
-    mockApi([get("/api/auth/state", state)]);
-    renderWithProviders(<RemotePanel />);
-    expect(await screen.findByText(/signing in from outside is not ready in this version/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: still })).toBeInTheDocument();
-    expect(screen.queryByText(/lets you in from outside/i)).toBeNull();
-  });
-
   it.each([["en", /came from one address, \u2068192\.168\.1\.1\u2069/], ["ar", /من عنوان واحد هو \u2068192\.168\.1\.1\u2069/]] as const)(
     "warns in %s when everybody comes from one address", async (language, words) => {
       const network = { ...UNSET.network, gateway_warning: { address: "192.168.1.1", message: "Every device reaching OneShelf" } };
       mockApi([get("/api/auth/state", { ...UNSET, network })]);
       renderWithProviders(<><RemotePanel /><NetworksPanel /></>, { language });
-      await waitFor(() => expect(screen.getAllByText(words)).toHaveLength(2));
+      expect(await screen.findByText(words)).toBeInTheDocument();
       expect(screen.queryByText(/Every device reaching OneShelf/)).toBeNull();
     });
 

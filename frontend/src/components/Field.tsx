@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode, type Ref } from "react";
 
 import { useI18n } from "@/i18n/i18n";
 import { IconButton } from "./Button";
@@ -32,26 +32,61 @@ type Input = Omit<ComponentProps<"input">, "onChange" | "value" | "className"> &
 /** Where writing starts; marked as well, for the dialog or sheet it may stand in (ModalSurface). */
 const startsHere = (autoFocus?: boolean) => ({ autoFocus, "data-autofocus": autoFocus || undefined });
 
+/**
+ * What the browser will not send, said under the field in the language of the page. The browser's own bubble speaks the
+ * browser's language. The field one has to go to first gets the focus, as the browser would have done.
+ */
+function useRefusal(onChange: (value: string) => void) {
+  const { t } = useI18n();
+  const [refusal, setRefusal] = useState<string | null>(null);
+  return {
+    refusal,
+    wires: {
+      onInvalid: (event: FormEvent<HTMLInputElement>) => {
+        event.preventDefault();
+        const field = event.currentTarget;
+        setRefusal(t(field.validity.tooShort ? "field.tooShort" : "field.empty"));
+        if ([...field.form?.elements ?? []].find((each) => !(each as HTMLInputElement).validity.valid) === field) field.focus();
+      },
+      onChange: (event: FormEvent<HTMLInputElement>) => {
+        setRefusal(null);
+        onChange(event.currentTarget.value);
+      },
+    },
+  };
+}
+
 export function TextField({ label, hint, problem, onChange, autoFocus, ...rest }: Words & Input) {
+  const { refusal, wires } = useRefusal(onChange);
   return (
-    <Field label={label} hint={hint} problem={problem}>
-      {(wiring) => <input type="text" dir="auto" placeholder=" " {...rest} {...wiring} {...startsHere(autoFocus)} className="field" onChange={(event) => onChange(event.target.value)} />}
+    <Field label={label} hint={hint} problem={refusal ?? problem}>
+      {(wiring) => <input type="text" dir="auto" placeholder=" " {...rest} {...wiring} {...startsHere(autoFocus)} className="field" {...wires} />}
     </Field>
   );
 }
 
-/** A password can always be looked at while it is typed. Say which one it is: `new-password` or `current-password`. */
+/**
+ * A password can always be looked at while it is typed. Say which one it is: `new-password` or `current-password`.
+ * One that was refused is selected: it cannot be seen, so the next try has to take its place and not stand behind it.
+ */
 export function PasswordField({ label, hint, problem, onChange, autoComplete, autoFocus, ...rest }: Words & Input & {
   autoComplete: "new-password" | "current-password";
 }) {
   const { t } = useI18n();
   const [shown, setShown] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const { refusal, wires } = useRefusal(onChange);
+  useEffect(() => {
+    if (!problem) return;
+    input.current?.focus();
+    input.current?.select();
+  }, [problem]);
   return (
-    <Field label={label} hint={hint} problem={problem}>
+    <Field label={label} hint={hint} problem={refusal ?? problem}>
       {(wiring) => (
         <span className="formfield__box formfield__box--end">
-          <input {...rest} {...wiring} {...startsHere(autoFocus)} type={shown ? "text" : "password"} className="field" autoComplete={autoComplete}
-                 autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => onChange(event.target.value)} />
+          <input {...rest} {...wiring} {...startsHere(autoFocus)} ref={input} type={shown ? "text" : "password"} className="field" autoComplete={autoComplete}
+                 autoCapitalize="none" autoCorrect="off" spellCheck={false} {...wires} />
           <IconButton icon={shown ? "eyeOff" : "eye"} label={t(shown ? "field.hidePassword" : "field.showPassword")}
                       onClick={() => setShown(!shown)} />
         </span>

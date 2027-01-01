@@ -3,6 +3,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AccountProvider } from "@/app/accounts";
 import { DiscoverScreen } from "./DiscoverScreen";
 import { renderWithProviders } from "@/test/render";
 import { get, mockApi } from "@/test/http";
@@ -220,5 +221,17 @@ describe("Discover", () => {
     next.status = 200;
     await press(user, "Try again");
     expect(await within(picks()).findByRole("link", { name: /Some Book/ })).toBeInTheDocument();
+  });
+
+  const people = (current: string) => get("/api/profiles", { current, profiles: [{ id: "a", name: "Omar", is_manager: true }, { id: "b", name: "Lina", is_manager: false }], setup_required: false });
+  it.each([
+    ["a", true, "Every source is off", /off for everyone at home\. Turn one on/, 1], ["b", true, "Every source is off", /off for everyone at home\. Ask .*Omar.* to turn one on/, 0],
+    ["a", false, "Nothing to browse yet", /Add a source/, 1], ["b", false, "Nothing to browse yet", /Ask .*Omar.* to add one/, 0],
+  ] as const)("says what is true without sources, and who can change it (account %s, all off: %s)", async (current, all_off, title, body, links) => {
+    mockApi([people(current), get("/api/discover/sources", { sources: [], all_off })]);
+    renderWithProviders(<AccountProvider><DiscoverScreen /></AccountProvider>);
+    expect(await screen.findByText(body)).toBeInTheDocument();
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.queryAllByRole("link", { name: "Sources" })).toHaveLength(links);
   });
 });

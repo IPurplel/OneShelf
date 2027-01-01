@@ -41,6 +41,7 @@
 .folderpicker__list { max-block-size: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-control); }
 .folderpicker__entry { display: flex; align-items: center; gap: var(--space-3); inline-size: 100%; min-block-size: var(--target); padding: 6px var(--space-3); text-align: start; }
 .folderpicker__entry > svg { flex: none; color: var(--muted); }
+.folderpicker__note { display: block; color: var(--muted); font-size: var(--text-s); overflow-wrap: anywhere; }
 .folderpicker__entry:hover { background: var(--hover); }
 .folderpicker__entry:focus-visible { outline-offset: -3px; }
 

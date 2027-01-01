@@ -7,7 +7,7 @@ import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
 import { Icon, type IconName } from "@/components/Icon";
 import { BackupPanel } from "@/features/backup/BackupPanel";
 import { BackToMe } from "@/features/me/BackToMe";
-import { RemotePanel } from "@/features/remote/RemotePanel";
+import { OutsidePanel } from "@/features/remote/RemotePanel";
 import { ImportPanel } from "@/features/storage/ImportPanel";
 import { StoragePanel } from "@/features/storage/StoragePanel";
 import { useI18n } from "@/i18n/i18n";
@@ -19,7 +19,7 @@ import { ReaderSettingsPanel } from "./ReaderSettingsPanel";
 import "./settings.css";
 
 type Group = {
-  id: "general" | "reader" | "notifications" | "downloads" | "sources" | "backup" | "remote" | "advanced";
+  id: "general" | "reader" | "notifications" | "downloads" | "sources" | "backup" | "advanced";
   icon: IconName;
   /** About the whole household, so only an account manager sees it. */
   household?: true;
@@ -35,12 +35,11 @@ const GROUPS: readonly Group[] = [
   { id: "downloads", icon: "downloads", panels: (manager) => <><WhileReadingPanel /><ImportPanel />{manager && <StoragePanel />}{manager && <FetchingPanel />}</> },
   { id: "sources", icon: "sources", household: true, to: "/sources" },
   { id: "backup", icon: "backup", household: true, panels: () => <BackupPanel /> },
-  { id: "remote", icon: "devices", household: true, panels: () => <RemotePanel /> },
-  { id: "advanced", icon: "sliders", household: true, panels: () => <><NetworksPanel /><DiagnosticsPanel /></> },
+  { id: "advanced", icon: "sliders", household: true, panels: () => <><NetworksPanel /><DiagnosticsPanel /><OutsidePanel /></> },
 ];
 
 /** Where the sections of before are now: their addresses stand in bookmarks and in older notices. */
-const MOVED: Record<string, string> = { storage: "/settings/downloads#storage", sources: "/sources", developer: "/sources/add/make" };
+const MOVED: Record<string, string> = { storage: "/settings/downloads#storage", sources: "/sources", developer: "/sources/add/make", remote: "/settings/advanced#remote" };
 
 /**
  * Settings, grouped by what a person wants. On a desk the groups stand beside what they hold; in the hand they are a list,

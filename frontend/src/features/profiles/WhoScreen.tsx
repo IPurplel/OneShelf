@@ -10,7 +10,9 @@ import { Ledge } from "@/components/Ledge";
 import { Notice } from "@/components/Notice";
 import { Switch } from "@/components/Switch";
 import { useI18n } from "@/i18n/i18n";
+import { isolate } from "@/lib/format";
 import { useCountdown } from "@/lib/useCountdown";
+import { useManagerNames } from "./managers";
 import "./profiles.css";
 
 const NewAccount = lazy(() => import("./NewAccount").then((m) => ({ default: m.NewAccount })));
@@ -27,6 +29,7 @@ export function WhoScreen({ accounts, canCreate, managerPasswordRequired, onChos
   const [problem, setProblem] = useState<string | null>(null);
   const [wait, startWait] = useCountdown();
   const [joining, setJoining] = useState(false);
+  const managers = useManagerNames();
   const nameOf = (account: Account) => account.name || t("account.unnamed");
 
   const enter = async (account: Account) => {
@@ -48,6 +51,12 @@ export function WhoScreen({ accounts, canCreate, managerPasswordRequired, onChos
     startWait(0);
     setProblem(null);
     if (!account.is_protected) void enter(account);
+  };
+
+  /** Who can help: a manager, by name. The only manager has nobody to ask, so that takes the computer itself. */
+  const forgot = (account: Account) => {
+    const helpers = managers(accounts, account.id);
+    return helpers !== null ? t("who.forgot", { names: helpers }) : t("who.forgot.manager", { file: isolate("docs/operations.md") });
   };
 
   if (joining) {
@@ -99,10 +108,10 @@ export function WhoScreen({ accounts, canCreate, managerPasswordRequired, onChos
             </Button>
           </div>
           <Switch label={t("who.remember")} on={remember} onChange={setRemember} />
-          <p className="who__hint">{t("who.forgot")}</p>
+          <p className="who__hint">{forgot(chosen)}</p>
         </form>
       )}
-      {!canCreate && chosen === null && <p className="who__hint">{t("account.new.closed")}</p>}
+      {!canCreate && chosen === null && <p className="who__hint">{t("account.new.closed", { names: managers(accounts) ?? t("managers.unnamed") })}</p>}
     </main>
   );
 }

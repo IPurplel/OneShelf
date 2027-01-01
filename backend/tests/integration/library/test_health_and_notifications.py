@@ -267,3 +267,60 @@ def test_source_recovered_is_silent_unless_it_is_turned_on(db, notifications):
     notifications.source_recovered("mangadex")
     assert [n.dedupe_key for n in notifications.active(profile_id="sara")] == ["source-recovered:mangadex"]
     assert notifications.active(profile_id=FIRST) == []           # only for who asked to be told
+
+
+# -- what only a manager can put right ------------------------------------------------------------------
+
+def follows(db, person: str, source: str) -> None:
+    work, track = new_id(), new_id()
+    db.execute("INSERT INTO works (id, display_title, created_at, updated_at) VALUES (?,?,?,?)", (work, "Solo", NOW, NOW))
+    db.execute("INSERT INTO source_tracks (id, work_id, source_id, language, kind, created_at) VALUES (?,?,?,?,?,?)",
+               (track, work, source, "en", "source", NOW))
+    db.execute("INSERT INTO follows (id, profile_id, work_id, language, preferred_source_id, track_id, created_at)"
+               " VALUES (?,?,?,?,?,?,?)", (new_id(), person, work, "en", source, track, NOW))
+
+
+def keys(notices) -> set[str]:
+    return {n.dedupe_key for n in notices}
+
+
+def test_what_only_a_manager_can_put_right_is_told_to_managers_only(db, notifications):
+    add_person(db, "lina")
+    add_person(db, "omar", manager=True)
+    notifications.reconnect_required("3asq")
+    notifications.plugin_update_available("mangadex", "2.0.0")
+    notifications.low_storage("root-a", free_bytes=10)
+    notifications.storage_unavailable("root-b")
+    notifications.bundled_source_failed("flame", "no reason")
+    notifications.download_failed("unit-1", "Chapter 1", category="transport", profile_id=None)   # of a deleted account
+    notifications.download_failed("unit-2", "Chapter 2", category="transport", profile_id="lina")
+    for manager in (FIRST, "omar"):
+        assert len(notifications.active(profile_id=manager)) == 6
+    assert keys(notifications.active(profile_id="lina")) == keys(notifications.needs_attention(profile_id="lina")) == {
+        "download-failed:unit-2"}
+
+
+def test_who_follows_something_that_waits_for_a_sign_in_is_told_but_not_asked_to_act(db, notifications):
+    add_person(db, "lina")
+    add_person(db, "noor")
+    follows(db, "lina", "3asq")
+    notifications.reconnect_required("3asq")
+    notifications.reconnect_required("mangadex")
+    assert keys(notifications.active(profile_id="lina")) == {"source-auth:3asq"}
+    assert notifications.needs_attention(profile_id="lina") == [] == notifications.active(profile_id="noor")
+    notifications.mark_all_seen(profile_id="lina")
+    assert [n.seen for n in notifications.active(profile_id="lina")] == [True]
+    # Nothing was marked that they were not shown: should they become a manager, it is new to them.
+    db.execute("UPDATE profiles SET is_manager = 1 WHERE id = 'lina'")
+    assert {n.dedupe_key: n.seen for n in notifications.active(profile_id="lina")} == {
+        "source-auth:3asq": True, "source-auth:mangadex": False}
+
+
+def test_a_household_notice_goes_once_no_manager_has_it_in_their_list(db, notifications):
+    add_person(db, "lina")
+    add_person(db, "omar", manager=True)
+    notifications.reconnect_required("3asq")
+    for manager, left in ((FIRST, 1), ("omar", 0)):
+        notifications.mark_all_seen(profile_id=manager)
+        notifications.clear_seen(profile_id=manager)
+        assert db.execute("SELECT count(*) FROM notifications").fetchone()[0] == left

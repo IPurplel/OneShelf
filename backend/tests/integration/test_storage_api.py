@@ -300,3 +300,22 @@ def test_a_container_starts_with_its_content_folder_already_chosen(tmp_path):
         with TestClient(create_app(config), client=("127.0.0.1", 50000)) as client:
             state = client.get("/api/first-run").json()
     assert [(r["path"], r["default"]) for r in state["storage"]] == [(str(content), True)]
+
+
+def test_choosing_a_folder_begins_at_places_people_know(api):
+    client, tmp_path, root = api
+    start = client.get("/api/storage/browse").json()
+    assert start["parent"] is None and "current" not in start
+    assert start["entries"][0] == {"kind": "storage", "name": "Library", "path": root["path"]}
+    assert start["entries"][-1] == {"kind": "all", "name": "/", "path": "/"}
+    assert not {"/bin", "/boot", "/dev", str(tmp_path / "data")} & {entry["path"] for entry in start["entries"]}
+    (tmp_path / "library" / "Manga").mkdir()
+    inside = client.get("/api/storage/browse", params={"path": root["path"]}).json()
+    assert inside["current"] == root["path"] and {"name": "Manga", "path": str(tmp_path / "library" / "Manga")} in inside["entries"]
+
+
+def test_the_folder_of_the_backups_is_named_only_where_it_is_the_computers_own(api, monkeypatch):
+    client, tmp_path, _ = api
+    assert client.get("/api/backups").json()["folder"] == str(tmp_path / "data" / "backups")
+    monkeypatch.setattr("oneshelf.api.storage.in_container", lambda: True)
+    assert client.get("/api/backups").json()["folder"] is None

@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/Skeleton";
 import { toast } from "@/components/Toast";
 import { BackToMe } from "@/features/me/BackToMe";
 import { useI18n } from "@/i18n/i18n";
+import { useSince } from "@/lib/since";
 import { BatchDetails, type BatchDetail } from "./BatchDetails";
 import { reasonFor } from "./reasons";
 import "./downloads.css";
@@ -121,7 +122,8 @@ export function DownloadsScreen() {
 
 /** One download: what it is, how far it has come in words and as a bar, and the one thing that helps when it is stuck. */
 function Row({ batch, group, onChange }: { batch: Batch; group: Group; onChange: () => void }) {
-  const { t, tn, date, errorText } = useI18n();
+  const { t, tn, errorText } = useI18n();
+  const since = useSince();
   const { account } = useAccounts();
   const list = useId();
   const [open, setOpen] = useState(false);
@@ -170,7 +172,7 @@ function Row({ batch, group, onChange }: { batch: Batch; group: Group; onChange:
         {group === "done" && batch.completed === total && total > 0 && <span>{tn("downloads.chapters", total)}</span>}
         {batch.failed > 0 && <span className="queue__bad">{tn("downloads.failed", batch.failed)}</span>}
         {batch.canceled > 0 && <span>{tn("downloads.canceled", batch.canceled)}</span>}
-        {batch.created_at && <time dateTime={batch.created_at}>{date(batch.created_at, { dateStyle: "medium", timeStyle: "short" })}</time>}
+        {batch.created_at && <time dateTime={batch.created_at}>{since(batch.created_at)}</time>}
       </p>
       {group === "needs" && <ul className="queue__why">{reasons.map((reason) => <li key={reason}>{t(reason)}</li>)}</ul>}
       <div className="queue__actions">

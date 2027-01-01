@@ -313,13 +313,13 @@ describe("an account that manages nothing", () => {
     const user = userEvent.setup();
     const first = openAs("p2", "/settings/remote");
     expect(await screen.findByRole("heading", { level: 1, name: "Look and language" })).toBeInTheDocument();
-    for (const name of ["Sources", "Backup", "Access from outside", "Advanced"]) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+    for (const name of ["Sources", "Backup", "Advanced"]) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /your account/i }));
     expect(screen.queryByRole("menuitem", { name: "Sources" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /switch account/i })).toBeInTheDocument();
     first.unmount();
     openAs("first", "/settings/remote");
-    expect(await screen.findByRole("heading", { level: 1, name: "Access from outside" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Advanced" })).toBeInTheDocument();
   });
 });
 

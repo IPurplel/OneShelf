@@ -35,7 +35,7 @@ export function AccountForm({ start, password, save, saveLabel, children }: {
   password?: { off: string };
   save: (account: NewAccount) => Promise<void>;
   saveLabel: string;
-  /** The way out, beside the button that saves. */
+  /** The way out, before the button that saves, as in every dialog. */
   children?: ReactNode;
 }) {
   const { t, errorText } = useI18n();
@@ -100,8 +100,8 @@ export function AccountForm({ start, password, save, saveLabel, children }: {
           )}
         </>}
         <div className="accountform__actions">
-          <Button type="submit" variant="primary" busy={busy}>{saveLabel}</Button>
           {children}
+          <Button type="submit" variant="primary" busy={busy}>{saveLabel}</Button>
         </div>
       </div>
     </form>

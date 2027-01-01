@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { useLocation } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
@@ -10,14 +11,14 @@ import { toast } from "@/components/Toast";
 import { deviceName } from "@/features/profiles/deviceName";
 import { Panel, Waiting } from "@/features/settings/Panel";
 import { useI18n } from "@/i18n/i18n";
-import { isolate } from "@/lib/format";
 
 type Passkey = { credential_id: string; label: string; created_at: string; last_used_at: string | null };
 type Remote = {
   canonical_hostname: string | null; passkeys: Passkey[];
   sessions: { id: string; label: string; last_active_at: string; current: boolean }[];
   recovery: { configured: boolean };
-  network: { gateway_warning: { address: string } | null };
+  /** There for an account manager only. */
+  network: object;
 };
 /** Anybody but an account manager is told less. */
 type Answer = Remote | { access: string };
@@ -26,7 +27,23 @@ type Answer = Remote | { access: string };
 type WebAuthn = { parseCreationOptionsFromJSON(json: unknown): PublicKeyCredentialCreationOptions };
 
 /**
- * Reading from outside your home. First the address, because a passkey belongs to one; then the passkeys, the devices
+ * The end of the advanced settings, and no more than that: the library refuses every visit from outside before one could
+ * sign in, so this says so first. What can be prepared is one press further, or open for who was sent here.
+ */
+export function OutsidePanel() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(useLocation().hash === "#remote");
+  const inside = useId();
+  return <>
+    <Panel id="remote" title={t("settings.remote")} help={t("remote.notReady")}>
+      <div className="panel__actions"><Button aria-expanded={open} aria-controls={inside} onClick={() => setOpen(!open)}>{t("remote.prepare")}</Button></div>
+    </Panel>
+    {open && <div id={inside} className="stack"><RemotePanel /></div>}
+  </>;
+}
+
+/**
+ * What access from outside will need. First the address, because a passkey belongs to one; then the passkeys, the devices
  * that are signed in, and the code for the day every passkey is lost.
  */
 export function RemotePanel() {
@@ -35,9 +52,6 @@ export function RemotePanel() {
   if (data === null) return <Panel title={t("remote.address")}><Waiting error={error} retry={reload} /></Panel>;
   if (!("network" in data)) return <Notice>{t("error.code.managerRequired")}</Notice>;
   return <>
-    {/* True until there is a page for it: the library refuses every visit from outside before one could sign in. */}
-    <Notice title={t("remote.notReady.title")}>{t("remote.notReady")}</Notice>
-    {data.network.gateway_warning && <Notice kind="problem">{t("remote.gateway", { address: isolate(data.network.gateway_warning.address) })}</Notice>}
     {data.canonical_hostname === null ? <Address onSaved={reload} /> : <>
       <Panel title={t("remote.address")}><p><bdi className="remote__host" dir="ltr">{data.canonical_hostname}</bdi></p></Panel>
       <Keys {...data} reload={reload} />
