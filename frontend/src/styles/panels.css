@@ -12,8 +12,6 @@
 .field__error { color: var(--danger); font-size: var(--text-s); }
 .panel__choiceTitle, .panel__choiceHelp { display: block; }
 .panel__choiceHelp { color: var(--muted); font-size: var(--text-s); font-weight: 400; }
-.panel__advanced { margin-block-start: var(--space-5); padding-block-start: var(--space-4); border-block-start: 1px solid var(--line); }
-.panel__advancedBody { display: grid; gap: var(--space-4); margin-block-start: var(--space-4); }
 
 .cards { display: grid; border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
 .cards__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding: var(--space-3) 20px; }
@@ -46,8 +44,6 @@
 .folderpicker__entry:hover { background: var(--hover); }
 .folderpicker__entry:focus-visible { outline-offset: -3px; }
 
-.wizard__steps { display: flex; flex-wrap: wrap; gap: var(--space-4); color: var(--muted); font-size: var(--text-s); }
-.wizard__steps li[aria-current="step"] { color: var(--pine); font-weight: 600; }
 
 /* Lists the same in several features. */
 .units, .tracks { display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
@@ -57,10 +53,6 @@
 .tracks__count { color: var(--muted); font-size: var(--text-s); }
 .sheet .tracks, .dialog .tracks { border-radius: 0; }
 .sheet .tracks__row, .dialog .tracks__row { padding-inline: 0; }
-.restore__step { display: grid; gap: var(--space-2); }
-.restore__counts, .restore__plugins, .restore__issues, .install__permissions { display: grid; gap: var(--space-2); }
-.restore__plugins li { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: baseline; }
-.install__permissions li { display: grid; gap: 2px; }
 .firstrun__actions, .drawer__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-block-start: var(--space-4); }
 .firstrun__lede, .shelf__empty { color: var(--muted); }
 .chip--static { cursor: default; color: var(--muted); min-block-size: 32px; padding-block: 2px; }

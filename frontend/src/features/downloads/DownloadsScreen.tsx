@@ -194,7 +194,7 @@ function Row({ batch, group, onChange }: { batch: Batch; group: Group; onChange:
         {open && <BatchDetails batch={batch} resource={details} offset={offset} onPage={setOffset} />}
       </div>
       {asking && <ConfirmDialog danger title={t("downloads.cancelTitle", { title: name })} body={tn("downloads.cancelBody", batch.pending)}
-        confirmLabel={t("downloads.cancelConfirm")} onCancel={() => setAsking(false)} onConfirm={() => void act("cancel")} />}
+        confirmLabel={t("downloads.cancel")} keepLabel={t("downloads.cancelKeep")} onCancel={() => setAsking(false)} onConfirm={() => void act("cancel")} />}
     </li>
   );
 }

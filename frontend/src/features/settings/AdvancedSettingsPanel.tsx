@@ -14,7 +14,7 @@ import { Panel, Waiting } from "./Panel";
 type AuthState = {
   access: "loopback" | "lan" | "remote";
   /** Only an account manager is told. */
-  network?: { trusted_networks: string[]; gateway_warning: { message: string } | null };
+  network?: { trusted_networks: string[]; gateway_warning: { address: string } | null };
 };
 type Diagnostics = { entries: number; size_bytes: number; max_bytes: number; max_age_days: number };
 
@@ -43,9 +43,9 @@ export function NetworksPanel() {
   const written = networks ?? data?.network?.trusted_networks.join("\n") ?? "";
   return (
     <Panel title={t("settings.advanced.networks")} help={t("settings.advanced.networksHelp")}>
-      {data === null ? <Waiting error={error} retry={reload} /> : !data.network ? <Notice>{t("error.code.managerRequired")}</Notice> : (
+      {data === null ? <Waiting error={error} retry={reload} height={220} /> : !data.network ? <Notice>{t("error.code.managerRequired")}</Notice> : (
         <form className="stack" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(written); }}>
-          {data.network.gateway_warning && <Notice kind="problem">{data.network.gateway_warning.message}</Notice>}
+          {data.network.gateway_warning && <Notice kind="problem">{t("remote.gateway", { address: isolate(data.network.gateway_warning.address) })}</Notice>}
           <p>{t(`settings.advanced.access.${data.access}`)}</p>
           <Field label={t("settings.advanced.networks.field")} problem={problem}>
             {(wiring) => <textarea {...wiring} className="field field--area" dir="ltr" rows={3} spellCheck={false} value={written} onChange={(event) => setNetworks(event.target.value)} />}

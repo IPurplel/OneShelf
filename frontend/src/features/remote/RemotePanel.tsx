@@ -10,13 +10,14 @@ import { toast } from "@/components/Toast";
 import { deviceName } from "@/features/profiles/deviceName";
 import { Panel, Waiting } from "@/features/settings/Panel";
 import { useI18n } from "@/i18n/i18n";
+import { isolate } from "@/lib/format";
 
 type Passkey = { credential_id: string; label: string; created_at: string; last_used_at: string | null };
 type Remote = {
   canonical_hostname: string | null; passkeys: Passkey[];
   sessions: { id: string; label: string; last_active_at: string; current: boolean }[];
   recovery: { configured: boolean };
-  network: { gateway_warning: { message: string } | null };
+  network: { gateway_warning: { address: string } | null };
 };
 /** Anybody but an account manager is told less. */
 type Answer = Remote | { access: string };
@@ -34,7 +35,9 @@ export function RemotePanel() {
   if (data === null) return <Panel title={t("remote.address")}><Waiting error={error} retry={reload} /></Panel>;
   if (!("network" in data)) return <Notice>{t("error.code.managerRequired")}</Notice>;
   return <>
-    {data.network.gateway_warning && <Notice kind="problem">{data.network.gateway_warning.message}</Notice>}
+    {/* True until there is a page for it: the library refuses every visit from outside before one could sign in. */}
+    <Notice title={t("remote.notReady.title")}>{t("remote.notReady")}</Notice>
+    {data.network.gateway_warning && <Notice kind="problem">{t("remote.gateway", { address: isolate(data.network.gateway_warning.address) })}</Notice>}
     {data.canonical_hostname === null ? <Address onSaved={reload} /> : <>
       <Panel title={t("remote.address")}><p><bdi className="remote__host" dir="ltr">{data.canonical_hostname}</bdi></p></Panel>
       <Keys {...data} reload={reload} />

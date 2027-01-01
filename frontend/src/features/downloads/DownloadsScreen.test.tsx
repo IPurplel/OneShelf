@@ -87,7 +87,8 @@ describe("Downloads", () => {
     expect(posts()).toEqual(["/api/downloads/b1/pause", "/api/downloads/b4/resume", "/api/downloads/b2/retry-failed"]);
     const dialog = await screen.findByRole("dialog", { name: /cancel the download of work b1/i });
     expect(dialog).toHaveTextContent("3 chapters will not come");
-    await user.click(within(dialog).getByRole("button", { name: "Cancel it" }));
+    expect(within(dialog).getByRole("button", { name: "Keep downloading" })).toHaveFocus();     // "Cancel" would name both buttons
+    await user.click(within(dialog).getByRole("button", { name: "Cancel the download" }));
     await waitFor(() => expect(posts()).toContain("/api/downloads/b1/cancel"));
   });
 

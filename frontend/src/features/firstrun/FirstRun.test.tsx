@@ -27,7 +27,7 @@ describe("Setting up", () => {
     const user = userEvent.setup();
     renderApp({ route: "/first-run" });
     await user.type(await screen.findByRole("textbox", { name: /^folder/i }), "/library");
-    expect(within(screen.getByRole("radiogroup")).getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual(["local", "lan", "remote"]);
+    expect(within(screen.getByRole("radiogroup")).getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual(["local", "lan"]);      // nobody can sign in from outside yet
     await user.click(finish());
     await vi.waitFor(() => expect(sent(calls)).toEqual([["storage", { name: "Library", path: "/library" }], ["access-mode", { mode: "local" }], ["finish", undefined]]));
     expect(screen.queryByRole("heading", { name: "Set up OneShelf" })).toBeNull();      // and on to the library
@@ -72,15 +72,13 @@ describe("Setting up", () => {
     expect(sent(calls).some(([part]) => part === "finish")).toBe(false);
   });
 
-  it("asks for a name on the internet only when that is chosen, and for a passkey before it is done", async () => {
-    const calls = mockApi([get("/api/first-run", WITH_FOLDER),
-      post("/api/first-run/access-mode", { ...WITH_FOLDER, access_mode: "remote", remote: { canonical_hostname: "shelf.example.net", passkey_registered: false } })]);
+  it("keeps access from outside where it was chosen before, and asks for a passkey before it is done", async () => {
+    const remote = { ...WITH_FOLDER, access_mode: "remote", remote: { canonical_hostname: "shelf.example.net", passkey_registered: false } };
+    const calls = mockApi([get("/api/first-run", remote), post("/api/first-run/access-mode", remote)]);
     const user = userEvent.setup();
     renderWithProviders(<FirstRunScreen />);
-    await screen.findByRole("radiogroup");
-    expect(screen.queryByRole("textbox")).toBeNull();
-    await choose(user, /anywhere/i);
-    await user.type(screen.getByRole("textbox", { name: /name on the internet/i }), "shelf.example.net");
+    expect(await screen.findByRole("radio", { name: /anywhere.*not ready in this version/i })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: /name on the internet/i })).toHaveValue("shelf.example.net");
     await user.click(finish());
     expect(await screen.findByRole("link", { name: "Add a passkey" })).toHaveAttribute("href", "/settings/remote");
     expect(sent(calls)).toEqual([["access-mode", { mode: "remote", canonical_hostname: "shelf.example.net" }]]);

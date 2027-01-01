@@ -54,7 +54,7 @@ export function StoragePanel() {
 
   return (
     <Panel id="storage" title={t("storage.title")}>
-      {data === null ? <Waiting error={error} retry={reload} height={190} /> : <>
+      {data === null ? <Waiting error={error} retry={reload} height={330} /> : <>
         {data.roots.length === 0 && <p className="panel__help">{t("storage.empty")}</p>}
         <ul className="rows">{data.roots.map((root) => (
           <li key={root.id} className="rows__row">

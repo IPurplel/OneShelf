@@ -39,8 +39,6 @@ export function BackupPanel() {
   return <>
     {accounts && <AccountsAfter answer={accounts} />}
     <Panel title={t("backup.make")} help={t("backup.make.help")}>
-      {data?.location_warning?.same_device_as_library && <Notice>{t("backup.sameDeviceWarning")}</Notice>}
-      {data?.due && <p>{t("backup.due")}</p>}
       {problem && <Notice kind="problem">{problem}</Notice>}
       <div className="panel__actions">
         <Button variant="primary" busy={making === "library"} disabled={data === null || making !== null} onClick={() => void make("library")}>{t("backup.makeLibrary")}</Button>
@@ -48,6 +46,8 @@ export function BackupPanel() {
       </div>
     </Panel>
     <Panel title={t("backup.title")}>
+      {data?.location_warning?.same_device_as_library && <Notice>{t("backup.sameDeviceWarning")}</Notice>}
+      {data?.due && <p>{t("backup.due")}</p>}
       {data === null ? <Waiting error={error} retry={reload} /> : data.backups.length === 0 ? <p className="panel__help">{t("backup.none")}</p> : (
         <ul className="rows">{data.backups.map((backup) => (
           <li key={backup.id} className="rows__row">

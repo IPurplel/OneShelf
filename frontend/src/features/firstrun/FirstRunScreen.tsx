@@ -25,6 +25,7 @@ type FirstRunState = {
 /** What is being sent, so that a refusal stands beside what was refused. */
 type Part = "storage" | "access" | "finish";
 
+/** `remote` is offered only where it was chosen before: nobody can sign in from outside yet (see RemotePanel). */
 const MODES = ["local", "lan", "remote"] as const;
 const onThisDevice = () => /^(localhost|127\.|\[::1\])/.test(window.location.hostname);
 const lines = (written: string) => written.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -112,7 +113,7 @@ function Setup({ known }: { known: FirstRunState }) {
 
       <Panel title={t("first.access.title")}>
         <Choice label={t("first.access.choose")} value={mode} onChange={setMode}
-                options={MODES.map((each) => ({ value: each, label: t(`first.access.${each}`), hint: t(`first.access.${each}Help`) }))} />
+                options={MODES.filter((each) => each !== "remote" || known.access_mode === "remote").map((each) => ({ value: each, label: t(`first.access.${each}`), hint: t(`first.access.${each}Help`) }))} />
         {mode === "local" && !onThisDevice() && <Notice kind="problem">{t("first.access.localWarning")}</Notice>}
         {mode === "lan" && (
           <Field label={t("settings.advanced.networks.field")} hint={t("first.access.networksHint")} problem={problem("access")}>

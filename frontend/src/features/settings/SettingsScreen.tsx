@@ -32,7 +32,7 @@ const GROUPS: readonly Group[] = [
   { id: "general", icon: "language", panels: () => <LookPanel /> },
   { id: "reader", icon: "read", panels: () => <ReaderSettingsPanel /> },
   { id: "notifications", icon: "bell", panels: () => <NotificationSettingsPanel /> },
-  { id: "downloads", icon: "downloads", panels: (manager) => <><WhileReadingPanel />{manager && <StoragePanel />}<ImportPanel />{manager && <FetchingPanel />}</> },
+  { id: "downloads", icon: "downloads", panels: (manager) => <><WhileReadingPanel /><ImportPanel />{manager && <StoragePanel />}{manager && <FetchingPanel />}</> },
   { id: "sources", icon: "sources", household: true, to: "/sources" },
   { id: "backup", icon: "backup", household: true, panels: () => <BackupPanel /> },
   { id: "remote", icon: "devices", household: true, panels: () => <RemotePanel /> },
