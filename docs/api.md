@@ -20,6 +20,9 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
   first checked within minutes. `GET /api/stats` counts the shelf and the files present on this device.
 - A `download-failed:<unit>` notification is titled "<chapter> · <work>", its summary is a sentence, its payload is
   `{reading_unit_id, unit_id, work_id, track_id, source_id, category}`, and it resolves when that unit downloads.
+- `GET /api/notifications` items carry `about`: `{work_title, unit: {title, number}, source_name, storage_root_name}`, the
+  names behind the ids in `payload` as they are now, each null when the notice has none or it is gone. Word a notice
+  from its `dedupe_key` kind, `payload` and `about`; `title` and `summary` are English.
 - `DELETE /api/units/{unit}/files` and `DELETE /api/works/{work}/files` answer `{deleted_files, freed_bytes}`;
   `POST /api/shelf/batch` accepts `delete_files`; `GET /api/shelf?view=downloaded` lists works with files here.
 - Every state-changing request must be same-origin (`Origin` / `Sec-Fetch-Site`), and every request's `Host`
