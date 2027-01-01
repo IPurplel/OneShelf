@@ -57,28 +57,39 @@ const BY_KIND: Partial<Record<string, Partial<ReaderSettings>>> = {
   comic: { mode: "single" },
 };
 
-/**
- * Settings precedence (Master §26.17): session → work → content type → global → what the kind is made
- * for. Remembering per work is ON by default, and a remembered preference is a convenience: a blocked storage read is not an error.
- */
-export function loadSettings(workId: string | null, contentType: string | null): ReaderSettings {
-  const keys = [workId ? `reader.work.${workId}` : null,
-                contentType ? `reader.type.${contentType}` : null,
-                "reader.global"];
-  for (const key of keys) {
-    if (key === null) continue;
-    try {
-      const stored = personal.get(key);
-      if (stored) return { ...DEFAULT_SETTINGS, ...JSON.parse(stored) as Partial<ReaderSettings> };
-    } catch {
-      // Ignore: reading falls through to the next level and finally to the defaults.
-    }
+const FOR_ALL = "reader.global";
+
+function stored(key: string): Partial<ReaderSettings> {
+  try {
+    return JSON.parse(personal.get(key) ?? "{}") as Partial<ReaderSettings>;
+  } catch {
+    return {};      // A remembered preference is a convenience: one that cannot be read is not an error.
   }
-  return { ...DEFAULT_SETTINGS, ...(contentType === null ? undefined : BY_KIND[contentType]) };
 }
 
+/**
+ * Settings precedence (Master §26.17): session → work → content type → for all works → what the kind is made
+ * for. Each level says only what was chosen there, so a black background for everything leaves a manga its direction.
+ */
+export function loadSettings(workId: string | null, contentType: string | null): ReaderSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...(contentType === null ? undefined : BY_KIND[contentType]),
+    ...stored(FOR_ALL),
+    ...(contentType === null ? undefined : stored(`reader.type.${contentType}`)),
+    ...(workId === null ? undefined : stored(`reader.work.${workId}`)),
+  };
+}
+
+/** How one work is read. Without a work there is nothing to remember it for. */
 export function saveSettings(workId: string | null, settings: ReaderSettings): void {
-  personal.set(workId ? `reader.work.${workId}` : "reader.global", JSON.stringify(settings));
+  if (workId !== null) personal.set(`reader.work.${workId}`, JSON.stringify(settings));
+}
+
+/** What was chosen for every work that has no choice of its own, and nothing else. */
+export const chosenForAll = (): Partial<ReaderSettings> => stored(FOR_ALL);
+export function chooseForAll(choices: Partial<ReaderSettings>): void {
+  personal.set(FOR_ALL, JSON.stringify(choices));
 }
 
 /** The numbers behind the named sizes, kept here so the frame and the panel cannot disagree. */

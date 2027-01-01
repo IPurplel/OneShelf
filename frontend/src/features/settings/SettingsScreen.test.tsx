@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AccountProvider } from "@/app/accounts";
 import { App } from "@/app/App";
+import { chosenForAll } from "@/features/reader/settings";
 import { TestProviders } from "@/test/providers";
 import { navigate, renderApp } from "@/test/render";
 import { del, get, mockApi, post } from "@/test/http";
@@ -26,6 +27,18 @@ const EVERYTHING = ["Look and language", "Reading", "Notices", "Downloads and st
 
 beforeEach(() => void mockApi(ALL));
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps only what was chosen for reading, and can leave layout and direction to each kind again", async () => {
+  at("reader");
+  expect(await screen.findByText(/suit each kind by themselves/)).toBeInTheDocument();
+  const layout = screen.getByRole("radiogroup", { name: "Pages" });
+  for (const one of within(layout).getAllByRole("radio")) expect(one).not.toBeChecked();
+  await userEvent.click(within(layout).getAllByRole("radio")[0]!);
+  expect(chosenForAll()).toEqual({ mode: "single" });
+  await userEvent.click(screen.getByRole("button", { name: "Let each kind open its own way" }));
+  expect(chosenForAll()).toEqual({});
+  expect(screen.getByText(/suit each kind by themselves/)).toBeInTheDocument();
+});
 
 describe("The groups of the settings", () => {
   it("stand beside what they hold on a desk, and say which one is open", async () => {

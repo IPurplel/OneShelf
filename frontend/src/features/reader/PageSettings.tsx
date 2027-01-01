@@ -12,10 +12,11 @@ const TURNS: ReaderTransition[] = ["slide", "fade", "instant"];
 
 /**
  * How pages are shown (§26.17), without anything of the reader around it: the same choices are made for one work
- * beside its page and for every work in the settings. Pairs are out of step in one work, never in all of them.
+ * beside its page and for every work in the settings. Pairs are out of step in one work, never in all of them, and for
+ * all of them layout and direction may be left to what each kind is made for.
  */
 export function PageSettings({ settings, onChange, ofWork = false }: {
-  settings: ReaderSettings; onChange: (update: Partial<ReaderSettings>) => void; ofWork?: boolean;
+  settings: Omit<ReaderSettings, "mode" | "direction"> & Partial<ReaderSettings>; onChange: (update: Partial<ReaderSettings>) => void; ofWork?: boolean;
 }) {
   const { t, number } = useI18n();
   const strip = settings.mode === "long_strip";

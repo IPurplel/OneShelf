@@ -1,9 +1,10 @@
 import { useState } from "react";
 
+import { Button } from "@/components/Button";
 import { Notice } from "@/components/Notice";
 import { Switch } from "@/components/Switch";
 import { PageSettings } from "@/features/reader/PageSettings";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings, type ReaderSettings } from "@/features/reader/settings";
+import { chooseForAll, chosenForAll, DEFAULT_SETTINGS, type ReaderSettings } from "@/features/reader/settings";
 import { useI18n } from "@/i18n/i18n";
 import { Advanced } from "./Advanced";
 import { NumberSetting } from "./NumberSetting";
@@ -19,16 +20,15 @@ type Account = { auto_mark_read_threshold: number; remember_per_work: boolean; p
 export function ReaderSettingsPanel() {
   const { t } = useI18n();
   const { data: account, error, reload, saving, problem, write, choose } = useSettings<Account>("/api/reader/settings");
-  const [reader, setReader] = useState<ReaderSettings>(() => loadSettings(null, null) ?? DEFAULT_SETTINGS);
+  const [chosen, setChosen] = useState<Partial<ReaderSettings>>(chosenForAll);
+  const keep = (next: Partial<ReaderSettings>) => { setChosen(next); chooseForAll(next); };
+  const byKind = chosen.mode === undefined && chosen.direction === undefined;
 
-  const change = (update: Partial<ReaderSettings>) => {
-    const merged = { ...reader, ...update };
-    setReader(merged);
-    saveSettings(null, merged);
-  };
   return <>
     <Panel title={t("settings.reader.pages")} help={t("settings.reader.help")}>
-      <PageSettings settings={reader} onChange={change} />
+      {byKind ? <p className="panel__help">{t("settings.reader.byKind")}</p>
+        : <div><Button onClick={() => { const { mode: _mode, direction: _direction, ...rest } = chosen; keep(rest); }}>{t("settings.reader.byKind.back")}</Button></div>}
+      <PageSettings settings={{ ...DEFAULT_SETTINGS, mode: undefined, direction: undefined, ...chosen }} onChange={(update) => keep({ ...chosen, ...update })} />
     </Panel>
     <Panel title={t("settings.reader.progress")}>
       {account === null ? <Waiting error={error} retry={reload} /> : <>

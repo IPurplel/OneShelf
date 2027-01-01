@@ -6,7 +6,7 @@ export type Choice<Value extends string> = { value: Value; label: string; pictur
 
 /** One of several ways to read, each shown as a small picture of what it does to the page. */
 export function Choices<Value extends string>({ label, choices, value, onChange }: {
-  label: string; choices: readonly Choice<Value>[]; value: Value; onChange: (value: Value) => void;
+  label: string; choices: readonly Choice<Value>[]; /** Undefined: nobody has chosen yet. */ value: Value | undefined; onChange: (value: Value) => void;
 }) {
   const id = useId();
   return (
