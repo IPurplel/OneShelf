@@ -428,7 +428,6 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
    */
   const onStageClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (zoom > 1 || onControl(event.target)) return;
-    setZonesHint(false);
     const side = settings.mode === "long_strip" ? "middle" : thirdOf(event);
     if (side === "middle") { toggleBars(); return; }
     step((along === "rtl" ? side === "left" : side === "right") ? 1 : -1);
@@ -440,9 +439,16 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
     if (!readable || settings.mode === "long_strip" || !coarsePointer() || hintSeen(ZONES_HINT_KEY)) return;
     setZonesHint(true);
     rememberHint(ZONES_HINT_KEY);
-    const timer = setTimeout(() => setZonesHint(false), 5000);
-    return () => { clearTimeout(timer); setZonesHint(false); };
+    return () => setZonesHint(false);
   }, [settings.mode, readable]);
+  // It stays until it has been read: the next touch, wherever it lands, or key takes it away and does what it always does.
+  useEffect(() => {
+    if (!zonesHint) return;
+    const gone = () => setZonesHint(false);
+    window.addEventListener("pointerdown", gone);
+    window.addEventListener("keydown", gone);
+    return () => { window.removeEventListener("pointerdown", gone); window.removeEventListener("keydown", gone); };
+  }, [zonesHint]);
 
   const changeZoom = useCallback((factor: number) => {
     setZoom((current) => {
@@ -902,7 +908,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
       {zonesHint && panel === null && (
         <div className="reader__zones" aria-hidden="true">
           <span className="reader__zone" />
-          <span className="reader__zone reader__zone--middle">{t("read.zones")}</span>
+          <span className="reader__zone reader__zone--middle"><span className="reader__hint">{t("read.zones")}</span></span>
           <span className="reader__zone" />
         </div>
       )}

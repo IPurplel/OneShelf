@@ -1151,12 +1151,20 @@ describe("Reader chrome", () => {
   it("tells a finger about the sides once there is a page to turn, and not over a message", async () => {
     window.matchMedia = ((query: string) => ({ matches: query === "(pointer: coarse)", addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
     stub([get("/api/works/w1", { ...WORK, work: { ...WORK.work, content_type: "comic" } })]);
-    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    const first = renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
     const page = await screen.findByRole("img", { name: /page 1/i });
     expect(screen.queryByText(/tap the sides/i)).toBeNull();
     fireEvent.load(page);
     expect(await screen.findByText(/tap the sides/i)).toBeInTheDocument();
-    act(() => { vi.advanceTimersByTime(5100); });
+    // It waits for its reader, however slow: a touch anywhere, here on a bar, takes it away for good.
+    act(() => { vi.advanceTimersByTime(20_000); });
+    expect(screen.getByText(/tap the sides/i)).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole("toolbar", { name: /reading progress/i, hidden: true }));
+    expect(screen.queryByText(/tap the sides/i)).toBeNull();
+    first.unmount();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    fireEvent.load(await screen.findByRole("img", { name: /page 1/i }));
+    act(() => { vi.advanceTimersByTime(500); });
     expect(screen.queryByText(/tap the sides/i)).toBeNull();
   });
 

@@ -157,9 +157,8 @@ img.reader__page { background: #fff; }
 .reader__endCount { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* The page's thirds, shown once to a finger. */
-.reader__zones { position: absolute; inset: var(--bar) 0; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1fr; pointer-events: none; animation: reader-zones 5s ease forwards; }
-.reader__zone--middle { display: grid; place-items: center; padding: var(--space-3); border-inline: 2px dashed var(--mark); background: rgb(0 0 0 / 72%); color: #fff; text-align: center; }
-@keyframes reader-zones { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.reader__zones { position: absolute; inset: var(--bar) 0; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1fr; pointer-events: none; }
+.reader__zone--middle { display: grid; place-items: center; padding: var(--space-1); border-inline: 2px dashed var(--mark); text-align: center; }
 
 /* Ways to read, each with a picture of what it does. */
 .choices { display: grid; gap: var(--space-2); }
@@ -273,7 +272,6 @@ img.reader__page { background: #fff; }
   .reader__stage--slide-forward, .reader__stage--slide-backward { animation: reader-fade-forward 120ms ease; }
   .reader__stage { scroll-behavior: auto; }
   .reader__bar { transition: none; }
-  .reader__zones { animation: none; }
 }
 
 /* The preload band and the spacers are structure, not content: no space, no sound, no interaction. */
