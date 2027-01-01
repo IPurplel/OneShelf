@@ -35,11 +35,6 @@ export function directionFromLanguage(language: string | null): "ltr" | "rtl" | 
   return /^(ar|fa|he|ur|ps|sd|yi)(-|$)/i.test(language) ? "rtl" : "ltr";
 }
 
-export function directionFromText(text: string): "ltr" | "rtl" | null {
-  const strong = text.match(/[A-Za-z\u0590-\u08ff]/)?.[0];
-  return strong ? /[\u0590-\u08ff]/.test(strong) ? "rtl" : "ltr" : null;
-}
-
 function parse(xml: string): Document {
   return new DOMParser().parseFromString(xml, "application/xml");
 }

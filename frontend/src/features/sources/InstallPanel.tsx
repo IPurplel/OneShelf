@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { ApiError, api } from "@/api/client";
+import { ApiError, api, apiFetch } from "@/api/client";
 import { useI18n } from "@/i18n/i18n";
 import { FilePicker } from "@/components/FilePicker";
 import { apiErrorText } from "@/i18n/apiErrors";
@@ -44,7 +44,7 @@ export function InstallPanel({ onInstalled, id }: { onInstalled: () => void; id?
     setReview(null);
     setBusy(true);
     try {
-      const response = await fetch("/api/sources/uploads", {
+      const response = await apiFetch("/api/sources/uploads", {
         method: "POST", credentials: "same-origin", body: file,
         headers: { "Content-Type": "application/octet-stream" },
       });
@@ -81,7 +81,7 @@ export function InstallPanel({ onInstalled, id }: { onInstalled: () => void; id?
 
   return (
     <section className="paper sources__section" id={id}>
-      <h2 className="display">{t("install.title")}</h2>
+      <h2>{t("install.title")}</h2>
       <p className="firstrun__lede">{t("install.help")}</p>
 
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
@@ -101,7 +101,7 @@ export function InstallPanel({ onInstalled, id }: { onInstalled: () => void; id?
           </dl>
           {review.description !== null && <p>{review.description}</p>}
 
-          <h3 className="display">{t("install.permissions")}</h3>
+          <h3>{t("install.permissions")}</h3>
           <ul className="install__permissions">
             {review.permissions.map((permission) => (
               <li key={permission}>
@@ -112,7 +112,7 @@ export function InstallPanel({ onInstalled, id }: { onInstalled: () => void; id?
           </ul>
           <p className="cards__meta">{t("install.permissionsNote")}</p>
 
-          <h3 className="display">{t("install.tests")}</h3>
+          <h3>{t("install.tests")}</h3>
           {review.tests.passed ? (
             <p className="cards__ok">{t("install.testsPassed", { cases: review.tests.cases })}</p>
           ) : (

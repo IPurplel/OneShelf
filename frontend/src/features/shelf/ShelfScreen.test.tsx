@@ -32,10 +32,12 @@ describe("My Shelf", () => {
     renderWithProviders(<ShelfScreen />, { language });
     const tabs = within(await screen.findByRole("tablist")).getAllByRole("tab");
     tabs[0]!.focus();
-    await user.keyboard("{ArrowRight}");
+    // The arrow goes where it points: the second view is to the left when the page is written from the right.
+    const [on, back] = language === "ar" ? ["{ArrowLeft}", "{ArrowRight}"] : ["{ArrowRight}", "{ArrowLeft}"];
+    await user.keyboard(on);
     expect(tabs[1]).toHaveFocus();
     expect(tabs[1]).toHaveAttribute("aria-selected", "true");
-    await user.keyboard("{Home}{ArrowLeft}");
+    await user.keyboard(`{Home}${back}`);
     expect(tabs.at(-1)).toHaveFocus();
     expect(tabs.at(-1)).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{End}");
@@ -53,7 +55,7 @@ describe("My Shelf", () => {
   it("shows the saved works on shelves", async () => {
     mockApi([get("/api/shelf", { view: "all", entries: [ENTRY] })]);
     renderWithProviders(<ShelfScreen />);
-    const shelf = await screen.findByRole("region", { name: /my shelf/i });
+    const shelf = await screen.findByRole("list", { name: /my shelf/i });
     expect(within(shelf).getByRole("link", { name: /irregular chronicle/i })).toHaveAttribute("href", "/works/w1");
   });
 
@@ -64,7 +66,7 @@ describe("My Shelf", () => {
     const calls = mockApi([get("/api/shelf", { view: "all", entries: [zebra, ENTRY] })]);
     const user = userEvent.setup();
     renderWithProviders(<ShelfScreen />);
-    const shelf = await screen.findByRole("region", { name: /my shelf/i });
+    const shelf = await screen.findByRole("list", { name: /my shelf/i });
 
     const order = () => within(shelf).getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(order()).toEqual(["/works/w2", "/works/w1"]);          // as the library ordered them
@@ -82,7 +84,7 @@ describe("My Shelf", () => {
     const calls = mockApi([get("/api/shelf", { view: "all", entries: [ENTRY] })]);
     const user = userEvent.setup();
     renderWithProviders(<ShelfScreen />);
-    await screen.findByRole("region", { name: /my shelf/i });
+    await screen.findByRole("list", { name: /my shelf/i });
 
     const tabs = screen.getByRole("tablist", { name: /views/i });
     expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual(
@@ -105,7 +107,8 @@ describe("My Shelf", () => {
     renderWithProviders(<ShelfScreen />, { route: "/shelf?view=downloaded" });
 
     expect(await screen.findByText(/^2 works · ⁨?6\.0 MB⁩? on this device$/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Delete the download of The Irregular Chronicle" }));
+    await user.click(screen.getByRole("button", { name: "More for The Irregular Chronicle" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete downloads" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete files" }));
     await waitFor(() => expect(calls.some((call) => call.method === "DELETE" && call.url === "/api/works/w1/files"))
       .toBe(true));
@@ -120,24 +123,23 @@ describe("My Shelf", () => {
       .toEqual({ work_ids: ["w1", "w2"], action: "delete_files" }));
   });
 
-  it("opens on the view the address names, and says what each card is and whether it is offline", async () => {
+  it("opens on the view the address names, and says on each card the one thing that matters there", async () => {
     const calls = mockApi([get("/api/shelf", { view: "downloaded", entries: [
-      { ...ENTRY, content_type: "novel", read_fraction: 0.5, downloaded_units: 2 }] })]);
+      { ...ENTRY, content_type: "novel", read_fraction: 0.5, downloaded_units: 2, total_bytes: 5 * 1024 * 1024 }] })]);
     renderWithProviders(<ShelfScreen />, { route: "/shelf?view=downloaded" });
-    const card = await screen.findByRole("link", { name: /the irregular chronicle/i });
+    const card = (await screen.findByRole("link", { name: "The Irregular Chronicle" })).closest("article")!;
 
     expect(screen.getByRole("tab", { name: "Downloaded" })).toHaveAttribute("aria-selected", "true");
     expect(calls.some((call) => call.url.includes("view=downloaded"))).toBe(true);
-    expect(card).toHaveTextContent("Novel");
-    expect(card).toHaveTextContent("Downloaded");
-    expect(card).toHaveTextContent("50%");
+    // One line: how far it is read, and here, where the question is room, what it takes.
+    expect(card.querySelector(".workcard__line")).toHaveTextContent(/^50% read, .?5\.0 MB.?$/);
   });
 
   it("searches the shelf locally rather than the internet", async () => {
     const calls = mockApi([get("/api/shelf", { view: "search", entries: [ENTRY] })]);
     const user = userEvent.setup();
     renderWithProviders(<ShelfScreen />);
-    await screen.findByRole("region", { name: /my shelf/i });
+    await screen.findByRole("list", { name: /my shelf/i });
 
     await user.type(screen.getByRole("searchbox", { name: /search your shelf/i }), "irregular");
     expect(calls.some((call) => call.url.includes("q=irregular"))).toBe(true);
@@ -171,7 +173,7 @@ describe("My Shelf", () => {
     expect(search).toHaveFocus();
     expect(search).toBeEnabled();
     expect(screen.getByRole("combobox", { name: /sort/i })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /list view/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "List" })).toBeEnabled();
 
     await waitFor(() => expect(requests.some((request) => request.url.includes("q=abc"))).toBe(true));
     const newest = requests.find((request) => request.url.includes("q=abc"))!;
@@ -219,34 +221,31 @@ describe("My Shelf", () => {
     mockApi([get("/api/shelf", { view: "all", entries: [] })]);
     renderWithProviders(<ShelfScreen />);
     expect(await screen.findByText(/nothing on this shelf yet/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /search sources/i })).toHaveAttribute("href", "/search");
+    expect(screen.getByRole("link", { name: /search sources/i })).toHaveAttribute("href", "/discover");
   });
 
   it("switches between grid and list without losing the works", async () => {
     mockApi([get("/api/shelf", { view: "all", entries: [ENTRY] })]);
     const user = userEvent.setup();
     renderWithProviders(<ShelfScreen />);
-    const shelf = await screen.findByRole("region", { name: /my shelf/i });
+    const shelf = await screen.findByRole("list", { name: /my shelf/i });
 
-    await user.click(screen.getByRole("button", { name: /list view/i }));
+    await user.click(screen.getByRole("button", { name: "List" }));
     expect(within(shelf).getByRole("link", { name: /irregular chronicle/i })).toBeInTheDocument();
-    expect(shelf).toHaveAttribute("data-layout", "list");
+    expect(shelf.closest(".workgrid")).toHaveAttribute("data-view", "list");
   });
 
-  it("removes a work from a shelf row, with the same confirmation Work Details gives", async () => {
+  it("removes a work from its own menu, with the same confirmation Work Details gives", async () => {
     const summary = { work_id: "w1", files: 3, bytes: 9_000_000, has_progress: true, is_followed: false };
     const calls = mockApi([get("/api/shelf", { view: "all", entries: [ENTRY] }),
                            get("/api/shelf/w1/removal-summary", summary),
                            del("/api/shelf/w1", summary)]);
     const user = userEvent.setup();
     renderWithProviders(<ShelfScreen />);
-    await screen.findByRole("region", { name: /my shelf/i });
+    await screen.findByRole("list", { name: /my shelf/i });
 
-    // Row actions live in the list layout: the grid is the shelf motif, and a chip on every cover would
-    // collapse the plank the covers stand on (§32.9).
-    await user.click(screen.getByRole("button", { name: /list view/i }));
-    await user.click(screen.getByRole("button", { name: /manage/i }));
-    await user.click(screen.getByRole("button", { name: /remove from shelf/i }));
+    await user.click(screen.getByRole("button", { name: "More for The Irregular Chronicle" }));
+    await user.click(screen.getByRole("menuitem", { name: /remove from shelf/i }));
 
     const dialog = await screen.findByRole("dialog", { name: /remove from shelf/i });
     expect(dialog).toHaveTextContent(/3 downloaded files/i);

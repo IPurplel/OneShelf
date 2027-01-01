@@ -3,11 +3,13 @@ import { Link } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
-import { LoadingState } from "@/components/LoadingState";
+import { Skeleton } from "@/components/Skeleton";
 import { useI18n } from "@/i18n/i18n";
 import { readerLink } from "@/features/reader/links";
-import { directionFromText } from "@/features/reader/epub";
+import { directionFromText } from "@/lib/textDirection";
 import { shareQuoteImage } from "./quoteImage";
+import "@/styles/reading-fonts.css";
+import "./quotes.css";
 
 export type Quote = {
   id: string; text: string; colour: string; created_at: string; unit_id: string; unit_title: string | null;
@@ -25,7 +27,7 @@ export function QuotesScreen() {
   const [notice, setNotice] = useState<string | null>(null);
 
   if (error !== null) return <section className="screen"><p className="notice notice--problem" role="alert">{error}</p></section>;
-  if (data === null) return <section className="screen"><LoadingState /></section>;
+  if (data === null) return <section className="screen"><Skeleton /></section>;
 
   const books = Array.from(new Map(data.highlights.map((q) => [q.work_id, q.work_title])).entries());
   const shown = book === null ? data.highlights : data.highlights.filter((q) => q.work_id === book);

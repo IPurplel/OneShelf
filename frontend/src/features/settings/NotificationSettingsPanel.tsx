@@ -25,7 +25,7 @@ export function NotificationSettingsPanel() {
 
   return (
     <section className="paper">
-      <h2 className="display">{t("settings.notifications")}</h2>
+      <h2>{t("settings.notifications")}</h2>
       <p className="firstrun__lede">{t("settings.notifications.help")}</p>
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
 

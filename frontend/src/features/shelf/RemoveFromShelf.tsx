@@ -29,8 +29,8 @@ export function RemoveFromShelf({ title, summary, onKeep, onDelete, onCancel }: 
   const { t, tn } = useI18n();
 
   return (
-    <ModalSurface className="confirm confirm--wide" title={t("shelf.remove.title")} onClose={onCancel}>
-      <h2 className="display">{t("shelf.remove.title")}</h2>
+    <ModalSurface className="dialog dialog--wide" title={t("shelf.remove.title")} onClose={onCancel}>
+      <h2>{t("shelf.remove.title")}</h2>
       <p>{t("shelf.remove.lede", { title })}</p>
 
       <section className="restore__step">
@@ -55,7 +55,7 @@ export function RemoveFromShelf({ title, summary, onKeep, onDelete, onCancel }: 
 
       {summary.files > 0 && <p className="cards__meta">{t("shelf.remove.deleteNote")}</p>}
 
-      <div className="confirm__actions">
+      <div className="dialog__actions">
         <button type="button" className="button" onClick={onCancel}>{t("common.cancel")}</button>
         {summary.files > 0 && (
           <button type="button" className="button" onClick={onDelete}>{t("shelf.remove.delete")}</button>

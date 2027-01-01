@@ -4,11 +4,12 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
 import type { ResultWork, ShelfEntry } from "@/api/types";
 import { useResource } from "@/api/useApi";
-import { Icon } from "@/components/Icon";
-import { LoadingState } from "@/components/LoadingState";
+import { Icon, type IconName } from "@/components/Icon";
+import { WorkGrid, WorkGridSkeleton } from "@/components/WorkGrid";
 import { WorkCard } from "@/components/WorkCard";
 import { ResultCard } from "@/features/search/ResultCard";
 import { useI18n } from "@/i18n/i18n";
+import "./discover.css";
 
 type Feed = "latest" | "trending";
 type DiscoverSource = { source_id: string; name: string; feeds: Feed[]; category: string | null; languages: string[] };
@@ -33,10 +34,7 @@ export function DiscoverScreen() {
   const sources = data?.sources ?? [];
 
   return (
-    <section className="screen discover">
-      <h1 className="screen__title">{t("discover.title")}</h1>
-      <p className="screen__subtitle">{t("discover.subtitle")}</p>
-
+    <div className="screen discover">
       <div className="discover__surprises">
         <SourcesSurprise disabled={data !== null && sources.length === 0} />
         <ShelfSurprise />
@@ -44,7 +42,7 @@ export function DiscoverScreen() {
 
       {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
         <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
-      {loading && data === null && <LoadingState variant="shelf" />}
+      {loading && data === null && <WorkGridSkeleton />}
       {data !== null && sources.length === 0 && (
         <div className="empty">
           <p className="empty__body">{t("discover.noSources")}</p>
@@ -52,7 +50,7 @@ export function DiscoverScreen() {
         </div>
       )}
       {sources.length > 0 && <SourceBrowser sources={sources} />}
-    </section>
+    </div>
   );
 }
 
@@ -132,9 +130,7 @@ function ShelfSurprise() {
                 </div>}>
       {pick?.item && (
         <>
-          <WorkCard work={{ work_id: pick.item.work_id, title: pick.item.title, cover_url: pick.item.cover_url ?? null,
-                            content_type: pick.item.content_type ?? null,
-                            downloaded: (pick.item.downloaded_units ?? 0) > 0 }} />
+          <WorkCard work={pick.item} />
           <p className="discover__reason">
             {reason?.kind === "continue" || reason?.kind === "short"
               ? reason.remaining === undefined ? t(reason.kind === "continue" ? "discover.reason.started" : "discover.reason.shortOne")
@@ -150,7 +146,7 @@ function ShelfSurprise() {
 /** One surprise: what it offers, a button, and — once drawn — the work, why it was chosen, and "Another". */
 function Surprise({ icon, title, body, busy, disabled = false, drawn, onDraw, problem, empty, exhausted = false, before,
                    children }: {
-  icon: string; title: string; body: string; busy: boolean; disabled?: boolean; drawn: boolean;
+  icon: IconName; title: string; body: string; busy: boolean; disabled?: boolean; drawn: boolean;
   onDraw: () => void; problem: string | null; empty: string | null; exhausted?: boolean; before?: ReactNode;
   children: ReactNode;
 }) {
@@ -160,7 +156,7 @@ function Surprise({ icon, title, body, busy, disabled = false, drawn, onDraw, pr
       <div className="discover__surpriseHead">
         <span className="discover__surpriseIcon" aria-hidden="true"><Icon name={icon} size={22} /></span>
         <div>
-          <h2 className="display">{title}</h2>
+          <h2>{title}</h2>
           <p>{body}</p>
         </div>
       </div>
@@ -220,7 +216,7 @@ function SourceBrowser({ sources }: { sources: DiscoverSource[] }) {
 
   return (
     <section className="discover__browser" aria-labelledby="discover-browse-title">
-      <h2 className="discover__heading display" id="discover-browse-title">{t("discover.browse")}</h2>
+      <h2 className="discover__heading" id="discover-browse-title">{t("discover.browse")}</h2>
       <div className="discover__sources" role="group" aria-label={t("discover.sources.label")}>
         {sources.map((candidate) => (
           <button key={candidate.source_id} type="button" className="chip"
@@ -241,16 +237,11 @@ function SourceBrowser({ sources }: { sources: DiscoverSource[] }) {
         </div>
       )}
 
-      {busy && items.length === 0 && <LoadingState variant="shelf" />}
+      {busy && items.length === 0 && <WorkGridSkeleton />}
       {items.length > 0 && (
-        <ul className="search__results discover__results" aria-label={`${source.name} · ${t(`discover.feed.${kind}`)}`}>
-          {items.map((item) => (
-            <li key={keyOf(item)} className="discover__item">
-              <ResultCard result={item} />
-              {item.on_shelf && <span className="discover__onShelf">{t("discover.onShelf")}</span>}
-            </li>
-          ))}
-        </ul>
+        <WorkGrid label={t("discover.listOf", { source: source.name, list: t(`discover.feed.${kind}`) })}>
+          {items.map((item) => <ResultCard key={keyOf(item)} result={item} note={item.on_shelf ? t("discover.onShelf") : undefined} />)}
+        </WorkGrid>
       )}
       {problem !== null && <>
         <p className="notice notice--problem" role="alert">{problem}</p>

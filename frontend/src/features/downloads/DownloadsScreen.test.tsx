@@ -216,7 +216,7 @@ describe("Downloads", () => {
     mockApi([get("/api/downloads", { batches: [] })]);
     renderWithProviders(<DownloadsScreen />);
     expect(await screen.findByText(/nothing downloaded yet/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /my shelf/i })).toHaveAttribute("href", "/shelf");
+    expect(screen.getByRole("link", { name: /^shelf$|my shelf/i })).toHaveAttribute("href", "/shelf");
   });
 
   it("follows the library live, re-reading only what changed", async () => {

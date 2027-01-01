@@ -1,29 +1,33 @@
-import { api } from "@/api/client";
 import { useState } from "react";
-import { useResource } from "@/api/useApi";
 import { Link } from "react-router-dom";
+
+import { api } from "@/api/client";
 import type { Notification, NotificationsResponse } from "@/api/types";
-import { workLink } from "@/features/reader/links";
-import { Drawer } from "@/components/Drawer";
-import { useI18n } from "@/i18n/i18n";
+import { useResource } from "@/api/useApi";
 import { useNotifications } from "@/app/notifications";
+import { Button } from "@/components/Button";
+import { Empty } from "@/components/Empty";
+import { Notice } from "@/components/Notice";
+import { Sheet } from "@/components/Sheet";
+import { Skeleton } from "@/components/Skeleton";
+import { TabPanel, Tabs } from "@/components/Tabs";
+import { workLink } from "@/features/reader/links";
+import { useI18n } from "@/i18n/i18n";
+import "./notifications.css";
+
+type Show = "all" | "attention";
 
 /**
- * Notifications (Master §30, §32.13) and Needs Attention (§32.2, §44).
- *
- * One inbox on warm paper; Needs Attention is the same data filtered to unresolved, actionable problems
- * rather than a second list. Marking things seen never touches reading state (INV-22).
+ * Notifications (Master §30, §32.13). Needs attention (§32.2, §44) is the same list with only what is unresolved and
+ * can be acted on. Marking things seen never touches reading state (INV-22).
  */
-export function NotificationsDrawer({ attentionOnly = false, onClose }: {
-  attentionOnly?: boolean;
-  onClose: () => void;
-}) {
+export function NotificationsDrawer({ onClose }: { onClose: () => void }) {
   const { t, errorText } = useI18n();
   const counts = useNotifications();
-  const { data, error, reload } = useResource<NotificationsResponse>("/api/notifications",
-    attentionOnly ? { attention: true } : undefined);
+  const [show, setShow] = useState<Show>("all");
+  const attention = show === "attention";
+  const { data, error, reload } = useResource<NotificationsResponse>("/api/notifications", attention ? { attention: true } : undefined);
   const [problem, setProblem] = useState<string | null>(null);
-
   const items = data?.notifications ?? [];
 
   const act = async (call: Promise<unknown>) => {
@@ -39,38 +43,47 @@ export function NotificationsDrawer({ attentionOnly = false, onClose }: {
   };
 
   return (
-    <Drawer title={attentionOnly ? t("notify.attention") : t("notify.title")} onClose={onClose}>
-      {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
-        <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
-      {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {!attentionOnly && data !== null && items.length > 0 && (
-        <div className="drawer__filters">
-          {items.some(item => !item.seen) && <button type="button" className="chip" onClick={() => void act(api.post("/api/notifications/mark-all-seen"))}>
-            {t("notify.markAll")}
-          </button>}
-          {items.some(item => item.seen) && <button type="button" className="chip" onClick={() => void act(api.post("/api/notifications/clear-seen"))}>
-            {t("notify.clearSeen")}
-          </button>}
-        </div>
-      )}
-
-      {data !== null && items.length === 0 && (
-        <div className="empty"><p className="empty__body">{attentionOnly ? t("notify.emptyAttention") : t("notify.empty")}</p></div>
-      )}
-
-      <ul className="notes">
-        {items.map((item) => (
-          <li key={item.id} className="notes__row" data-seen={item.seen ? "true" : "false"}
-              data-class={item.notification_class}>
-            <span className="notes__title" dir="auto">{item.title}</span>
-            {item.count > 1 && <span className="notes__count">{item.count}</span>}
-            <span className="notes__summary">{item.summary}</span>
-            <NoteActions item={item} onClose={onClose} onAct={act} />
-          </li>
-        ))}
-      </ul>
-    </Drawer>
+    <Sheet title={t("notify.title")} onClose={onClose}>
+      <Tabs<Show> id="notices" label={t("notify.title")} value={show} onChange={setShow} tabs={[
+        { id: "all", label: t("notify.all") },
+        { id: "attention", label: t("notify.attention"), count: counts.attention > 0 ? counts.attention : undefined },
+      ]} />
+      <TabPanel id="notices" value={show} className="notes__panel">
+        {error !== null && <Notice kind="problem" action={<Button onClick={reload}>{t("reader.retry")}</Button>}>{error === "offline" ? t("state.offline") : error}</Notice>}
+        {problem !== null && <Notice kind="problem">{problem}</Notice>}
+        {data === null && error === null && <Skeleton shape="rows" count={4} />}
+        {data !== null && items.length === 0 && <Empty title={t(attention ? "notify.emptyAttention" : "notify.empty")} />}
+        {items.length > 0 && (
+          <ul className="notes" role="list">
+            {items.map((item) => (
+              <li key={item.id} className="notes__row" data-seen={item.seen ? "true" : "false"}>
+                <Words item={item} />
+                <NoteActions item={item} onClose={onClose} onAct={act} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {!attention && items.length > 0 && (
+          <div className="notes__tidy">
+            {items.some((item) => !item.seen) && <Button onClick={() => void act(api.post("/api/notifications/mark-all-seen"))}>{t("notify.markAll")}</Button>}
+            {items.some((item) => item.seen) && <Button variant="ghost" onClick={() => void act(api.post("/api/notifications/clear-seen"))}>{t("notify.clearSeen")}</Button>}
+          </div>
+        )}
+      </TabPanel>
+    </Sheet>
   );
+}
+
+/** The library writes its notices in English; the one about the account's password is said in the reader's language. */
+function Words({ item }: { item: Notification }) {
+  const { t, number } = useI18n();
+  const ours = item.dedupe_key === "account-password";
+  const by = ours ? (item.payload as { by?: unknown }).by : undefined;
+  return <>
+    <span className="notes__title" dir="auto">{ours ? t("notify.accountPassword.title") : item.title}</span>
+    {item.count > 1 && <span className="notes__count">{number(item.count)}</span>}
+    <span className="notes__summary" dir="auto">{typeof by === "string" ? t("notify.accountPassword.by", { name: by }) : item.summary}</span>
+  </>;
 }
 
 /**
@@ -95,15 +108,8 @@ function NoteActions({ item, onClose, onAct }: {
   if (links.length === 0 && !retry) return null;
   return (
     <span className="notes__actions">
-      {retry && (
-        <button type="button" className="chip"
-                onClick={() => void onAct(api.post("/api/downloads", { unit_ids: [payload.unit_id] }))}>
-          {t("downloads.retry")}
-        </button>
-      )}
-      {links.map((link) => (
-        <Link key={link.to} className="chip" to={link.to} onClick={onClose}>{link.label}</Link>
-      ))}
+      {retry && <button type="button" className="chip" onClick={() => void onAct(api.post("/api/downloads", { unit_ids: [payload.unit_id] }))}>{t("downloads.retry")}</button>}
+      {links.map((link) => <Link key={link.to} className="chip" to={link.to} onClick={onClose}>{link.label}</Link>)}
     </span>
   );
 }

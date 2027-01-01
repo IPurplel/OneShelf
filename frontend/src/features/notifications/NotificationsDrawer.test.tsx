@@ -1,5 +1,5 @@
 /** Master §30, §32.2, §32.13, §44: an inbox on warm paper, and a filtered shortcut to real problems. */
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -36,6 +36,14 @@ describe("Notifications", () => {
     expect(screen.queryByRole("button", { name: /mark all as seen/i }) !== null).toBe(mark);
     expect(screen.queryByRole("button", { name: /clear seen/i }) !== null).toBe(clear);
   });
+  it.each([["en", /Sara set a new password for your account/], ["ar", /وضع Sara كلمة مرور جديدة لحسابك/]] as const)(
+    "says in the reader's language that a manager changed the password (%s)", async (language, words) => {
+      mockApi([get("/api/notifications", { needs_attention: 0, notifications: [{ ...ITEMS.notifications[0], dedupe_key: "account-password",
+        title: "Password changed", summary: "server words", payload: { by: "Sara" }, actions: [] }] })]);
+      renderWithProviders(<NotificationsDrawer onClose={() => {}} />, { language });
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      expect(screen.queryByText("server words")).not.toBeInTheDocument();
+    });
   it("shows a failed inbox action without closing the drawer", async () => {
     mockApi([get("/api/notifications", ITEMS),
       post("/api/notifications/mark-all-seen", { error: { message: "Could not mark seen" } }, 503)]);
@@ -75,10 +83,16 @@ describe("Notifications", () => {
   });
 
   it("needs attention shows only unresolved actionable problems", async () => {
-    mockApi([get("/api/notifications", { notifications: [ITEMS.notifications[0]], needs_attention: 1 })]);
-    renderWithProviders(<NotificationsDrawer attentionOnly onClose={() => {}} />);
+    const calls = mockApi([{ match: (url) => url === "/api/notifications?attention=true", payload: { notifications: [ITEMS.notifications[0]], needs_attention: 1 } },
+                           get("/api/notifications", ITEMS)]);
+    const user = userEvent.setup();
+    renderWithProviders(<NotificationsDrawer onClose={() => {}} />, { notifications: { unseen: 2, attention: 1 } });
 
-    const drawer = await screen.findByRole("dialog", { name: /needs attention/i });
+    const drawer = screen.getByRole("dialog", { name: "Notifications" });
+    expect(await within(drawer).findByText(/new releases/i)).toBeInTheDocument();
+    await user.click(within(drawer).getByRole("tab", { name: /needs attention.*1/i }));
+    await waitFor(() => expect(within(drawer).queryByText(/new releases/i)).not.toBeInTheDocument());
+    expect(calls.some((call) => call.url === "/api/notifications?attention=true")).toBe(true);
     expect(within(drawer).getByText(/reconnect required/i)).toBeInTheDocument();
     expect(within(drawer).queryByText(/new releases/i)).not.toBeInTheDocument();
     expect(within(drawer).queryByRole("button", { name: /mark all as seen|clear seen/i })).not.toBeInTheDocument();
@@ -86,7 +100,9 @@ describe("Notifications", () => {
 
   it("keeps the filtered empty state free of bulk actions", async () => {
     mockApi([get("/api/notifications", { notifications: [], needs_attention: 0 })]);
-    renderWithProviders(<NotificationsDrawer attentionOnly onClose={() => {}} />);
+    const user = userEvent.setup();
+    renderWithProviders(<NotificationsDrawer onClose={() => {}} />);
+    await user.click(screen.getByRole("tab", { name: /needs attention/i }));
     expect(await screen.findByText(/nothing needs your attention/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /mark all as seen|clear seen/i })).not.toBeInTheDocument();
   });

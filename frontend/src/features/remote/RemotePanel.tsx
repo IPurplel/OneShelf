@@ -3,8 +3,12 @@ import { useState } from "react";
 import { ApiError, api } from "@/api/client";
 import { useResource } from "@/api/useApi";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Notice } from "@/components/Notice";
 import { useI18n } from "@/i18n/i18n";
+import "./remote.css";
 
+/** What somebody who is not an account manager is told. */
+type ReducedAuthState = Pick<AuthState, "access">;
 type AuthState = {
   canonical_hostname: string | null;
   remote_enabled: boolean;
@@ -32,7 +36,7 @@ type WebAuthnStatics = { parseCreationOptionsFromJSON(json: unknown): PublicKeyC
  */
 export function RemotePanel() {
   const { t } = useI18n();
-  const { data, reload } = useResource<AuthState>("/api/auth/state");
+  const { data, reload } = useResource<AuthState | ReducedAuthState>("/api/auth/state");
   const [hostname, setHostname] = useState("");
   const [label, setLabel] = useState("");
   const [freshCode, setFreshCode] = useState<string | null>(null);
@@ -78,6 +82,7 @@ export function RemotePanel() {
   };
 
   if (data === null) return <section className="paper"><p>{t("state.loading")}</p></section>;
+  if (!("network" in data)) return <Notice>{t("error.code.managerRequired")}</Notice>;
 
   return (
     <section className="paper">
@@ -109,12 +114,12 @@ export function RemotePanel() {
             <dt>{t("settings.remote.host")}</dt><dd>{data.canonical_hostname}</dd>
           </dl>
 
-          <h3 className="display">{t("settings.remote.passkeys")}</h3>
+          <h3>{t("settings.remote.passkeys")}</h3>
           {data.passkeys.length === 0 && <p className="shelf__empty">{t("remote.noPasskeys")}</p>}
           <ul className="cards">
             {data.passkeys.map((passkey) => (
               <li key={passkey.credential_id} className="cards__row">
-                <span className="cards__name display">{passkey.label}</span>
+                <span className="cards__name">{passkey.label}</span>
                 <span className="cards__meta">{new Date(passkey.created_at).toLocaleDateString()}</span>
                 <button type="button" className="chip"
                         onClick={() => void run(api.delete(`/api/auth/passkeys/${passkey.credential_id}`))}>
@@ -135,12 +140,12 @@ export function RemotePanel() {
           </div>
           <p className="cards__meta">{t("remote.addFromHere")}</p>
 
-          <h3 className="display">{t("settings.remote.sessions")}</h3>
+          <h3>{t("settings.remote.sessions")}</h3>
           {data.sessions.length === 0 && <p className="shelf__empty">{t("remote.noSessions")}</p>}
           <ul className="cards">
             {data.sessions.map((session) => (
               <li key={session.id} className="cards__row">
-                <span className="cards__name display">{session.label}</span>
+                <span className="cards__name">{session.label}</span>
                 <span className="cards__meta">
                   {t("remote.lastActive", { when: new Date(session.last_active_at).toLocaleString() })}
                 </span>
@@ -153,7 +158,7 @@ export function RemotePanel() {
             ))}
           </ul>
 
-          <h3 className="display">{t("remote.recovery")}</h3>
+          <h3>{t("remote.recovery")}</h3>
           <p>{data.recovery.configured ? t("remote.recoverySet") : t("remote.recoveryNone")}</p>
           {freshCode !== null && (
             <div className="remote__code">

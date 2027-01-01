@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { ApiError } from "@/api/client";
+import { ApiError, apiFetch } from "@/api/client";
 import { useI18n } from "@/i18n/i18n";
-import { Drawer } from "@/components/Drawer";
-import { directionFromText, openEpub } from "./epub";
+import { Sheet } from "@/components/Sheet";
+import { directionFromText } from "@/lib/textDirection";
+import { openEpub } from "./epub";
 import type { Epub } from "./epub";
 import { BookSettings } from "./BookSettings";
 import { HighlightPane } from "./HighlightPane";
@@ -83,7 +84,7 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
     let live = true;
     void (async () => {
       try {
-        const response = await fetch(`/api/reader/units/${unitId}/file?format=${format}`, { credentials: "same-origin" });
+        const response = await apiFetch(`/api/reader/units/${unitId}/file?format=${format}`, { credentials: "same-origin" });
         if (!response.ok) {
           const payload = await response.json().catch(() => null);
           throw new ApiError(response.status, payload?.error?.code ?? "FILE_NOT_AVAILABLE",
@@ -157,7 +158,7 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
 
   if (failure !== null) {
     return (
-      <div className="reader reader--white">
+      <div className="reader reader--white" data-resolved-theme="light">
         <div className="reader__failure">
           <p className="notice notice--problem" role="alert">{failure}</p>
           <div className="reader__failureActions">
@@ -180,7 +181,7 @@ function BookDocument({ unitId, format, workId, trackId }: { unitId: string; for
   }
 
   return (
-    <div className="reader reader--white book">
+    <div className="reader reader--white book" data-resolved-theme="light">
       <div role="toolbar" aria-label={t("reader.controls")} className="reader__bar reader__bar--top">
         <Link className="reader__button" to={workLink(workId, trackId)} onClick={flush}>
           {t("reader.back")}
@@ -281,7 +282,7 @@ function BookContents({ book, current, marks, onGo, onClose }: {
   const [tab, setTab] = useState<"toc" | "bookmarks" | "highlights">("toc");
 
   return (
-    <Drawer title={t("reader.contents")} onClose={onClose}>
+    <Sheet title={t("reader.contents")} onClose={onClose}>
       <div className="drawer__filters" role="tablist" aria-label={t("reader.contents")}>
         {(["toc", "bookmarks", "highlights"] as const).map((candidate) => (
           <button key={candidate} type="button" role="tab" className="chip" aria-selected={tab === candidate}
@@ -338,7 +339,7 @@ function BookContents({ book, current, marks, onGo, onClose }: {
         </ul>
       )}
       </div>
-    </Drawer>
+    </Sheet>
   );
 }
 
@@ -378,7 +379,7 @@ function BookSearch({ book, onGo, onClose }: {
   }, [book, query, spine]);
 
   return (
-    <Drawer title={t("book.search")} onClose={onClose}>
+    <Sheet title={t("book.search")} onClose={onClose}>
       <input type="search" className="field" aria-label={t("book.search")} value={query}
              onChange={(event) => setQuery(event.target.value)} placeholder={t("book.search")} />
       <ul className="drawer__units">
@@ -391,6 +392,6 @@ function BookSearch({ book, onGo, onClose }: {
           </li>
         ))}
       </ul>
-    </Drawer>
+    </Sheet>
   );
 }

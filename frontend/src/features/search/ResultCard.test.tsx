@@ -243,7 +243,7 @@ describe("Covers", () => {
     mockApi([]);
     renderApp({ route: "/search" });
     await searchFor([result({})]);
-    const card = await screen.findByRole("button", { name: /one piece/i });
+    const card = (await screen.findByRole("button", { name: "One Piece" })).closest("article")!;
     await waitFor(() => expect(card.querySelector("img")).toHaveAttribute("src", COVER));
   });
 
@@ -251,20 +251,20 @@ describe("Covers", () => {
     mockApi([]);
     renderApp({ route: "/search" });
     await searchFor([result({ cover_url: null })]);
-    const card = await screen.findByRole("button", { name: /one piece/i });
+    const card = (await screen.findByRole("button", { name: "One Piece" })).closest("article")!;
     expect(card.querySelector("img")).toBeNull();
-    expect(card.querySelector(".workcard__blank")).not.toBeNull();
+    expect(card.querySelector(".cover-placeholder")).toHaveAttribute("data-title", "One Piece");
   });
 
   it("falls back to the placeholder when the cover cannot be loaded, and stays openable", async () => {
     mockApi([]);
     renderApp({ route: "/search" });
     await searchFor([result({})]);
-    const card = await screen.findByRole("button", { name: /one piece/i });
+    const card = (await screen.findByRole("button", { name: "One Piece" })).closest("article")!;
     await waitFor(() => expect(card.querySelector("img")).toHaveAttribute("src", COVER));
     fireEvent.error(card.querySelector("img")!);
     expect(card.querySelector("img")).toBeNull();
-    expect(card.querySelector(".workcard__blank")).not.toBeNull();
-    expect(card).toBeEnabled();
+    expect(card.querySelector(".cover-placeholder")).toHaveAttribute("data-title", "One Piece");
+    expect(screen.getByRole("button", { name: "One Piece" })).toBeEnabled();
   });
 });

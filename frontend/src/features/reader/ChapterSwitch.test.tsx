@@ -92,7 +92,7 @@ it("shows the frame, the new title and a place for the page while a chapter has 
   fireEvent.load(await image(1));
   go(/chapter 3/i);
   expect(screen.queryByRole("img", { name: /page/i })).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("Opening the chapter");
+  expect(screen.getByText("Opening the chapter", { exact: false }).closest('[role="status"]')).not.toBeNull();
   expect(document.querySelector(".reader__unit")).toHaveTextContent("Chapter 3");
   expect(screen.getByRole("link", { name: /back/i })).toBeInTheDocument();
   open(Response.json({ reading_unit_id: "u3", pages: [{ index: 1, label: null, url: null }] }));

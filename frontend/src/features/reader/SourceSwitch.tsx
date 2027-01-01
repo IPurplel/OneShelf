@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 
-import { Drawer } from "@/components/Drawer";
+import { Sheet } from "@/components/Sheet";
 import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
 
@@ -42,7 +42,7 @@ export function SourceSwitch({ offer, onStart, onApproximate, onClose, workId }:
 }) {
   const { t, language } = useI18n();
   return (
-    <Drawer title={t("reader.changeSource")} onClose={onClose}>
+    <Sheet title={t("reader.changeSource")} onClose={onClose}>
       <p className="notice notice--info">{t("reader.changeSource.warning")}</p>
       {offer.alternatives.length === 0 ? (
         <p className="cards__meta">{t("reader.changeSource.none")}</p>
@@ -83,6 +83,6 @@ export function SourceSwitch({ offer, onStart, onApproximate, onClose, workId }:
           ))}
         </ul>
       )}
-    </Drawer>
+    </Sheet>
   );
 }

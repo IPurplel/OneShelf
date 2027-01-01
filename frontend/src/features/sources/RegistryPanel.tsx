@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { api } from "@/api/client";
-import { Drawer } from "@/components/Drawer";
+import { Sheet } from "@/components/Sheet";
 import { useI18n } from "@/i18n/i18n";
 import type { StringKey } from "@/i18n/strings";
 import { CATEGORIES, categoryLabel, languageLabel } from "@/features/search/scopes";
@@ -200,7 +200,7 @@ export function RegistryPanel({ revision, onChanged, id }: { revision: number; o
 
   return (
     <section className="paper sources__section" aria-labelledby={heading} id={id}>
-      <h2 className="display" id={heading}>{t("registry.title")}</h2>
+      <h2 id={heading}>{t("registry.title")}</h2>
       <p className="firstrun__lede">{t("registry.help")}</p>
 
       {done !== null && <p className="notice" role="status">{done}</p>}
@@ -215,7 +215,7 @@ export function RegistryPanel({ revision, onChanged, id }: { revision: number; o
 
       {allPlugins.length > 0 && <div className="registry__filters">
         {addable > 0 && <div className="registry__filter-group">
-          <button type="button" className="chip chip--accent" aria-pressed={onlyAddable}
+          <button type="button" className="button button--primary" aria-pressed={onlyAddable}
                   onClick={() => setOnlyAddable(!onlyAddable)}>
             {t("registry.onlyAddable")} · {addable}
           </button>
@@ -251,7 +251,7 @@ export function RegistryPanel({ revision, onChanged, id }: { revision: number; o
             const action = ACTION[card.state];
             return (
               <li key={card.id} className={`cards__row registry__card${action !== undefined ? " registry__card--addable" : ""}`}>
-                <span className="cards__name display" dir="auto">{card.name}</span>
+                <span className="cards__name" dir="auto">{card.name}</span>
                 {card.languages?.length ? <span className="cards__meta" dir="auto">{card.languages.join(", ")}</span> : null}
                 <span className="cards__meta">{card.version}</span>
                 <span className="chip chip--static">{t(trustKey(card.effective_trust, card.trust_label, card.trust_basis))}</span>
@@ -270,7 +270,7 @@ export function RegistryPanel({ revision, onChanged, id }: { revision: number; o
       ))}
 
       {reviewing !== null && (
-        <Drawer title={t("registry.review.title", { name: reviewing.name })} onClose={close}>
+        <Sheet title={t("registry.review.title", { name: reviewing.name })} onClose={close}>
           {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
           {review === null && problem === null && <p className="cards__meta">{t("registry.review.checking")}</p>}
           {review !== null && (
@@ -286,7 +286,7 @@ export function RegistryPanel({ revision, onChanged, id }: { revision: number; o
               </dl>
               {review.description !== null && <p>{review.description}</p>}
 
-              <h3 className="display">{t("install.permissions")}</h3>
+              <h3>{t("install.permissions")}</h3>
               <ul className="install__permissions">
                 {review.permissions.map((permission) => {
                   // "New" only means something against a version already installed.
@@ -305,7 +305,7 @@ export function RegistryPanel({ revision, onChanged, id }: { revision: number; o
               <p className="cards__meta">{t("install.permissionsNote")}</p>
               {review.plugin_state === "disabled" && <p className="cards__meta">{t("registry.review.staysDisabled")}</p>}
 
-              <h3 className="display">{t("install.tests")}</h3>
+              <h3>{t("install.tests")}</h3>
               {review.tests_passed ? (
                 <p className="cards__ok">{t("install.testsPassed", { cases: review.test_cases })}</p>
               ) : (
@@ -328,7 +328,7 @@ export function RegistryPanel({ revision, onChanged, id }: { revision: number; o
               )}
             </div>
           )}
-        </Drawer>
+        </Sheet>
       )}
     </section>
   );

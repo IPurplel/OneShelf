@@ -1,26 +1,26 @@
-import { Link } from "react-router-dom";
-
 import { useResource } from "@/api/useApi";
 import type { HomeResponse, ShelfResponse } from "@/api/types";
-import { HeroCarousel, type HeroSlide } from "@/components/HeroCarousel";
-import { Shelf } from "@/components/Shelf";
-import { WorkCard } from "@/components/WorkCard";
-import { LoadingState } from "@/components/LoadingState";
+import { Button, LinkButton } from "@/components/Button";
+import { Empty } from "@/components/Empty";
+import { Notice } from "@/components/Notice";
+import { useCardLine, WorkCard } from "@/components/WorkCard";
+import { WorkRowSkeleton } from "@/components/WorkGrid";
+import { WorkLead, WorkRow } from "@/components/WorkRow";
 import { ResultCard } from "@/features/search/ResultCard";
 import { useI18n } from "@/i18n/i18n";
 import { useLive } from "@/app/live";
-import type { StringKey } from "@/i18n/strings";
 import { GoalsCard } from "./GoalsCard";
+import "./home.css";
 
 /**
- * Home (Master §31, §32.3–32.5).
+ * Home (Master §31, §32.3–32.5): first the book you are in, then the other places you left off, then what is new.
  *
- * Every section is adaptive: it exists only when something real is behind it. Nothing here invents a
- * book, a statistic or a popularity score, and choosing the Hero costs no network request — the backend
- * picks it from Continue Reading, a pinned work, or already-cached discovery.
+ * Every shelf exists only when something real is behind it. Nothing here invents a book, a statistic or a
+ * popularity score, and choosing the first work costs no network request: the library picks it.
  */
 export function HomeScreen() {
   const { t } = useI18n();
+  const cardLine = useCardLine();
   const { data, error, reload } = useResource<HomeResponse>("/api/home");
   useLive(["shelf.changed"], reload);
 
@@ -28,8 +28,7 @@ export function HomeScreen() {
     return (
       <section className="screen">
         <h1 className="screen__title">{t("home.welcome")}</h1>
-        <p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
-        <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button>
+        <Notice kind="problem" action={<Button onClick={reload}>{t("reader.retry")}</Button>}>{error === "offline" ? t("state.offline") : error}</Notice>
       </section>
     );
   }
@@ -38,71 +37,62 @@ export function HomeScreen() {
     return (
       <section className="screen">
         <h1 className="screen__title">{t("home.welcome")}</h1>
-        <LoadingState variant="shelf" />
+        <WorkRowSkeleton />
       </section>
     );
   }
 
-  const slides = buildHeroSlides(data, t);
-
-  const hasAnything = slides.length > 0 || data.continue_reading.length > 0 || data.trending.length > 0
+  const [current, ...others] = data.continue_reading;
+  const first = current ?? data.hero;
+  const hasAnything = first !== undefined && first !== null || data.trending.length > 0
     || data.latest.length > 0 || data.recently_added.length > 0;
 
   return (
     <section className="screen">
       <h1 className="screen__title">{t("home.welcome")}</h1>
-      <p className="screen__subtitle">{t("app.tagline")}</p>
-
       <SetupNotice />
 
-      {slides.length > 0 && <HeroCarousel slides={slides} />}
-      {(data.continue_reading.length > 0 || data.recently_added.length > 0) && (
-        <p className="home__ask">
-          <Link className="button" to="/discover">{t("discover.surprise.library.title")}</Link>
-        </p>
+      {first && (
+        <WorkRow title={current ? t("home.now") : data.hero?.reason === "pinned" ? t("home.pinned") : t("home.discovery")} to="/shelf"
+                 lead={(
+                   <WorkLead work={first} line={cardLine(first)}>
+                     {first.work_id && <LinkButton variant="primary" large to={`/works/${first.work_id}`}>{t(current ? "home.continue" : "work.open")}</LinkButton>}
+                   </WorkLead>
+                 )}>
+          {others.map((item) => <WorkCard key={item.work_id} work={item} />)}
+        </WorkRow>
       )}
 
       <GoalsCard />
-      {data.continue_reading.length > 0 && (
-        <Shelf id="continue" title={t("home.continue")} viewAllHref="/shelf">
-          {data.continue_reading.map((item) => <WorkCard key={item.work_id} work={item} />)}
-        </Shelf>
-      )}
 
       {data.trending.length > 0 && (
-        <Shelf id="trending" title={t("home.trending")} viewAllHref="/search" recessed>
+        <WorkRow title={t("home.trending")} to="/discover">
           {data.trending.map((result) => <ResultCard key={result.work_id ?? result.title} result={result} />)}
-        </Shelf>
+        </WorkRow>
       )}
-
-      {(data.latest.length > 0 || data.recently_added.length > 0) && (
-        <div className="home__sections">
-          {data.latest.length > 0 && (
-            <Shelf id="latest" title={t("home.latest")} viewAllHref="/search" compactRow>
-              {data.latest.map((result) => (
-                <ResultCard key={result.work_id ?? result.title} result={result} />
-              ))}
-            </Shelf>
-          )}
-
-          {data.recently_added.length > 0 && (
-            <Shelf id="recent" title={t("home.recent")} viewAllHref="/shelf" compactRow>
-              {data.recently_added.map((item) => <WorkCard key={item.work_id} work={item} />)}
-            </Shelf>
-          )}
-        </div>
+      {data.latest.length > 0 && (
+        <WorkRow title={t("home.latest")} to="/discover">
+          {data.latest.map((result) => <ResultCard key={result.work_id ?? result.title} result={result} />)}
+        </WorkRow>
       )}
-
+      {data.recently_added.length > 0 && (
+        <WorkRow title={t("home.recent")} to="/shelf">
+          {data.recently_added.map((item) => <WorkCard key={item.work_id} work={item} />)}
+        </WorkRow>
+      )}
       <LocalShelf view="downloaded" title={t("shelf.view.downloaded")} />
       <LocalShelf view="favorites" title={t("shelf.view.favorites")} />
 
+      {(current !== undefined || data.recently_added.length > 0) && (
+        <div><LinkButton to="/discover">{t("discover.surprise.library.title")}</LinkButton></div>
+      )}
       {!hasAnything && <EmptyLibrary />}
     </section>
   );
 }
 
 /**
- * Shelves drawn from the library itself — what is on this device, what you love — so Home is never a
+ * Shelves drawn from the library itself (what is on this device, what you love), so Home is never a
  * one-shelf page while the library holds more. No network request: these come from My Shelf.
  */
 function LocalShelf({ view, title }: { view: "downloaded" | "favorites"; title: string }) {
@@ -111,48 +101,10 @@ function LocalShelf({ view, title }: { view: "downloaded" | "favorites"; title: 
   const entries = (data?.entries ?? []).slice(0, 12);
   if (entries.length === 0) return null;
   return (
-    <Shelf id={`home-${view}`} title={title} viewAllHref={`/shelf?view=${view}`} compactRow>
-      {entries.map((entry) => (
-        <WorkCard key={entry.work_id} work={{
-          work_id: entry.work_id, title: entry.title, cover_url: entry.cover_url ?? null,
-          content_type: entry.content_type ?? null,
-          fraction: entry.read_fraction > 0 ? entry.read_fraction : null,
-          downloaded: view === "downloaded" ? undefined : (entry.downloaded_units ?? 0) > 0,
-        }} />
-      ))}
-    </Shelf>
+    <WorkRow title={title} to={`/shelf?view=${view}`}>
+      {entries.map((entry) => <WorkCard key={entry.work_id} work={{ ...entry, fraction: entry.read_fraction }} />)}
+    </WorkRow>
   );
-}
-
-function buildHeroSlides(data: HomeResponse, t: (key: StringKey) => string): HeroSlide[] {
-  const slides: HeroSlide[] = [];
-  const { hero } = data;
-  if (hero) {
-    const label = hero.reason === "continue_reading" ? t("home.continue")
-      : hero.reason === "pinned" ? t("home.pinned") : t("home.discovery");
-    slides.push({
-      work_id: hero.work_id,
-      title: hero.title,
-      cover_url: hero.cover_url,
-      description: hero.description,
-      content_type: hero.content_type,
-      label,
-      fraction: data.continue_reading.find((cr) => cr.work_id === hero.work_id)?.fraction ?? null,
-    });
-  }
-  for (const item of data.continue_reading) {
-    if (slides.length >= 5) break;
-    if (slides.some((s) => s.work_id === item.work_id)) continue;
-    slides.push({
-      work_id: item.work_id,
-      title: item.title,
-      cover_url: item.cover_url,
-      content_type: item.content_type,
-      label: t("home.continue"),
-      fraction: item.fraction,
-    });
-  }
-  return slides;
 }
 
 type FirstRunState = { state?: "pending" | "completed"; storage?: unknown[] };
@@ -167,23 +119,20 @@ function SetupNotice() {
   const { data } = useResource<FirstRunState>("/api/first-run");
   if (data?.state !== "pending" || !Array.isArray(data.storage) || data.storage.length > 0) return null;
   return (
-    <div className="notice home__setup" role="status">
-      <p><strong>{t("home.setup.title")}</strong> {t("home.setup.body")}</p>
-      <Link className="button button--primary" to="/first-run">{t("home.setup.action")}</Link>
-    </div>
+    <Notice title={t("home.setup.title")} action={<LinkButton variant="primary" to="/first-run">{t("home.setup.action")}</LinkButton>}>
+      <p>{t("home.setup.body")}</p>
+    </Notice>
   );
 }
 
 function EmptyLibrary() {
   const { t } = useI18n();
   return (
-    <section className="empty home__empty">
-      <h2 className="empty__title display">{t("home.empty.title")}</h2>
-      <p className="empty__body">{t("home.empty.body")}</p>
-      <div className="empty__actions">
-        <Link className="button button--primary" to="/search">{t("home.empty.search")}</Link>
-        <Link className="button" to="/settings/storage">{t("home.empty.import")}</Link>
-      </div>
-    </section>
+    <Empty title={t("home.empty.title")} action={<>
+      <LinkButton variant="primary" to="/discover">{t("home.empty.search")}</LinkButton>
+      <LinkButton to="/settings/storage">{t("home.empty.import")}</LinkButton>
+    </>}>
+      {t("home.empty.body")}
+    </Empty>
   );
 }

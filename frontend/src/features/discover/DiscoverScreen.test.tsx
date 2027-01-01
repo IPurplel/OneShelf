@@ -52,7 +52,7 @@ describe("Discover", () => {
     const user = userEvent.setup();
     renderWithProviders(<DiscoverScreen />);
 
-    const list = await screen.findByRole("list", { name: "3asq · Latest" });
+    const list = await screen.findByRole("list", { name: "Latest from 3asq" });
     expect(within(list).getByText("Alpha")).toBeInTheDocument();
     expect(within(list).getByText("On your shelf")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Load more" }));

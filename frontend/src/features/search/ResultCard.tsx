@@ -5,11 +5,12 @@ import { useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import type { Provenance, ResultWork } from "@/api/types";
 import { useResource } from "@/api/useApi";
-import { Drawer } from "@/components/Drawer";
-import { Icon } from "@/components/Icon";
-import { WorkCard } from "@/components/WorkCard";
+import { Sheet } from "@/components/Sheet";
+import { IconButton } from "@/components/Button";
+import { useCardLine, WorkCard } from "@/components/WorkCard";
 import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
+import "./search.css";
 
 type Downloaded = { work_id: string; track_id: string; queued: number; batch_ids: string[] };
 type Opened = { listing_id: string; work_id: string; track_id: string; details: string; catalog: string;
@@ -23,8 +24,13 @@ type Opened = { listing_id: string; work_id: string; track_id: string; details: 
  * Work with that source's track selected. When several sources offered it, they choose which; OneShelf never
  * picks a source or language for them because it happened to be listed first.
  */
-export function ResultCard({ result, size }: { result: ResultWork; size?: "compact" | "standard" | "detailed" }) {
+export function ResultCard({ result, note }: {
+  result: ResultWork;
+  /** Says more than what it is: that it is on the shelf already, say. */
+  note?: string;
+}) {
   const { t, tn, errorText } = useI18n();
+  const cardLine = useCardLine();
   const navigate = useNavigate();
   // "open" picks the listing to open; "download" the one to keep, when several sources offer the result.
   const [choosing, setChoosing] = useState<"open" | "download" | null>(null);
@@ -93,33 +99,30 @@ export function ResultCard({ result, size }: { result: ResultWork; size?: "compa
     else if (listings.length > 1) setChoosing("open");
   };
 
-  if (listings.length === 0) return <WorkCard work={result} size={size} />;
+  if (listings.length === 0) return <WorkCard work={result} line={note} />;
 
+  const sources = new Set(listings.map((p) => p.source_id)).size;
+  const what = cardLine(result);
   return (
     <div className="resultcard">
-      <WorkCard work={{ ...result, work_id: null, source_count: new Set(listings.map((p) => p.source_id)).size }}
-                size={size} onOpen={onOpen} busy={busy} problem={problem}
+      <WorkCard work={{ ...result, work_id: null }} onOpen={onOpen} busy={busy} problem={problem}
+                line={note ?? (sources > 1 ? t("card.and", { first: what, second: tn("work.sources", sources) }) : what)}
                 status={downloading ? t("search.download.preparing")
                   : queued === null ? null : queued > 0 ? tn("search.download.queued", queued)
                   : t("search.download.none", { title: result.title })} />
       {keepable.length > 0 && (
-        // Beside the card, never inside it: the card is itself a button that opens the result.
-        <button type="button" className="resultcard__download" onClick={onDownload} disabled={downloading}
-                aria-busy={downloading || undefined} aria-label={t("search.download.aria", { title: result.title })}
-                title={t("search.download.action")}>
-          {/* The icon turns to a check once the download is queued: the tap was heard, and it worked. */}
-          <span className="resultcard__icon" key={queued !== null && queued > 0 ? "done" : "idle"}>
-            <Icon name={queued !== null && queued > 0 ? "check" : "downloads"} size={18} />
-          </span>
-        </button>
+        // Beside the card, never inside it: the card is itself a button that opens the result. The icon turns to a
+        // check once the download is queued: the tap was heard, and it worked.
+        <IconButton icon={queued !== null && queued > 0 ? "check" : "downloads"} size={20} className="resultcard__download"
+                    label={t("search.download.aria", { title: result.title })} busy={downloading} onClick={onDownload} />
       )}
       {choosing !== null && createPortal(
-        <Drawer title={t(choosing === "download" ? "search.download.choose" : "search.open.choose", { title: result.title })}
+        <Sheet title={t(choosing === "download" ? "search.download.choose" : "search.open.choose", { title: result.title })}
                 onClose={() => setChoosing(null)}>
           <SourceChoice listings={choosing === "download" ? keepable : listings}
                         help={choosing === "download" ? t("search.download.help") : undefined}
                         onChoose={(listing) => void (choosing === "download" ? download(listing) : open(listing))} />
-        </Drawer>, document.body
+        </Sheet>, document.body
       )}
     </div>
   );

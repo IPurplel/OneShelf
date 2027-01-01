@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { api } from "@/api/client";
-import { Drawer } from "@/components/Drawer";
+import { Sheet } from "@/components/Sheet";
 import { useI18n } from "@/i18n/i18n";
 import type { Collection } from "./shelves";
 
@@ -59,7 +59,7 @@ export function ShelvesPicker({ workId, title, onClose }: { workId: string; titl
   };
 
   return createPortal(
-    <Drawer title={t("shelves.pickTitle", { title })} onClose={onClose}>
+    <Sheet title={t("shelves.pickTitle", { title })} onClose={onClose}>
       <p className="cards__meta">{t("shelves.pickHelp")}</p>
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
       {shelves !== null && (
@@ -80,5 +80,5 @@ export function ShelvesPicker({ workId, title, onClose }: { workId: string; titl
                value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
         <button type="submit" className="button">{t("shelves.createAndAdd")}</button>
       </form>
-    </Drawer>, document.body);
+    </Sheet>, document.body);
 }

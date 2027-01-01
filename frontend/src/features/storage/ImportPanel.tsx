@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { ApiError, api } from "@/api/client";
+import { ApiError, api, apiFetch } from "@/api/client";
 import { useI18n } from "@/i18n/i18n";
 import { FilePicker } from "@/components/FilePicker";
 import { apiErrorText } from "@/i18n/apiErrors";
@@ -52,7 +52,7 @@ export function ImportPanel() {
     setDoneWorkId(null);
     setTitleTouched(false);
     try {
-      const response = await fetch(`/api/import/uploads?filename=${encodeURIComponent(file.name)}`, {
+      const response = await apiFetch(`/api/import/uploads?filename=${encodeURIComponent(file.name)}`, {
         method: "POST", credentials: "same-origin", body: file,
         headers: { "Content-Type": "application/octet-stream" },
       });
@@ -106,7 +106,7 @@ export function ImportPanel() {
 
   return (
     <section className="paper">
-      <h2 className="display">{t("import.title")}</h2>
+      <h2>{t("import.title")}</h2>
       <p className="firstrun__lede">{t("import.help")}</p>
 
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}

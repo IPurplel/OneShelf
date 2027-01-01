@@ -62,7 +62,7 @@ export function WorkNotes({ workId }: { workId: string }) {
 
   return (
     <section className="notes__section" aria-label={t("notes.title")}>
-      <h3 className="display">{t("notes.title")}</h3>
+      <h3>{t("notes.title")}</h3>
 
       <div className="rating__stars" role="radiogroup" aria-label={t("rating.title")}>
         {Array.from({ length: 10 }, (_, i) => i + 1).map((star) => (

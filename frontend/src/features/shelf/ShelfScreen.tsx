@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 import { useResource } from "@/api/useApi";
 import { Icon } from "@/components/Icon";
+import { LinkButton } from "@/components/Button";
+import { Empty } from "@/components/Empty";
 import { ModalSurface } from "@/components/ModalSurface";
-import { LoadingState } from "@/components/LoadingState";
+import { ViewPicker, WorkGrid, WorkGridSkeleton } from "@/components/WorkGrid";
+import { useWorkView } from "@/lib/workView";
+
 import type { ShelfEntry, ShelfResponse } from "@/api/types";
-import { WorkCard, type CardWork } from "@/components/WorkCard";
-import { ShelfCase } from "@/components/ShelfCase";
-import { useShelfColumns } from "./useShelfColumns";
+import { useCardLine, WorkCard, type CardWork } from "@/components/WorkCard";
 import { RemoveFromShelf } from "./RemoveFromShelf";
 import type { RemovalSummary } from "./RemoveFromShelf";
 import { api } from "@/api/client";
@@ -20,6 +22,7 @@ import { TagsDrawer } from "./TagsDrawer";
 import { type Deleted, useFileDeletion } from "@/features/files/useFileDeletion";
 import { bytes, isolate } from "@/lib/format";
 import { MyShelves } from "./MyShelves";
+import "./shelf.css";
 
 const VIEWS: { id: string; labelKey: StringKey }[] = [
   { id: "all", labelKey: "shelf.view.all" },
@@ -37,16 +40,15 @@ const VIEWS: { id: string; labelKey: StringKey }[] = [
  */
 export function ShelfScreen() {
   const { t, language, tn, errorText } = useI18n();
-  const { ref: shelfRef, columns } = useShelfColumns();
+  const cardLine = useCardLine();
   // The view lives in the address, so "Downloaded" can be linked to and survives a reload.
   const [params, setParams] = useSearchParams();
   const requested = params.get("view");
   const view = VIEWS.some((candidate) => candidate.id === requested) ? requested! : "all";
   const setView = (next: string) => setParams(next === "all" ? {} : { view: next }, { replace: true });
   const [query, setQuery] = useState("");
-  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [layout, setLayout] = useWorkView();
   const [sort, setSort] = useState<"added" | "title" | "last_read" | "progress" | "size">("added");
-  const [managing, setManaging] = useState<{ work_id: string; title: string } | null>(null);
   const [removing, setRemoving] = useState<{ summary: RemovalSummary; title: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -102,6 +104,13 @@ export function ShelfScreen() {
     setSelected(new Set());
   }, []);
 
+  /** How far along it is; on Downloaded, where the question is room, also what it takes. */
+  const lineOf = (entry: ShelfEntry) => {
+    const what = cardLine(cardWork(entry));
+    const kept = activeView === "downloaded" && (entry.downloaded_units ?? 0) > 0 ? isolate(bytes(entry.total_bytes)) : "";
+    return what && kept ? t("card.and", { first: what, second: kept }) : what || kept;
+  };
+
   const deletion = useFileDeletion(() => { exitBatch(); reload(); });
   const offline = entries.filter((entry) => (entry.downloaded_units ?? 0) > 0);
   const offlineBytes = offline.reduce((sum, entry) => sum + entry.total_bytes, 0);
@@ -139,7 +148,6 @@ export function ShelfScreen() {
   /** The same removal a work's own page offers, from a row, with the same facts and the same words. */
   const startRemoval = async (work_id: string, title: string) => {
     setProblem(null);
-    setManaging(null);
     try {
       const summary = await api.get<RemovalSummary>(`/api/shelf/${work_id}/removal-summary`);
       if (summary.files === 0 && !summary.has_progress) {
@@ -171,9 +179,9 @@ export function ShelfScreen() {
       <MyShelves />
 
       <div className="toolbar">
-        <div className="toolbar__tabs toolbar__tabs--scroll" role="tablist" aria-label={t("shelf.views")} onKeyDown={handleTabKeys}>
+        <div className="tabs" role="tablist" aria-label={t("shelf.views")} onKeyDown={handleTabKeys}>
           {VIEWS.map((candidate) => (
-            <button key={candidate.id} type="button" role="tab" className="chip"
+            <button key={candidate.id} type="button" role="tab" className="tabs__tab"
                     id={`shelf-tab-${candidate.id}`} aria-controls="shelf-tabpanel"
                     aria-selected={activeView === candidate.id}
                     tabIndex={activeView === candidate.id ? 0 : -1}
@@ -193,16 +201,9 @@ export function ShelfScreen() {
             <option value="progress">{t("shelf.sort.progress")}</option>
             <option value="size">{t("shelf.sort.size")}</option>
           </select>
-          <button type="button" className="iconbutton" aria-pressed={layout === "grid"}
-                  onClick={() => setLayout("grid")} aria-label={t("shelf.layout.grid")}>
-            <Icon name="grid" size={18} />
-          </button>
-          <button type="button" className="iconbutton" aria-pressed={layout === "list"}
-                  onClick={() => setLayout("list")} aria-label={t("shelf.layout.list")}>
-            <Icon name="list" size={18} />
-          </button>
+          <ViewPicker view={layout} onChange={setLayout} />
           <button type="button" className="chip" onClick={() => setTagsOpen(true)}>
-            <Icon name="tag" size={14} /> {t("tags.title")}
+            <Icon name="tag" size={18} />{t("tags.title")}
           </button>
           {!selecting && entries.length > 0 && (
             <button type="button" className="chip" onClick={() => setSelecting(true)}>
@@ -250,97 +251,30 @@ export function ShelfScreen() {
         <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
       {/* Only the first load shows a placeholder; a live refresh keeps the shelf where it is. */}
-      {loading && data === null && <LoadingState variant={layout === "list" ? "rows" : "shelf"} />}
+      {loading && data === null && <WorkGridSkeleton view={layout} />}
 
       <div role="tabpanel" id="shelf-tabpanel" aria-labelledby={`shelf-tab-${activeView}`} tabIndex={0}>
-      <section ref={shelfRef} className="shelfview" role="region" aria-label={t("shelf.title")} data-layout={layout}>
-        {entries.length === 0 && data !== null && !loading && <div className="empty shelfview__empty">
-          <p className="empty__body">{t(searchTerm ? "shelf.searchEmpty" : "shelf.empty")}</p>
-          {!searchTerm && activeView === "all" &&
-            <Link className="button button--primary" to="/search">{t("home.empty.search")}</Link>}
-          {!searchTerm && activeView === "downloaded" &&
-            <Link className="button button--primary" to="/downloads">{t("nav.downloads")}</Link>}
-        </div>}
-        {layout === "list" ? (
-          <div className="shelfview__list">
-            {entries.map((entry) => (
-              <div key={entry.work_id} className={`shelfview__row${selecting && selected.has(entry.work_id) ? " is-selected" : ""}`}>
-                {selecting && (
-                  <input type="checkbox" className="shelfview__check" checked={selected.has(entry.work_id)}
-                         aria-label={t("shelf.batch.toggle", { title: entry.title })}
-                         onChange={() => toggleSelect(entry.work_id)} />
-                )}
-                <WorkCard size="detailed" work={cardWork(entry)} />
-                {/* The facts a list is for: when you last read it and what it takes on this device. */}
-                <span className="shelfview__facts">
-                  {entry.last_read_at && (
-                    <time dateTime={entry.last_read_at}>
-                      {new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(new Date(entry.last_read_at))}
-                    </time>
-                  )}
-                  {(entry.downloaded_units ?? 0) > 0 && <bdi>{bytes(entry.total_bytes)}</bdi>}
-                </span>
-                {!selecting && <ManageButton entry={entry} onOpen={setManaging} />}
-              </div>
-            ))}
-          </div>
-        ) : (
-          /* The shelf motif belongs here too (§32.9): works stand in rows on their own ledges. */
-          chunk(entries, columns).map((row, rowIndex) => (
-            <ShelfCase key={row[0]?.work_id ?? rowIndex} wrap>
-              {row.map((entry) => (
-                selecting ? (
-                  /* While choosing, the whole card is the checkbox's label: one tap is one toggle, and the card
-                     does not open the work underneath. */
-                  <label key={entry.work_id} data-selecting="true"
-                         className={`shelfview__selectable${selected.has(entry.work_id) ? " is-selected" : ""}`}>
-                    <input type="checkbox" className="shelfview__check shelfview__check--grid" checked={selected.has(entry.work_id)}
-                           aria-label={t("shelf.batch.toggle", { title: entry.title })}
-                           onChange={() => toggleSelect(entry.work_id)} />
-                    <WorkCard work={cardWork(entry)} />
-                  </label>
-                ) : (
-                <div key={entry.work_id} className="shelfview__selectable">
-                  <WorkCard work={cardWork(entry)} />
-                  {/* On the Downloaded view each cover carries its own quick delete; elsewhere it stays a book. */}
-                  {activeView === "downloaded" && (entry.downloaded_units ?? 0) > 0 && (
-                    <button type="button" className="files__quick" title={t("files.delete.workAction")}
-                            aria-label={t("files.delete.aria", { title: entry.title })}
-                            onClick={() => askDeleteWork(entry)}>
-                      <Icon name="trash" size={17} />
-                    </button>
-                  )}
-                </div>
-                )
-              ))}
-            </ShelfCase>
-          ))
+        {entries.length === 0 && data !== null && !loading && (
+          <Empty title={t(searchTerm ? "shelf.searchEmpty" : "shelf.empty")}
+                 action={searchTerm ? undefined
+                   : activeView === "all" ? <LinkButton variant="primary" to="/discover">{t("home.empty.search")}</LinkButton>
+                   : activeView === "downloaded" ? <LinkButton variant="primary" to="/downloads">{t("nav.downloads")}</LinkButton> : undefined} />
         )}
-      </section>
+        {entries.length > 0 && (
+          <WorkGrid view={layout} label={t("shelf.title")}>
+            {entries.map((entry) => (
+              <WorkCard key={entry.work_id} work={cardWork(entry)} line={lineOf(entry)}
+                        chosen={selected.has(entry.work_id)}
+                        onChoose={selecting ? () => toggleSelect(entry.work_id) : undefined}
+                        menu={[
+                          ...((entry.downloaded_units ?? 0) > 0
+                            ? [{ label: t("files.delete.workAction"), icon: "trash", onSelect: () => askDeleteWork(entry) } as const] : []),
+                          { label: t("shelf.remove.action"), icon: "close", onSelect: () => void startRemoval(entry.work_id, entry.title) },
+                        ]} />
+            ))}
+          </WorkGrid>
+        )}
       </div>
-
-      {managing !== null && (
-        <ModalSurface className="confirm" title={t("shelf.manage.title", { title: managing.title })}
-                      onClose={() => setManaging(null)}>
-          <h2 className="display">{managing.title}</h2>
-          <div className="confirm__actions">
-            <button type="button" className="button" onClick={() => setManaging(null)}>{t("common.cancel")}</button>
-            {offline.some((entry) => entry.work_id === managing.work_id) && (
-              <button type="button" className="button" onClick={() => {
-                const entry = offline.find((candidate) => candidate.work_id === managing.work_id)!;
-                setManaging(null);
-                askDeleteWork(entry);
-              }}>
-                {t("files.delete.workAction")}
-              </button>
-            )}
-            <button type="button" className="button"
-                    onClick={() => void startRemoval(managing.work_id, managing.title)}>
-              {t("shelf.remove.action")}
-            </button>
-          </div>
-        </ModalSurface>
-      )}
 
       {deletion.dialog}
 
@@ -352,10 +286,10 @@ export function ShelfScreen() {
       )}
 
       {batchRemoveConfirm && (
-        <ModalSurface className="confirm" title={t("shelf.batch.removeTitle", { count: selected.size })}
+        <ModalSurface className="dialog" title={t("shelf.batch.removeTitle", { count: selected.size })}
                       onClose={() => setBatchRemoveConfirm(false)}>
-          <p className="confirm__body">{t("shelf.batch.removeBody", { count: selected.size })}</p>
-          <div className="confirm__actions">
+          <p className="dialog__body">{t("shelf.batch.removeBody", { count: selected.size })}</p>
+          <div className="dialog__actions">
             <button type="button" className="button" onClick={() => setBatchRemoveConfirm(false)}>{t("common.cancel")}</button>
             <button type="button" className="button button--danger" disabled={batchBusy}
                     onClick={() => { setBatchRemoveConfirm(false); void batchAction("remove"); }}>
@@ -370,37 +304,6 @@ export function ShelfScreen() {
   );
 }
 
-/** A row's own actions live behind one control, so the shelf keeps looking like a shelf (§32.9). */
-function ManageButton({ entry, onOpen }: {
-  entry: { work_id: string; title: string };
-  onOpen: (work: { work_id: string; title: string }) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <button type="button" className="iconbutton shelfview__manage" title={t("shelf.manage", { title: entry.title })}
-            aria-label={t("shelf.manage", { title: entry.title })}
-            onClick={() => onOpen({ work_id: entry.work_id, title: entry.title })}>
-      <Icon name="more" size={20} />
-    </button>
-  );
-}
-
-
-/** What a shelf card can say at a glance: the kind of work, how far along, and whether it is on this device. */
 function cardWork(entry: ShelfEntry): CardWork {
-  return {
-    work_id: entry.work_id,
-    title: entry.title,
-    cover_url: entry.cover_url ?? null,
-    content_type: entry.content_type ?? null,
-    fraction: entry.read_fraction > 0 ? entry.read_fraction : null,
-    downloaded: (entry.downloaded_units ?? 0) > 0,
-    downloadedSize: (entry.downloaded_units ?? 0) > 0 ? entry.total_bytes : undefined,
-  };
-}
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const rows: T[][] = [];
-  for (let index = 0; index < items.length; index += size) rows.push(items.slice(index, index + size));
-  return rows;
+  return { work_id: entry.work_id, title: entry.title, cover_url: entry.cover_url, content_type: entry.content_type, fraction: entry.read_fraction };
 }

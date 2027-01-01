@@ -243,12 +243,14 @@ describe("Work Details", () => {
     renderWithProviders(<WorkScreen workId="w1" />, { language });
     const tabs = within(await screen.findByRole("tablist")).getAllByRole("tab");
     tabs[0]!.focus();
-    await user.keyboard("{ArrowRight}");
+    // The arrow goes where it points: the second tab is to the left when the page is written from the right.
+    const [on, back] = language === "ar" ? ["{ArrowLeft}", "{ArrowRight}"] : ["{ArrowRight}", "{ArrowLeft}"];
+    await user.keyboard(on);
     expect(tabs[1]).toHaveFocus();
     expect(tabs[1]).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Home}");
     expect(tabs[0]).toHaveFocus();
-    await user.keyboard("{ArrowLeft}");
+    await user.keyboard(back);
     expect(tabs[2]).toHaveFocus();
     await user.keyboard("{End}");
     expect(tabs[2]).toHaveAttribute("tabindex", "0");

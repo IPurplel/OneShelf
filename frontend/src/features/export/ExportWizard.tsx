@@ -8,6 +8,7 @@ import type { WorkDetails } from "@/api/types";
 import { useI18n } from "@/i18n/i18n";
 import type { StringKey } from "@/i18n/strings";
 import { bytes } from "@/lib/format";
+import "./export.css";
 
 type Step = "content" | "format" | "destination" | "review";
 type MissingPolicy = "export_downloaded_only" | "download_missing_then_export";
@@ -116,8 +117,8 @@ export function ExportWizard({ workId, trackId, onClose }: { workId: string; tra
   };
 
   return (
-    <ModalSurface className="confirm confirm--wide" title={t("export.title")} onClose={onClose}>
-      <h2 className="display">{t("export.title")}</h2>
+    <ModalSurface className="dialog dialog--wide" title={t("export.title")} onClose={onClose}>
+      <h2>{t("export.title")}</h2>
       <ol className="wizard__steps">
         {(["content", "format", "destination", "review"] as Step[]).map((candidate) => (
           <li key={candidate} aria-current={step === candidate ? "step" : undefined}>
@@ -218,7 +219,7 @@ export function ExportWizard({ workId, trackId, onClose }: { workId: string; tra
         </p>
       )}
 
-      <div className="confirm__actions">
+      <div className="dialog__actions">
         <button type="button" className="button" onClick={onClose}>
           {report === null ? t("common.cancel") : t("export.close")}
         </button>

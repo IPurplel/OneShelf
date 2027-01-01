@@ -26,7 +26,7 @@ export function SourceSettingsPanel() {
 
   return (
     <section className="paper">
-      <h2 className="display">{t("settings.sources")}</h2>
+      <h2>{t("settings.sources")}</h2>
       <p className="firstrun__lede">{t("settings.sources.help")}</p>
       {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
         <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
@@ -36,7 +36,7 @@ export function SourceSettingsPanel() {
       <ul className="cards">
         {sources.map((source) => (
           <li key={source.id} className="cards__row">
-            <span className="cards__name display" dir="auto">{source.name}</span>
+            <span className="cards__name" dir="auto">{source.name}</span>
             <span className="cards__meta">{source.capabilities.map(value => capabilityLabel(value, t)).join(" · ")}</span>
             <span className={`cards__state cards__state--${source.state}`}>
               {t(`sources.state.${source.state}` as StringKey)}

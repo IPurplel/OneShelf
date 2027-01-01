@@ -1,18 +1,17 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import * as m from "motion/react-m";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
 import { useI18n } from "@/i18n/i18n";
 import { useLive } from "@/app/live";
-import { TRANSITION_EASE, useReducedMotion } from "@/lib/motion";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { LoadingState } from "@/components/LoadingState";
+import { Skeleton } from "@/components/Skeleton";
 import { readerLink } from "@/features/reader/links";
 import { Icon } from "@/components/Icon";
 import { type Deleted, useFileDeletion } from "@/features/files/useFileDeletion";
 import type { StringKey } from "@/i18n/strings";
+import "./downloads.css";
 
 type Batch = {
   batch_id: string;
@@ -91,7 +90,6 @@ export function DownloadsScreen() {
   };
 
   const batches = data?.batches ?? [];
-  const reduced = useReducedMotion();
 
   return (
     <section className="screen">
@@ -109,7 +107,7 @@ export function DownloadsScreen() {
       {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
         <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {loading && data === null && <LoadingState variant="rows" />}
+      {loading && data === null && <Skeleton shape="rows" />}
 
       {data !== null && !loading && batches.length === 0 && <div className="empty">
         <p className="empty__body">{t("downloads.empty")}</p>
@@ -124,18 +122,14 @@ export function DownloadsScreen() {
         .map((group) => (
       <section key={group.id} className="batches__group" aria-labelledby={`batches-${group.id}`}>
       {/* Every rendered group names itself, or its aria-labelledby points at an id that does not exist. */}
-      <h2 className="batches__heading display" id={`batches-${group.id}`}>{t(group.key)}</h2>
+      <h2 className="batches__heading" id={`batches-${group.id}`}>{t(group.key)}</h2>
       <ul className="batches">
-        {group.items.map((batch, index) => {
+        {group.items.map((batch) => {
           const processed = batch.completed + batch.failed + batch.canceled + batch.skipped;
           const total = processed + batch.pending;
           const name = batchName(batch);
           return (
-          <m.li key={batch.batch_id} className="batches__row"
-            initial={reduced ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...TRANSITION_EASE, delay: Math.min(index * 0.05, 0.2) }}
-          >
+          <li key={batch.batch_id} className="batches__row">
             {name && (
               <span className="batches__title" dir="auto">
                 {batch.works?.[0] && batch.works.length === 1
@@ -192,7 +186,7 @@ export function DownloadsScreen() {
               )}
             </span>
             {expanded === batch.batch_id && <BatchDetails batch={batch} />}
-          </m.li>
+          </li>
           );
         })}
       </ul>
@@ -220,7 +214,7 @@ function BatchDetails({ batch }: { batch: Batch }) {
   const deletion = useFileDeletion(reload);
   const bytes = (value: number) => new Intl.NumberFormat(language, { style: "unit", unit: "byte", unitDisplay: "narrow" }).format(value);
   return <div className="batches__detail" id={`batch-details-${batch.batch_id}`}>
-    {loading && data === null && <LoadingState />}
+    {loading && data === null && <Skeleton />}
     {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
       <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
     {data?.jobs.length === 0 && <p className="cards__meta">{t("downloads.noJobs")}</p>}

@@ -83,7 +83,7 @@ export function GoalsCard() {
             <>
               <p className="goals__figure">{tn("goals.finishedNoGoal", books.finished, { year: books.year })}</p>
               <p className="goals__note">{t("goals.noGoal")}</p>
-              <button type="button" className="chip chip--accent" onClick={startEditing}>{t("goals.set")}</button>
+              <button type="button" className="button button--primary" onClick={startEditing}>{t("goals.set")}</button>
             </>
           )}
         </div>

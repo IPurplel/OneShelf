@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
-import * as m from "motion/react-m";
 
+import { usePageTitle } from "@/app/pageTitle";
 import { ApiError, api } from "@/api/client";
 import { CoverPlaceholder } from "@/components/CoverPlaceholder";
-import { LoadingState } from "@/components/LoadingState";
+import { Skeleton } from "@/components/Skeleton";
 import { useResource } from "@/api/useApi";
 import type { Track, Unit, WorkDetails } from "@/api/types";
 import { useI18n } from "@/i18n/i18n";
 import type { StringKey } from "@/i18n/strings";
 import { handleTabKeys } from "@/components/tabKeyboard";
 import { languageName } from "@/i18n/language";
-import { TRANSITION_EASE, useReducedMotion } from "@/lib/motion";
 import { ExportWizard } from "@/features/export/ExportWizard";
 import { ModalSurface } from "@/components/ModalSurface";
 import { RemoveFromShelf } from "@/features/shelf/RemoveFromShelf";
@@ -30,6 +29,7 @@ import { ShelvesPicker } from "@/features/shelf/ShelvesPicker";
 import { Icon } from "@/components/Icon";
 import { useLive } from "@/app/live";
 import { type Deleted, useFileDeletion } from "@/features/files/useFileDeletion";
+import "./work.css";
 
 type Tab = "read" | "details" | "sources";
 type CatalogAttempt = { trackId: string; status: string; reason: string | null };
@@ -79,6 +79,7 @@ export function WorkScreen({ workId }: { workId?: string }) {
   useEffect(() => { preloadReader(); }, []);
   const { data, error, reload } = useResource<WorkDetails>(`/api/works/${id}`,
     trackId ? { track_id: trackId } : undefined);
+  usePageTitle(data?.work.title);
   // Chapters turn "Downloaded" as they finish. A batch sends many job events, so they are gathered into one re-read.
   const refreshSoon = useRef<ReturnType<typeof setTimeout> | null>(null);
   useLive(["download.job", "shelf.changed", "work.changed"], () => {
@@ -87,7 +88,6 @@ export function WorkScreen({ workId }: { workId?: string }) {
   });
   useEffect(() => () => { if (refreshSoon.current !== null) clearTimeout(refreshSoon.current); }, []);
   const [problem, setProblem] = useState<string | null>(null);
-  const reduced = useReducedMotion();
   const location = useLocation();
   const alreadyChecked = useRef(new Set<string>());
   const openedAttempt = (location.state as { catalogAttempt?: CatalogAttempt } | null)?.catalogAttempt ?? null;
@@ -159,7 +159,7 @@ export function WorkScreen({ workId }: { workId?: string }) {
     );
   }
   if (data === null) {
-    return <section className="screen"><LoadingState /></section>;
+    return <section className="screen"><Skeleton /></section>;
   }
   if (trackId !== null && data.selected_track_id !== trackId) {
     return <section className="screen">
@@ -278,14 +278,10 @@ export function WorkScreen({ workId }: { workId?: string }) {
 
   return (
     <article className="screen work">
-      <m.header className="work__header"
-        initial={reduced ? false : { opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={TRANSITION_EASE}
-      >
+      <header className="work__header">
         <WorkCover url={data.cover_url ?? null} title={work.title} />
         <div className="work__intro">
-          <h1 className="work__title display" dir="auto">{work.title}</h1>
+          <h1 className="work__title" dir="auto">{work.title}</h1>
           {work.original_title && <p className="work__original" dir="auto">{work.original_title}</p>}
           <p className="work__meta">
             {work.content_type && typeLabel(work.content_type, t) && <span>{typeLabel(work.content_type, t)}</span>}
@@ -363,8 +359,8 @@ export function WorkScreen({ workId }: { workId?: string }) {
             </label>
           )}
           {moreOpen && (
-            <ModalSurface className="confirm work__more" title={t("nav.more")} onClose={() => setMoreOpen(false)}>
-              <h2 className="display">{work.title}</h2>
+            <ModalSurface className="dialog" title={t("nav.more")} onClose={() => setMoreOpen(false)}>
+              <h2>{work.title}</h2>
               <div className="work__moreActions">
                 <button type="button" className="button" onClick={() => { setMoreOpen(false); setPickingShelves(true); }}>
                   {t("shelves.addTo")}
@@ -388,11 +384,11 @@ export function WorkScreen({ workId }: { workId?: string }) {
             <p className="work__listingOnly">{t("work.listingOnly", { source: sourceLabel(current) })}</p>
           )}
         </div>
-      </m.header>
+      </header>
 
-      <div className="toolbar__tabs work__tabs" role="tablist" aria-label={t("work.sections")} onKeyDown={handleTabKeys}>
+      <div className="tabs" role="tablist" aria-label={t("work.sections")} onKeyDown={handleTabKeys}>
         {(["read", "details", "sources"] as Tab[]).map((candidate) => (
-          <button key={candidate} type="button" role="tab" className="chip" aria-selected={tab === candidate}
+          <button key={candidate} type="button" role="tab" className="tabs__tab" aria-selected={tab === candidate}
                   tabIndex={tab === candidate ? 0 : -1}
                   id={`work-tab-${candidate}`} aria-controls="work-tabpanel"
                   onClick={() => setTab(candidate)}>
@@ -421,12 +417,12 @@ export function WorkScreen({ workId }: { workId?: string }) {
 
       {completedOffer?.workId === id && completedOffer.generation === completionRequest.current.generation
         && completed && (
-        <ModalSurface className="confirm" title={t("shelf.completed.title")}
+        <ModalSurface className="dialog" title={t("shelf.completed.title")}
                       onClose={() => setCompletedOffer(null)}>
-          <h2 className="display">{t("shelf.completed.title")}</h2>
+          <h2>{t("shelf.completed.title")}</h2>
           <p>{t("shelf.completed.body", { title: work.title })}</p>
           <p>{tn("shelf.completed.offer", completedOffer.summary.files, { size: isolate(bytes(completedOffer.summary.bytes)) })}</p>
-          <div className="confirm__actions">
+          <div className="dialog__actions">
             <button type="button" className="button button--primary" onClick={() => setCompletedOffer(null)}>
               {t("shelf.completed.keep")}
             </button>
@@ -747,7 +743,7 @@ function WorkCover({ url, title }: { url: string | null; title: string }) {
     <div className="work__cover" aria-hidden="true">
       {url && failed !== url
         ? <img {...coverSizes(coverNow(url), 180)} src={coverNow(url)} alt="" onError={() => setFailed(url)} />
-        : <CoverPlaceholder title={title} className="work__blank" />}
+        : <CoverPlaceholder title={title} />}
     </div>
   );
 }

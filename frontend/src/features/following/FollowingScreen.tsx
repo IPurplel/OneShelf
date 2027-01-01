@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import * as m from "motion/react-m";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
@@ -8,8 +7,8 @@ import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
 import { useLive } from "@/app/live";
 import { workLink } from "@/features/reader/links";
-import { TRANSITION_EASE, useReducedMotion } from "@/lib/motion";
-import { LoadingState } from "@/components/LoadingState";
+import { Skeleton } from "@/components/Skeleton";
+import "./following.css";
 
 type Follow = {
   work_id: string;
@@ -68,7 +67,7 @@ export function FollowingScreen() {
       {error !== null && <><p className="notice notice--problem" role="alert">{error === "offline" ? t("state.offline") : error}</p>
         <button type="button" className="button" onClick={reload}>{t("reader.retry")}</button></>}
       {problem !== null && <p className="notice notice--problem" role="alert">{problem}</p>}
-      {loading && data === null && <LoadingState variant="rows" />}
+      {loading && data === null && <Skeleton shape="rows" />}
 
       {data !== null && !loading && follows.length === 0 && <div className="empty">
         <p className="empty__body">{t("follow.empty")}</p>
@@ -94,16 +93,11 @@ function Section({ id, title, follows, onCheck, language, disabled }: {
   disabled: boolean;
 }) {
   const { t, tn } = useI18n();
-  const reduced = useReducedMotion();
   if (follows.length === 0) return null;
 
   return (
-    <m.section className="journal" role="region" aria-label={title}
-      initial={reduced ? false : { opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={TRANSITION_EASE}
-    >
-      <h2 className="journal__title display" id={`${id}-title`}>{title}</h2>
+    <section className="journal" role="region" aria-label={title}>
+      <h2 className="journal__title" id={`${id}-title`}>{title}</h2>
       <ul className="journal__rows">
         {follows.map((follow) => (
           <li key={`${follow.work_id}:${follow.language}`} className="journal__row">
@@ -129,7 +123,7 @@ function Section({ id, title, follows, onCheck, language, disabled }: {
           </li>
         ))}
       </ul>
-    </m.section>
+    </section>
   );
 }
 

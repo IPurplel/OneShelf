@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { api, ApiError } from "@/api/client";
 import { useResource } from "@/api/useApi";
 import { useI18n } from "@/i18n/i18n";
-import { Drawer } from "@/components/Drawer";
+import { Sheet } from "@/components/Sheet";
 
 type Tag = { id: string; name: string; color: string | null; work_count: number };
 
@@ -33,7 +33,7 @@ export function TagsDrawer({ onClose }: { onClose: () => void }) {
   }, [reload]);
 
   return (
-    <Drawer title={t("tags.title")} onClose={onClose}>
+    <Sheet title={t("tags.title")} onClose={onClose}>
       {problem && <p className="notice notice--problem">{problem}</p>}
       <ul className="drawer__units">
         {(data?.tags ?? []).map((tag) => (
@@ -60,6 +60,6 @@ export function TagsDrawer({ onClose }: { onClose: () => void }) {
       ) : (
         <button type="button" className="button" onClick={() => setCreating(true)}>{t("tags.create")}</button>
       )}
-    </Drawer>
+    </Sheet>
   );
 }

@@ -75,7 +75,7 @@ export function ReaderSettingsPanel() {
 
   return (
     <section className="paper">
-      <h2 className="display">{t("settings.reader")}</h2>
+      <h2>{t("settings.reader")}</h2>
       <p className="firstrun__lede">{t("settings.reader.help")}</p>
 
       {choice("reader.mode", "mode", MODES, reader.mode, (mode) => ({ mode }))}
