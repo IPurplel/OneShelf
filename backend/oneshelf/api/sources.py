@@ -29,6 +29,11 @@ def error(status: int, code: str, message: str, **extra) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message, **extra}}, status_code=status)
 
 
+def managers_only() -> JSONResponse:
+    """For a route everybody uses, when what was asked of it is a manager's (profiles/registry.py has the others)."""
+    return error(403, "MANAGER_REQUIRED", "Only someone who manages this OneShelf can do this.")
+
+
 SOURCE_FAILURE_DEFAULT = "The source could not answer right now. Nothing in your library changed; try again in a moment."
 # Failures where "try again in a moment" would send the reader the wrong way.
 SOURCE_FAILURES = {

@@ -1,5 +1,6 @@
 """In-app notifications and Needs Attention (Master §30, §35, §44; INV-22).
 
+A notice is one person's or the household's (ADR 0006); whether it was seen or cleared is always personal.
 One notification per logical problem (mandatory dedupe keys), Seen/Unseen kept separate from reading
 state, resolved items linger about an hour, history is bounded, and background noise never notifies.
 There are no browser notifications in v1 (§30, §49).
@@ -14,7 +15,6 @@ from datetime import UTC, datetime, timedelta
 
 from oneshelf.db.connection import transaction
 from oneshelf.domain.ids import new_id
-from oneshelf.downloads.contract import Settings
 from oneshelf.settings.defaults import DEFAULTS
 
 IMPORTANT = "important"
@@ -82,151 +82,188 @@ class NotificationService:
     def _now(self) -> str:
         return self.clock().isoformat()
 
-    def _row(self, row: sqlite3.Row) -> Notification:
+    def _row(self, row: sqlite3.Row) -> None:
         payload = json.loads(row["payload_json"] or "{}")
         return Notification(row["id"], row["dedupe_key"], row["class"], row["state"], bool(row["seen"]), row["count"],
                             payload.get("title", ""), payload.get("summary", ""), payload.get("actions", []),
                             payload.get("data", {}), row["created_at"], row["updated_at"])
+
+    def _mine(self, profile_id: str, condition: str = "1", values: tuple = ()) -> list[Notification]:
+        """What this person's list holds, newest first: their own notices and the household's, without what they
+        cleared. Only whether they saw it is asked, never whether somebody else did."""
+        rows = self.conn.execute(
+            "SELECT n.*, s.seen_at IS NOT NULL AS seen FROM notifications n LEFT JOIN notification_seen s"
+            " ON s.notification_id = n.id AND s.profile_id = ?"
+            f" WHERE (n.profile_id = ? OR n.profile_id IS NULL) AND s.cleared_at IS NULL AND ({condition})"
+            " ORDER BY n.updated_at DESC", (profile_id, profile_id, *values)).fetchall()
+        return [self._row(r) for r in rows]
 
     @staticmethod
     def should_notify(event_kind: str) -> bool:
         """Background and success noise never becomes a notification (§30.1, §30.4)."""
         return event_kind not in NEVER_NOTIFY
 
-    def notify(self, notification_class: str, *, dedupe_key: str, title: str, summary: str,
-               actions: list[str] | None = None, data: dict | None = None, accumulate: bool = True) -> Notification:
+    def notify(self, notification_class: str, *, profile_id: str | None, dedupe_key: str, title: str, summary: str,
+               actions: list[str] | None = None, data: dict | None = None, accumulate: bool = True) -> None:
+        """Tell one person, or with `profile_id=None` the household: what concerns the machine, its storage and its
+        sources. A notice that says what somebody reads is always that person's."""
         now = self._now()
         payload = json.dumps({"title": title, "summary": summary, "actions": (actions or [])[:2], "data": data or {}})
         with transaction(self.conn):
-            existing = self.conn.execute("SELECT * FROM notifications WHERE dedupe_key = ?", (dedupe_key,)).fetchone()
+            existing = self.conn.execute("SELECT id FROM notifications WHERE profile_id IS ? AND dedupe_key = ?",
+                                         (profile_id, dedupe_key)).fetchone()
             if existing is None:
                 self.conn.execute(
-                    "INSERT INTO notifications (id, dedupe_key, class, state, seen, count, payload_json, created_at,"
-                    " updated_at) VALUES (?,?,?, 'active', 0, 1, ?, ?, ?)",
-                    (new_id(), dedupe_key, notification_class, payload, now, now))
+                    "INSERT INTO notifications (id, profile_id, dedupe_key, class, state, count, payload_json,"
+                    " created_at, updated_at) VALUES (?,?,?,?, 'active', 1, ?, ?, ?)",
+                    (new_id(), profile_id, dedupe_key, notification_class, payload, now, now))
             else:
                 self.conn.execute(
                     "UPDATE notifications SET class = ?, state = 'active', count = count + ?, payload_json = ?,"
-                    " updated_at = ?, resolved_at = NULL WHERE dedupe_key = ?",
-                    (notification_class, 1 if accumulate else 0, payload, now, dedupe_key))
-        notification = self._row(self.conn.execute("SELECT * FROM notifications WHERE dedupe_key = ?",
-                                                   (dedupe_key,)).fetchone())
-        if self.events is not None:
-            self.events.publish("notifications.changed", {"dedupe_key": dedupe_key, "class": notification_class})
-        return notification
+                    " updated_at = ?, resolved_at = NULL WHERE id = ?",
+                    (notification_class, 1 if accumulate else 0, payload, now, existing["id"]))
+                # Who had cleared it from their list hears of it again, as if it were new.
+                self.conn.execute("DELETE FROM notification_seen WHERE notification_id = ? AND cleared_at IS NOT NULL",
+                                  (existing["id"],))
+        self._changed({"dedupe_key": dedupe_key, "class": notification_class}, profile_id)
 
     def resolve(self, dedupe_key: str) -> None:
+        """The problem is over, for everybody who was told of it."""
         now = self._now()
         with transaction(self.conn):
-            self.conn.execute("UPDATE notifications SET state = 'resolved', resolved_at = ?, updated_at = ?"
-                              " WHERE dedupe_key = ? AND state = 'active'", (now, now, dedupe_key))
+            told = self.conn.execute(
+                "UPDATE notifications SET state = 'resolved', resolved_at = ?, updated_at = ?"
+                " WHERE dedupe_key = ? AND state = 'active' RETURNING profile_id", (now, now, dedupe_key)).fetchall()
+        for row in told:
+            self._changed({"dedupe_key": dedupe_key, "state": "resolved"}, row["profile_id"])
+
+    def _changed(self, payload: dict, profile_id: str | None) -> None:
         if self.events is not None:
-            self.events.publish("notifications.changed", {"dedupe_key": dedupe_key, "state": "resolved"})
+            self.events.publish("notifications.changed", payload, profile_id=profile_id)
 
     # -- reads ------------------------------------------------------------------------------------
 
-    def active(self) -> list[Notification]:
+    def active(self, *, profile_id: str) -> list[Notification]:
         cutoff = (self.clock() - DEFAULTS.notifications.resolved_visible_for).isoformat()
-        rows = self.conn.execute(
-            "SELECT * FROM notifications WHERE state = 'active' OR (state = 'resolved' AND resolved_at > ?)"
-            " ORDER BY updated_at DESC", (cutoff,)).fetchall()
-        return [self._row(r) for r in rows]
+        return self._mine(profile_id, "n.state = 'active' OR (n.state = 'resolved' AND n.resolved_at > ?)", (cutoff,))
 
-    def all(self) -> list[Notification]:
-        return [self._row(r) for r in self.conn.execute("SELECT * FROM notifications ORDER BY updated_at DESC")]
+    def all(self, *, profile_id: str) -> list[Notification]:
+        return self._mine(profile_id)
 
-    def needs_attention(self) -> list[Notification]:
+    def needs_attention(self, *, profile_id: str) -> list[Notification]:
         """A filtered shortcut over unresolved actionable problems (§32.2, §44)."""
-        return [n for n in self.active()
+        return [n for n in self.active(profile_id=profile_id)
                 if n.state == "active" and n.dedupe_key.startswith(ATTENTION_PREFIXES)]
 
     # -- seen / cleanup ----------------------------------------------------------------------------
 
-    def mark_all_seen(self) -> int:
+    def mark_all_seen(self, *, profile_id: str) -> int:
         with transaction(self.conn):
-            cursor = self.conn.execute("UPDATE notifications SET seen = 1, updated_at = ? WHERE seen = 0", (self._now(),))
+            cursor = self.conn.execute(
+                "INSERT INTO notification_seen (profile_id, notification_id, seen_at)"
+                " SELECT ?, id, ? FROM notifications WHERE profile_id = ? OR profile_id IS NULL"
+                " ON CONFLICT (profile_id, notification_id) DO NOTHING", (profile_id, self._now(), profile_id))
         return cursor.rowcount
 
-    def clear_seen(self) -> int:
+    def clear_seen(self, *, profile_id: str) -> int:
+        """Empty this person's list of what they have seen. The household's notice goes once nobody's list has it."""
         with transaction(self.conn):
-            cursor = self.conn.execute("DELETE FROM notifications WHERE seen = 1")
-        return cursor.rowcount
-
-    def cleanup(self) -> int:
-        """Bounded history: 30 days or 500 entries, whichever comes first (§30.15, §42)."""
-        cutoff = (self.clock() - DEFAULTS.notifications.history_max_age).isoformat()
-        with transaction(self.conn):
-            removed = self.conn.execute("DELETE FROM notifications WHERE updated_at < ?", (cutoff,)).rowcount
+            removed = self.conn.execute(
+                "DELETE FROM notifications WHERE profile_id = ? AND id IN"
+                " (SELECT notification_id FROM notification_seen WHERE profile_id = ?)",
+                (profile_id, profile_id)).rowcount
             removed += self.conn.execute(
-                "DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY updated_at DESC"
-                " LIMIT ?)", (DEFAULTS.notifications.history_max_entries,)).rowcount
+                "UPDATE notification_seen SET cleared_at = ? WHERE profile_id = ? AND cleared_at IS NULL",
+                (self._now(), profile_id)).rowcount
+            self.conn.execute(
+                "DELETE FROM notifications WHERE profile_id IS NULL AND NOT EXISTS (SELECT 1 FROM profiles p"
+                " WHERE NOT EXISTS (SELECT 1 FROM notification_seen s WHERE s.notification_id = notifications.id"
+                " AND s.profile_id = p.id AND s.cleared_at IS NOT NULL))")
+        return removed
+
+    def cleanup(self, *, profile_id: str) -> int:
+        """Bounded history: 30 days or 500 entries, whichever comes first (§30.15, §42), for this person's notices
+        and for the household's. Nobody else's are touched."""
+        cutoff = (self.clock() - DEFAULTS.notifications.history_max_age).isoformat()
+        removed = 0
+        with transaction(self.conn):
+            for owner in (profile_id, None):
+                removed += self.conn.execute("DELETE FROM notifications WHERE profile_id IS ? AND updated_at < ?",
+                                             (owner, cutoff)).rowcount
+                removed += self.conn.execute(
+                    "DELETE FROM notifications WHERE profile_id IS ? AND id NOT IN (SELECT id FROM notifications"
+                    " WHERE profile_id IS ? ORDER BY updated_at DESC LIMIT ?)",
+                    (owner, owner, DEFAULTS.notifications.history_max_entries)).rowcount
         return removed
 
     # -- typed helpers -----------------------------------------------------------------------------
 
-    def new_releases(self, work_id: str, work_title: str, units: list[dict]) -> Notification:
-        return self.notify(IMPORTANT, dedupe_key=f"new-release:{work_id}", title=work_title,
-                           summary=_format_releases(units), actions=["view_releases"],
-                           data={"work_id": work_id, "units": units}, accumulate=False)
+    def new_releases(self, work_id: str, work_title: str, units: list[dict], *, profile_id: str) -> None:
+        self.notify(IMPORTANT, profile_id=profile_id, dedupe_key=f"new-release:{work_id}", title=work_title,
+                    summary=_format_releases(units), actions=["view_releases"],
+                    data={"work_id": work_id, "units": units}, accumulate=False)
 
-    def download_failed(self, unit_id: str, unit_title: str, *, category: str, work_id: str | None = None,
-                        work_title: str | None = None, track_id: str | None = None,
-                        source_id: str | None = None) -> Notification:
+    def download_failed(self, unit_id: str, unit_title: str, *, profile_id: str | None, category: str,
+                        work_id: str | None = None, work_title: str | None = None, track_id: str | None = None,
+                        source_id: str | None = None) -> None:
         """Which chapter of which work, what went wrong in words, and the ids Open and Retry need (§30.4)."""
         title = f"{unit_title} · {work_title}" if work_title else unit_title
-        return self.notify(IMPORTANT, dedupe_key=f"download-failed:{unit_id}", title=title,
-                           summary=DOWNLOAD_FAILURE_SUMMARIES.get(category, DOWNLOAD_FAILURE_DEFAULT),
-                           actions=["retry", "view"],
-                           data={"reading_unit_id": unit_id, "unit_id": unit_id, "work_id": work_id,
-                                 "track_id": track_id, "source_id": source_id, "category": category})
+        self.notify(IMPORTANT, profile_id=profile_id, dedupe_key=f"download-failed:{unit_id}", title=title,
+                    summary=DOWNLOAD_FAILURE_SUMMARIES.get(category, DOWNLOAD_FAILURE_DEFAULT),
+                    actions=["retry", "view"],
+                    data={"reading_unit_id": unit_id, "unit_id": unit_id, "work_id": work_id,
+                          "track_id": track_id, "source_id": source_id, "category": category})
 
     def download_succeeded(self, unit_id: str) -> None:
         """A chapter that downloads after all no longer needs attention for having failed before."""
         self.resolve(f"download-failed:{unit_id}")
 
-    def reconnect_required(self, source_id: str, *, detail: str | None = None) -> Notification:
-        return self.notify(IMPORTANT, dedupe_key=f"source-auth:{source_id}", title="Reconnect required",
-                           summary=f"{source_id} needs you to sign in again.", actions=["reconnect"],
-                           data={"source_id": source_id, "detail": detail})
+    def reconnect_required(self, source_id: str, *, detail: str | None = None) -> None:
+        self.notify(IMPORTANT, profile_id=None, dedupe_key=f"source-auth:{source_id}", title="Reconnect required",
+                    summary=f"{source_id} needs you to sign in again.", actions=["reconnect"],
+                    data={"source_id": source_id, "detail": detail})
 
-    def low_storage(self, root_id: str, *, free_bytes: int) -> Notification:
-        return self.notify(IMPORTANT, dedupe_key=f"storage-low:{root_id}", title="Storage is running low",
-                           summary=f"{free_bytes} bytes remain. Automatic downloads are paused.",
-                           actions=["manage_storage"], data={"storage_root_id": root_id, "free_bytes": free_bytes})
+    def low_storage(self, root_id: str, *, free_bytes: int) -> None:
+        self.notify(IMPORTANT, profile_id=None, dedupe_key=f"storage-low:{root_id}", title="Storage is running low",
+                    summary=f"{free_bytes} bytes remain. Automatic downloads are paused.",
+                    actions=["manage_storage"], data={"storage_root_id": root_id, "free_bytes": free_bytes})
 
-    def storage_unavailable(self, root_id: str, *, name: str | None = None) -> Notification:
+    def storage_unavailable(self, root_id: str, *, name: str | None = None) -> None:
         """§24.6: a location that cannot be reached is not a full one (I-106)."""
         where = f"“{name}”" if name else "The storage location"
-        return self.notify(IMPORTANT, dedupe_key=f"storage-unavailable:{root_id}",
-                           title="Storage location unavailable",
-                           summary=f"{where} cannot be reached, so downloads to it are waiting. Nothing was deleted.",
-                           actions=["manage_storage"], data={"storage_root_id": root_id})
+        self.notify(IMPORTANT, profile_id=None, dedupe_key=f"storage-unavailable:{root_id}",
+                    title="Storage location unavailable",
+                    summary=f"{where} cannot be reached, so downloads to it are waiting. Nothing was deleted.",
+                    actions=["manage_storage"], data={"storage_root_id": root_id})
 
-    def catalog_suspicious(self, source_id: str, work_title: str) -> Notification:
-        return self.notify(IMPORTANT, dedupe_key=f"catalog-suspicious:{source_id}", title="Source catalog looks unusual",
-                           summary=f"OneShelf kept the last trusted catalog for {work_title}.",
-                           actions=["view_source"], data={"source_id": source_id})
+    def catalog_suspicious(self, source_id: str, work_title: str, *, profile_id: str) -> None:
+        self.notify(IMPORTANT, profile_id=profile_id, dedupe_key=f"catalog-suspicious:{source_id}",
+                    title="Source catalog looks unusual",
+                    summary=f"OneShelf kept the last trusted catalog for {work_title}.",
+                    actions=["view_source"], data={"source_id": source_id})
 
-    def bundled_source_failed(self, source_id: str, detail: str) -> Notification:
+    def bundled_source_failed(self, source_id: str, detail: str) -> None:
         """An official adapter that ships with OneShelf could not be installed (release requirement).
 
         Actionable and unresolved, so it belongs in Needs Attention (§44) — and it never blocks the library
         from starting, because local content must not depend on any source (§3.3).
         """
-        return self.notify(IMPORTANT, dedupe_key=f"source-bootstrap:{source_id}",
-                           title="An official source could not be installed",
-                           summary=f"{source_id} is not available. The rest of OneShelf works normally.",
-                           actions=["view_source"], data={"source_id": source_id, "detail": detail[:500]},
-                           accumulate=False)
+        self.notify(IMPORTANT, profile_id=None, dedupe_key=f"source-bootstrap:{source_id}",
+                    title="An official source could not be installed",
+                    summary=f"{source_id} is not available. The rest of OneShelf works normally.",
+                    actions=["view_source"], data={"source_id": source_id, "detail": detail[:500]},
+                    accumulate=False)
 
-    def plugin_update_available(self, source_id: str, version: str) -> Notification:
-        return self.notify(INFORMATIONAL, dedupe_key=f"plugin-update:{source_id}", title="Source update available",
-                           summary=f"{source_id} {version} is available.", actions=["review_update"],
-                           data={"source_id": source_id, "version": version})
+    def plugin_update_available(self, source_id: str, version: str) -> None:
+        self.notify(INFORMATIONAL, profile_id=None, dedupe_key=f"plugin-update:{source_id}", title="Source update available",
+                    summary=f"{source_id} {version} is available.", actions=["review_update"],
+                    data={"source_id": source_id, "version": version})
 
-    def source_recovered(self, source_id: str) -> Notification | None:
-        """§30.10: a source coming back is good news, not an interruption. Silent unless asked for."""
-        if not Settings(self.conn).get("global", None, "notifications.source_recovered", False):
-            return None
-        return self.notify(INFORMATIONAL, dedupe_key=f"source-recovered:{source_id}", title="Source recovered",
-                           summary=f"{source_id} is working again.", data={"source_id": source_id})
+    def source_recovered(self, source_id: str) -> None:
+        """§30.10: a source coming back is good news, not an interruption. Silent for who did not ask for it."""
+        for (profile_id,) in self.conn.execute(
+                "SELECT profile_id FROM profile_settings WHERE key = 'notifications.source_recovered'"
+                " AND value_json = 'true'").fetchall():
+            self.notify(INFORMATIONAL, profile_id=profile_id, dedupe_key=f"source-recovered:{source_id}",
+                        title="Source recovered", summary=f"{source_id} is working again.",
+                        data={"source_id": source_id})

@@ -6,6 +6,7 @@ import pytest
 from starlette.requests import Request
 
 from oneshelf.api import library
+from oneshelf.profiles.current import CurrentProfile
 
 
 @pytest.mark.parametrize("prefetch", [True, False])
@@ -18,7 +19,7 @@ def test_a_page_nobody_waits_for_any_more_is_released(monkeypatch, prefetch):
         cancelled = asyncio.Event()
 
         class Reader:
-            async def page(self, unit_id, index, *, prefetch, known):
+            async def page(self, unit_id, index, *, prefetch, known, opened_by):
                 started.set()
                 try:
                     await asyncio.Event().wait()
@@ -27,7 +28,8 @@ def test_a_page_nobody_waits_for_any_more_is_released(monkeypatch, prefetch):
                     raise
 
         monkeypatch.setattr(library, "services", lambda request: SimpleNamespace(reader=Reader()))
-        response_task = asyncio.create_task(library.reader_page(request, "unit", 1, prefetch=prefetch))
+        response_task = asyncio.create_task(library.reader_page(request, "unit", 1, prefetch=prefetch,
+                                                                who=CurrentProfile("first", True)))
         await asyncio.wait_for(started.wait(), timeout=0.5)
         await incoming.put({"type": "http.disconnect"})
         response = await asyncio.wait_for(response_task, timeout=0.5)

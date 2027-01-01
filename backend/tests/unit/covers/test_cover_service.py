@@ -302,7 +302,7 @@ def shelf(db):
                    " created_at, cover_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
                    (f"l-{work}", source_id, work, work, work, now, cover))
         if on_shelf:
-            db.execute("INSERT INTO shelf_entries (work_id, added_at) VALUES (?, ?)", (work, now))
+            db.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES ('first', ?, ?)", (work, now))
     return SimpleNamespace(conn=db, add=add)
 
 

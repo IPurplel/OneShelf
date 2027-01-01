@@ -41,9 +41,12 @@ def lan(app):
 
 
 @pytest.fixture
-def remote(app):
-    with TestClient(app, client=REMOTE_PEER) as client:
-        yield client
+def remote(app, lan):
+    """Another device on the same running application. Entering a second client would start the application twice,
+    with two event loops writing through one connection."""
+    client = TestClient(app, client=REMOTE_PEER)
+    client.portal = lan.portal
+    return client
 
 
 @pytest.fixture
@@ -78,6 +81,23 @@ def test_sign_in_options_retains_the_per_peer_request_limit(lan, remote, authent
     refused = remote.post("/api/auth/sign-in/options")
     assert refused.status_code == 429
     assert int(refused.headers["Retry-After"]) > 0
+
+
+def test_behind_the_lan_proxy_each_device_has_its_own_budget(tmp_path, monkeypatch):
+    """The bundled nginx connects from one address. One guessing device must not lock the household out."""
+    monkeypatch.setattr("oneshelf.api.rate_limit._recovery_limiter", RateLimiter(window_seconds=60, max_requests=3))
+    app = create_app(AppConfig.from_env({
+        "ONESHELF_DATA_DIR": str(tmp_path / "data"), "ONESHELF_ALLOWED_HOSTS": "testserver",
+        "ONESHELF_TRUSTED_NETWORKS": "192.168.1.0/24", "ONESHELF_TRUSTED_PROXIES": "127.0.0.2/32"}))
+
+    def recover(address):
+        return client.post("/api/auth/lan-recovery", headers={"X-Forwarded-For": address}).status_code
+
+    with TestClient(app, client=("127.0.0.2", 51000)) as client:
+        assert [recover("192.168.1.66") for _ in range(4)] == [200, 200, 200, 429]
+        assert recover("192.168.1.10") == 200
+    with TestClient(app, client=("192.168.1.77", 51000)) as client:       # not a proxy: what it claims is ignored
+        assert [recover(f"192.168.1.{n}") for n in range(4)] == [200, 200, 200, 429]
 
 
 def test_i70_network_update_is_atomic_when_one_field_is_invalid(lan, app):

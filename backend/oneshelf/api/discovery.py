@@ -19,6 +19,7 @@ from oneshelf.plugins.manager import PluginUnavailable
 from oneshelf.plugins.labels import CATEGORIES
 from oneshelf.plugins.runtime import AuthRequired, CapabilityError, RateLimited
 from oneshelf.net.governor import Priority
+from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.search.grouping import LiveListing, persist_listing
 from oneshelf.search.presentation import cover_lookup_path, cover_path, raw_cover_url
 from oneshelf.search.mapping import MappingError, MappingService
@@ -94,7 +95,8 @@ def _sse(payload: dict) -> str:
 @router.get("/search")
 async def search(request: Request, q: str, refresh: bool = False,
                  category: list[str] | None = Query(default=None),
-                 language: list[str] | None = Query(default=None)):
+                 language: list[str] | None = Query(default=None),
+                 who: CurrentProfile = Depends(require_profile)):
     """Local-first results stream in immediately; live sources enrich them progressively (§6.1)."""
     s = services(request)
     service = s.search
@@ -105,7 +107,7 @@ async def search(request: Request, q: str, refresh: bool = False,
         return error(422, "INVALID_SEARCH_SCOPE", "Unknown search category.")
 
     async def stream():
-        async with aclosing(service.search(q, refresh=refresh, categories=categories,
+        async with aclosing(service.search(q, profile_id=who.id, refresh=refresh, categories=categories,
                                            languages=set(language or ()))) as updates:
             async for update in updates:
                 yield _sse(_update(update, can_preview, can_download))
@@ -122,14 +124,14 @@ class RetryBody(BaseModel):
 
 
 @router.post("/search/retry")
-async def retry_source(request: Request, body: RetryBody):
+async def retry_source(request: Request, body: RetryBody, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     service = s.search
     categories = _categories(body.categories)
     if categories is None:
         return error(422, "INVALID_SEARCH_SCOPE", "Unknown search category.")
     last = None
-    async for update in service.retry_source(body.query, body.source_id,
+    async for update in service.retry_source(body.query, body.source_id, profile_id=who.id,
                                              categories=categories, languages=set(body.languages)):
         last = update
     return _update(last, _cover_previewer(s.plugins), _download_checker(s.source_service))
@@ -140,10 +142,10 @@ class UrlBody(BaseModel):
 
 
 @router.post("/resolve-url")
-async def resolve_url(request: Request, body: UrlBody):
+async def resolve_url(request: Request, body: UrlBody, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     try:
-        preview = await s.url_resolver.preview(body.url)
+        preview = await s.url_resolver.preview(body.url, profile_id=who.id)
     except UnsupportedUrl as exc:
         return error(422, "UNSUPPORTED_URL", str(exc))
     except AuthRequired:
@@ -159,10 +161,10 @@ async def resolve_url(request: Request, body: UrlBody):
 
 
 @router.get("/home", dependencies=[Depends(positions_saved)])
-async def home(request: Request):
+async def home(request: Request, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
-    sections = await s.home.sections()
-    hero = await s.home.hero(sections.continue_reading)
+    sections = await s.home.sections(profile_id=who.id)
+    hero = await s.home.hero(sections.continue_reading, profile_id=who.id)
     can_preview = _cover_previewer(s.plugins)
     can_download = _download_checker(s.source_service)
     return {"hero": asdict(hero) if hero else None,
@@ -303,7 +305,7 @@ async def _open_catalog(s, package, track_id: str, body: OpenBody) -> tuple[str,
 async def _details_then_announce(s, package, work_id: str, body: OpenBody, bus, *,
                                  priority: Priority = Priority.INTERACTIVE) -> None:
     if await _open_details(s, package, work_id, body, priority=priority) == "fetched":
-        bus.publish("work.changed", {"work_id": work_id})
+        bus.publish("work.changed", {"work_id": work_id}, profile_id=None)
 
 
 @router.post("/listings/open")
@@ -346,7 +348,7 @@ BATCH_UNITS = 2000
 
 
 @router.post("/listings/download")
-async def download_listing(request: Request, body: OpenBody):
+async def download_listing(request: Request, body: OpenBody, who: CurrentProfile = Depends(require_profile)):
     """Keep a search result in one tap: bind exactly this listing, bring its catalogue when the library has
     none yet, and queue every unit that is available and not already here. Its details follow in the
     background (announced with `work.changed`), as after a deferred open."""
@@ -383,7 +385,7 @@ async def download_listing(request: Request, body: OpenBody):
     batch_ids, queued = [], 0
     try:
         for start in range(0, len(unit_ids), BATCH_UNITS):
-            batch_id = s.downloads.enqueue(unit_ids[start:start + BATCH_UNITS])
+            batch_id = s.downloads.enqueue(unit_ids[start:start + BATCH_UNITS], profile_id=who.id)
             jobs = s.downloads.batch(batch_id)["total"]
             if jobs:
                 batch_ids.append(batch_id)

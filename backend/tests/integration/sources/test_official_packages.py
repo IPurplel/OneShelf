@@ -10,6 +10,8 @@ from oneshelf.plugins.runtime import FixtureFetcher, RecipeRuntime, run_packaged
 from oneshelf.search.grouping import LiveListing, group_results
 from plugins.build import build_package, official_packages
 
+from ...fixtures.people import FIRST
+
 PACKAGES = official_packages()
 
 
@@ -48,7 +50,7 @@ def test_mangadex_offers_chapter_translations_instead_of_the_original_language(d
     assert translated.available_languages == ["en", "fr"]
     grouped = group_results(db, [LiveListing(package.id, translated.listing_key, translated.title,
                                               language=translated.language,
-                                              available_languages=translated.available_languages)])
+                                              available_languages=translated.available_languages)], profile_id=FIRST)
     assert [choice.language for choice in grouped[0].provenance] == ["en", "fr"]
 
 
@@ -61,7 +63,7 @@ def test_mangadex_with_no_uploaded_translations_does_not_offer_a_chapterless_tra
     assert untranslated.available_languages == []
     grouped = group_results(db, [LiveListing(package.id, untranslated.listing_key, untranslated.title,
                                               language=untranslated.language,
-                                              available_languages=untranslated.available_languages)])
+                                              available_languages=untranslated.available_languages)], profile_id=FIRST)
     # Nothing to read means nothing to open: it is not offered at all, rather than as a card that opens
     # nothing (it used to be shown with an empty provenance, found 2026-10-30).
     assert grouped == []

@@ -66,7 +66,7 @@ def test_unknown_is_never_treated_as_unavailable(db):
 
     from oneshelf.api.works import _units
 
-    units = _units(db, track)
+    units = _units(db, track, "first")
     assert {u["id"] for u in units} == {unknown, available}, "an unknown unit was hidden"
     shown = next(u for u in units if u["id"] == unknown)
     assert shown["availability"] == "unknown" and shown["availability"] != "unavailable"

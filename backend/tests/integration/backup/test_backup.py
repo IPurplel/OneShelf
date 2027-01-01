@@ -268,11 +268,14 @@ def test_i105_every_table_is_either_carried_or_excluded_on_purpose(library):
 
 def test_backup_carries_private_notes_ratings_tags_and_collections(library, clock, tmp_path):
     work = library.add_work("Private library")["work_id"]
-    library.conn.execute("INSERT INTO tags VALUES ('tag', 'Favorites', '#123456', '2026-10-29')")
+    library.conn.execute("INSERT INTO tags (id, name, color, created_at, profile_id)"
+                         " VALUES ('tag', 'Favorites', '#123456', '2026-10-29', 'first')")
     library.conn.execute("INSERT INTO work_tags VALUES (?, 'tag', '2026-10-29')", (work,))
-    library.conn.execute("INSERT INTO collections VALUES ('collection', 'Reading next', 0, NULL, '2026-10-29', '2026-10-29')")
+    library.conn.execute("INSERT INTO collections (id, name, is_smart, filter_json, created_at, updated_at, profile_id)"
+                         " VALUES ('collection', 'Reading next', 0, NULL, '2026-10-29', '2026-10-29', 'first')")
     library.conn.execute("INSERT INTO collection_works VALUES ('collection', ?, '2026-10-29')", (work,))
-    library.conn.execute("INSERT INTO work_notes VALUES (?, 8, 'Private note', '2026-10-29', '2026-10-29')", (work,))
+    library.conn.execute("INSERT INTO work_notes (work_id, rating, note, created_at, updated_at, profile_id)"
+                         " VALUES (?, 8, 'Private note', '2026-10-29', '2026-10-29', 'first')", (work,))
 
     record = service(library, clock).create("library")
     with zipfile.ZipFile(record.path) as archive:

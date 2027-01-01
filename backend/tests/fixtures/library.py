@@ -44,10 +44,10 @@ class Library:
                 " integrity, created_at, updated_at) VALUES (?,?,?,?,?,?,?, 'ok', ?, ?)",
                 (asset, unit, fmt, self.root.id, relative, len(content), hashlib.sha256(content).hexdigest(), NOW, NOW))
         if shelf:
-            self.conn.execute("INSERT INTO shelf_entries (work_id, added_at) VALUES (?, ?)", (work, NOW))
+            self.conn.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES ('first', ?, ?)", (work, NOW))
         if progress is not None:
-            self.conn.execute("INSERT INTO reading_state (reading_unit_id, read_state, fraction, revision, updated_at)"
-                              " VALUES (?,?,?,?,?)", (unit, "partial", progress, 1, NOW))
+            self.conn.execute("INSERT INTO reading_state (profile_id, reading_unit_id, read_state, fraction, revision, updated_at)"
+                              " VALUES ('first', ?,?,?,?,?)", (unit, "partial", progress, 1, NOW))
         index_work(self.conn, work)
         self.works[title] = {"work_id": work, "track_id": track, "unit_id": unit, "asset_id": asset,
                              "relative": relative}

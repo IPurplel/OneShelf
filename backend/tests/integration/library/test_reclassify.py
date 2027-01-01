@@ -43,12 +43,12 @@ def build_pre_i92_library(db_path, library_dir):
             ex("INSERT INTO reading_units (id, track_id, source_unit_key, raw_title, display_title, unit_type,"
                " source_order, first_seen_at) VALUES (?,?,?,?,?, 'chapter', 1, ?)", (unit, track, key, key, key, NOW))
         # progress: further on the old (und) copy, behind on the twin -> must keep the further one
-        ex("INSERT INTO reading_state (reading_unit_id, read_state, fraction, revision, updated_at)"
-           " VALUES ('u-und-1', 'partial', 0.6, 3, ?)", (NOW,))
-        ex("INSERT INTO reading_state (reading_unit_id, read_state, fraction, revision, updated_at)"
-           " VALUES ('u-en-1', 'partial', 0.1, 1, ?)", (NOW,))
-        ex("INSERT INTO reading_bookmarks (id, reading_unit_id, locator_json, locator_key, label, created_at)"
-           " VALUES ('b1', 'u-und-1', '{\"page\":4}', '{\"page\":4}', 'fight', ?)", (NOW,))
+        ex("INSERT INTO reading_state (profile_id, reading_unit_id, read_state, fraction, revision, updated_at)"
+           " VALUES ('first', 'u-und-1', 'partial', 0.6, 3, ?)", (NOW,))
+        ex("INSERT INTO reading_state (profile_id, reading_unit_id, read_state, fraction, revision, updated_at)"
+           " VALUES ('first', 'u-en-1', 'partial', 0.1, 1, ?)", (NOW,))
+        ex("INSERT INTO reading_bookmarks (profile_id, id, reading_unit_id, locator_json, locator_key, label, created_at)"
+           " VALUES ('first', 'b1', 'u-und-1', '{\"page\":4}', '{\"page\":4}', 'fight', ?)", (NOW,))
         ex("INSERT INTO user_overrides (id, target_kind, target_id, field, value_json, created_at, updated_at)"
            " VALUES ('o1', 'reading_unit', 'u-und-2', 'number', '\"0.5\"', ?, ?)", (NOW, NOW))
         ex("UPDATE reading_units SET user_number = '0.5' WHERE id = 'u-und-2'")
@@ -56,8 +56,8 @@ def build_pre_i92_library(db_path, library_dir):
             ex("INSERT INTO assets (id, reading_unit_id, format, variant, storage_root_id, relative_path, size_bytes,"
                " sha256, integrity, created_at, updated_at) VALUES (?,?, 'cbz', '', ?, ?, 1, ?, 'ok', ?, ?)",
                (asset, unit, root.id, f"x/{asset}.cbz", "0" * 64, NOW, NOW))
-        ex("INSERT INTO follows (id, work_id, language, preferred_source_id, track_id, created_at)"
-           " VALUES ('f1', 'w1', 'und', ?, 'T-und', ?)", (TS, NOW))
+        ex("INSERT INTO follows (profile_id, id, work_id, language, preferred_source_id, track_id, created_at)"
+           " VALUES ('first', 'f1', 'w1', 'und', ?, 'T-und', ?)", (TS, NOW))
 
 
 def counts(conn):

@@ -7,6 +7,8 @@ from oneshelf.search.grouping import LiveListing, group_results, persist_listing
 from oneshelf.search.index import index_work
 from oneshelf.search.mapping import MappingError, MappingService
 
+from ...fixtures.people import FIRST
+
 NOW = utcnow_iso()
 
 
@@ -36,7 +38,7 @@ def mappings(db):
 def test_soft_grouping_presents_one_work_without_writing_anything(db):
     work = add_work(db, "Solo Leveling")
     before = counts(db)
-    results = group_results(db, [listing("mangadex", "Solo Leveling"), listing("3asq", "Solo Leveling", language="ar")])
+    results = group_results(db, [listing("mangadex", "Solo Leveling"), listing("3asq", "Solo Leveling", language="ar")], profile_id=FIRST)
     assert len(results) == 1
     result = results[0]
     assert result.work_id == work and result.soft is True
@@ -45,7 +47,7 @@ def test_soft_grouping_presents_one_work_without_writing_anything(db):
 
 
 def test_unknown_titles_group_together_without_a_library_work(db):
-    results = group_results(db, [listing("mangadex", "New Thing"), listing("3asq", "New Thing")])
+    results = group_results(db, [listing("mangadex", "New Thing"), listing("3asq", "New Thing")], profile_id=FIRST)
     assert len(results) == 1 and results[0].work_id is None and results[0].soft is True
     assert counts(db)["works"] == 0
 
@@ -53,21 +55,21 @@ def test_unknown_titles_group_together_without_a_library_work(db):
 def test_adaptations_are_not_grouped(db):
     add_work(db, "Solo Leveling", content_type="manhwa")
     results = group_results(db, [listing("mangadex", "Solo Leveling", content_type="manhwa"),
-                                 listing("gutenberg", "Solo Leveling", content_type="novel")])
+                                 listing("gutenberg", "Solo Leveling", content_type="novel")], profile_id=FIRST)
     assert len(results) == 2
     assert {r.content_type for r in results} == {"manhwa", "novel"}
 
 
 def test_covers_never_create_identity(db):
     results = group_results(db, [listing("a", "First Work", cover="https://cdn.example/same.png"),
-                                 listing("b", "Totally Other", cover="https://cdn.example/same.png")])
+                                 listing("b", "Totally Other", cover="https://cdn.example/same.png")], profile_id=FIRST)
     assert len(results) == 2
 
 
 def test_hard_mapping_from_a_persisted_listing_is_used(db):
     work = add_work(db, "Berserk")
     persist_listing(db, listing("mangadex", "Berserk Deluxe"), work_id=work, decided_by="user")
-    results = group_results(db, [listing("mangadex", "Berserk Deluxe")])
+    results = group_results(db, [listing("mangadex", "Berserk Deluxe")], profile_id=FIRST)
     assert results[0].work_id == work and results[0].soft is False
 
 
@@ -123,7 +125,7 @@ def test_never_match_prevents_grouping_and_persists(db, mappings):
     entry = listing("mangadex", "Solo Leveling")
     binding = persist_listing(db, entry)
     mappings.never_match(binding.listing_id, work)
-    results = group_results(db, [entry])
+    results = group_results(db, [entry], profile_id=FIRST)
     assert results[0].work_id != work and results[0].soft is True
     assert db.execute("SELECT count(*) FROM work_mappings WHERE kind = 'never_match'").fetchone()[0] == 1
 
@@ -136,7 +138,7 @@ def test_unlink_survives_refresh_and_blocks_reassociation(db, mappings):
     assert db.execute("SELECT work_id FROM source_listings WHERE id = ?", (binding.listing_id,)).fetchone()[0] is None
     persist_listing(db, entry)  # a later source refresh must not re-attach it
     assert db.execute("SELECT work_id FROM source_listings WHERE id = ?", (binding.listing_id,)).fetchone()[0] is None
-    assert group_results(db, [entry])[0].work_id != work
+    assert group_results(db, [entry], profile_id=FIRST)[0].work_id != work
 
 
 def test_merge_moves_tracks_and_keeps_alias_history(db, mappings):
@@ -171,7 +173,7 @@ def test_split_detaches_a_listing_into_its_own_work(db, mappings):
     assert new_work != work
     assert db.execute("SELECT work_id FROM source_listings WHERE id = ?", (binding.listing_id,)).fetchone()[0] == new_work
     assert db.execute("SELECT work_id FROM source_tracks WHERE id = ?", (binding.track_id,)).fetchone()[0] == new_work
-    assert group_results(db, [entry])[0].work_id == new_work
+    assert group_results(db, [entry], profile_id=FIRST)[0].work_id == new_work
 
 
 def test_user_decisions_win_over_evidence_on_refresh(db, mappings):
@@ -187,7 +189,7 @@ def test_user_decisions_win_over_evidence_on_refresh(db, mappings):
 def test_results_represent_works_not_duplicated_source_cards(db):
     add_work(db, "Berserk")
     results = group_results(db, [listing("a", "Berserk"), listing("b", "Berserk", language="ar"),
-                                 listing("c", "Berserk", language="ja")])
+                                 listing("c", "Berserk", language="ja")], profile_id=FIRST)
     assert len(results) == 1 and len(results[0].provenance) == 3
     assert results[0].availability == {"en": 1, "ar": 1, "ja": 1}
 
@@ -217,4 +219,4 @@ def test_source_title_changes_keep_the_previous_title_as_history(db):
     assert row["raw_title"] == "Solo Leveling (Official)"
     # the old title still finds the work locally
     from oneshelf.search.index import search_local
-    assert [r.work_id for r in search_local(db, "Solo Leveling")] == [work]
+    assert [r.work_id for r in search_local(db, "Solo Leveling", profile_id=FIRST)] == [work]

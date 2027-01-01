@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
+from oneshelf.library.shelf import WORK_STATES
 from oneshelf.net.governor import Priority
 from oneshelf.search.cache import DiscoveryCache
 from oneshelf.search.grouping import LiveListing, ResultWork, group_results
@@ -69,7 +70,7 @@ class HomeService:
 
     # -- library sections --------------------------------------------------------------------------
 
-    def continue_reading(self) -> list[LibraryItem]:
+    def continue_reading(self, *, profile_id: str) -> list[LibraryItem]:
         """Works being read, most recent first: a chapter in progress, or a finished one with more after it.
 
         `fraction` is the work's (chapters read of the track being read), and `next_unit_id` is what to open:
@@ -80,33 +81,32 @@ class HomeService:
             "SELECT w.id AS work_id, w.display_title, w.content_type, max(rs.updated_at) AS at"
             " FROM reading_state rs JOIN reading_units u ON u.id = rs.reading_unit_id"
             " JOIN source_tracks t ON t.id = u.track_id JOIN works w ON w.id = t.work_id"
-            " WHERE rs.read_state IN ('partial', 'read') GROUP BY w.id ORDER BY at DESC LIMIT ?",
-            (SECTION_LIMIT * 2,)).fetchall()
+            " WHERE rs.profile_id = ? AND rs.read_state IN ('partial', 'read') GROUP BY w.id ORDER BY at DESC LIMIT ?",
+            (profile_id, SECTION_LIMIT * 2)).fetchall()
         found: list[tuple[sqlite3.Row, float, str]] = []
         for candidate in candidates:
-            place = self._reading_place(candidate["work_id"])
+            place = self._reading_place(candidate["work_id"], profile_id)
             if place is not None:
                 found.append((candidate, *place))
             if len(found) == SECTION_LIMIT:
                 break
-        covers = work_covers(self.conn, [row["work_id"] for row, _, _ in found])
+        covers = work_covers(self.conn, [row["work_id"] for row, _, _ in found], profile_id=profile_id)
         return [LibraryItem(row["work_id"], row["display_title"], covers.get(row["work_id"]), fraction=fraction,
                             content_type=row["content_type"], next_unit_id=next_unit)
                 for row, fraction, next_unit in found]
 
-    def _reading_place(self, work_id: str) -> tuple[float, str] | None:
+    def _reading_place(self, work_id: str, profile_id: str) -> tuple[float, str] | None:
         """(work fraction, next unit) on the track last read, or None when nothing is left to read there."""
         track = self.conn.execute(
-            "SELECT u.track_id FROM reading_state rs JOIN reading_units u ON u.id = rs.reading_unit_id"
-            " JOIN source_tracks t ON t.id = u.track_id WHERE t.work_id = ? AND rs.read_state IN ('partial', 'read')"
-            " ORDER BY rs.updated_at DESC LIMIT 1", (work_id,)).fetchone()
+            f"SELECT u.track_id FROM {WORK_STATES} WHERE t.work_id = ? AND rs.profile_id = ?"
+            " AND rs.read_state IN ('partial', 'read') ORDER BY rs.updated_at DESC LIMIT 1", (work_id, profile_id)).fetchone()
         if track is None:
             return None
         units = self.conn.execute(
             "SELECT u.id, coalesce(rs.read_state, 'unread') AS state, coalesce(rs.fraction, 0) AS fraction,"
             " rs.updated_at FROM reading_units u LEFT JOIN reading_state rs ON rs.reading_unit_id = u.id"
-            " WHERE u.track_id = ? AND u.availability != 'unavailable' ORDER BY u.source_order",
-            (track["track_id"],)).fetchall()
+            " AND rs.profile_id = ? WHERE u.track_id = ? AND u.availability != 'unavailable' ORDER BY u.source_order",
+            (profile_id, track["track_id"])).fetchall()
         if not units:
             return None
         partial = [u for u in units if u["state"] == "partial"]
@@ -122,11 +122,12 @@ class HomeService:
                    for u in units)
         return round(done / len(units), 4), next_unit
 
-    def recently_added(self) -> list[LibraryItem]:
+    def recently_added(self, *, profile_id: str) -> list[LibraryItem]:
         rows = self.conn.execute(
             "SELECT w.id AS work_id, w.display_title, w.content_type FROM shelf_entries s"
-            " JOIN works w ON w.id = s.work_id ORDER BY s.added_at DESC LIMIT ?", (SECTION_LIMIT,)).fetchall()
-        covers = work_covers(self.conn, [r["work_id"] for r in rows])
+            " JOIN works w ON w.id = s.work_id WHERE s.profile_id = ? ORDER BY s.added_at DESC LIMIT ?",
+            (profile_id, SECTION_LIMIT)).fetchall()
+        covers = work_covers(self.conn, [r["work_id"] for r in rows], profile_id=profile_id)
         return [LibraryItem(r["work_id"], r["display_title"], covers.get(r["work_id"]),
                             content_type=r["content_type"]) for r in rows]
 
@@ -167,7 +168,7 @@ class HomeService:
             task.add_done_callback(lambda done: self._inflight.pop(key, None) if self._inflight.get(key) is done else None)
         return task
 
-    async def _feed(self, kind: str) -> list[ResultWork]:
+    async def _feed(self, kind: str, profile_id: str) -> list[ResultWork]:
         sources = self.sources.sources_with_capability(kind)
         found: dict[str, list[LiveListing]] = {}
         missing: dict[str, asyncio.Task] = {}
@@ -185,12 +186,12 @@ class HomeService:
             if task.done() and not task.cancelled() and task.result() is not None:
                 found[source_id] = task.result()
         listings = [listing for source_id, _ in sources for listing in found.get(source_id, [])]
-        return group_results(self.conn, listings)[:SECTION_LIMIT] if listings else []
+        return group_results(self.conn, listings, profile_id=profile_id)[:SECTION_LIMIT] if listings else []
 
-    async def sections(self) -> HomeSections:
-        trending, latest = await asyncio.gather(self._feed("trending"), self._feed("latest"))
-        return HomeSections(continue_reading=self.continue_reading(), trending=trending,
-                            latest=latest, recently_added=self.recently_added())
+    async def sections(self, *, profile_id: str) -> HomeSections:
+        trending, latest = await asyncio.gather(self._feed("trending", profile_id), self._feed("latest", profile_id))
+        return HomeSections(continue_reading=self.continue_reading(profile_id=profile_id), trending=trending,
+                            latest=latest, recently_added=self.recently_added(profile_id=profile_id))
 
     def _about(self, work_id: str | None) -> dict:
         if work_id is None:
@@ -199,9 +200,9 @@ class HomeService:
         return {"description": row["description"] if row else None,
                 "content_type": row["content_type"] if row else None}
 
-    async def hero(self, reading: list[LibraryItem] | None = None) -> HeroChoice | None:
+    async def hero(self, reading: list[LibraryItem] | None = None, *, profile_id: str) -> HeroChoice | None:
         """`reading` is Continue Reading when the caller already has it, so Home does not work it out twice."""
-        reading = self.continue_reading() if reading is None else reading
+        reading = self.continue_reading(profile_id=profile_id) if reading is None else reading
         if reading:
             about = self._about(reading[0].work_id)
             return HeroChoice("continue_reading", reading[0].title, reading[0].work_id, reading[0].cover_url,
@@ -209,14 +210,16 @@ class HomeService:
                               reading[0].next_unit_id)
         pinned = self.conn.execute(
             "SELECT w.id, w.display_title, w.description, w.content_type FROM shelf_entries s"
-            " JOIN works w ON w.id = s.work_id WHERE s.is_pinned = 1 ORDER BY s.added_at DESC LIMIT 1").fetchone()
+            " JOIN works w ON w.id = s.work_id WHERE s.profile_id = ? AND s.is_pinned = 1"
+            " ORDER BY s.added_at DESC LIMIT 1", (profile_id,)).fetchone()
         if pinned is not None:
-            return HeroChoice("pinned", pinned["display_title"], pinned["id"], work_cover(self.conn, pinned["id"]),
+            return HeroChoice("pinned", pinned["display_title"], pinned["id"],
+                              work_cover(self.conn, pinned["id"], profile_id=profile_id),
                               pinned["description"], pinned["content_type"])
         for kind in FEED_KINDS:
             listings = self._cached_feed(kind)
             if listings:
-                groups = group_results(self.conn, listings)
+                groups = group_results(self.conn, listings, profile_id=profile_id)
                 if groups:
                     return HeroChoice("cached_discovery", groups[0].title, groups[0].work_id,
                                       groups[0].cover_url or cover_path(listings[0].source_id, listings[0].cover_url))

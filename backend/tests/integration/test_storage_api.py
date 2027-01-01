@@ -153,6 +153,7 @@ def test_backup_restore_round_trip(api):
     preflight = client.post("/api/restore/preflight", json={"path": created["path"]}).json()
     assert preflight["compatible"] is True and preflight["counts"]["works"] == 1
     report = client.post("/api/restore", json={"path": created["path"], "mode": "merge"}).json()
+    assert report["accounts"] == {"locked": [], "manager_password_required": False, "message": None}
     assert report["added"].get("shelf_entries") == 1
     assert client.get("/api/shelf").json()["entries"][0]["work_id"] == outcome["work_id"]
 
