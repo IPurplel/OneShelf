@@ -143,7 +143,7 @@ export function WorkSide({ data, track, single, actions, bulk, onChoose, onShelv
         </div>
       </div>
       {menu !== null && <Menu title={menu.of === "download" ? t("work.download") : t("nav.more")} entries={menu.of === "download" ? downloads : more}
-                              anchor={menu.anchor} onClose={() => setMenu(null)} />}
+                              foot={menu.of === "download" ? t("work.download.kept") : undefined} anchor={menu.anchor} onClose={() => setMenu(null)} />}
       {notices && (
         <Sheet title={t("work.notify.title")} place="centre" onClose={() => setNotices(false)} foot={<Button wide onClick={() => setNotices(false)}>{t("work.done")}</Button>}>
           <Switch label={t("work.notify.tell")} hint={t("work.notify.tellHint")} on={actions.following} onChange={actions.setFollowing} />

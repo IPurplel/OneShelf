@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
@@ -36,7 +36,10 @@ function place(menu: HTMLElement, anchor: HTMLElement) {
   menu.style.top = `${Math.max(MARGIN, top)}px`;
 }
 
-function Entries({ title, entries, onClose }: { title: string; entries: readonly MenuEntry[]; onClose: () => void }) {
+type MenuProps = { title: string; entries: readonly MenuEntry[]; /** Something to know before choosing. */ foot?: string; onClose: () => void };
+
+function Entries({ title, entries, foot, onClose }: MenuProps) {
+  const footId = useId();
   const list = useRef<HTMLDivElement>(null);
   // After the surface around it has settled the focus: the first thing to choose is where the keys start.
   useEffect(() => { list.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true }); }, []);
@@ -52,8 +55,8 @@ function Entries({ title, entries, onClose }: { title: string; entries: readonly
   };
   // One of them can be reached with Tab: without it a long menu in a low sheet is a box that scrolls and holds no stop.
   const first = entries.findIndex((entry) => entry !== "rule" && !entry.disabled);
-  return (
-    <div ref={list} role="menu" aria-label={title} className="menu" onKeyDown={onKeyDown}>
+  return <>
+    <div ref={list} role="menu" aria-label={title} aria-describedby={foot && footId} className="menu" onKeyDown={onKeyDown}>
       {entries.map((entry, index) => {
         if (entry === "rule") return <div key={index} role="separator" className="menu__rule" />;
         const inside = <>{entry.icon && <Icon name={entry.icon} size={20} />}<span lang={entry.lang}>{entry.label}</span>{entry.note && <span className="menu__note">{entry.note}</span>}</>;
@@ -64,11 +67,13 @@ function Entries({ title, entries, onClose }: { title: string; entries: readonly
                     onClick={() => { onClose(); entry.onSelect?.(); }}>{inside}</button>;
       })}
     </div>
-  );
+    {foot && <p id={footId} className="menu__foot">{foot}</p>}
+  </>;
 }
 
 /** Floats beside its button in the browser's top layer, so no scrolling box around it can cut it off. */
-function Floating({ title, entries, anchor, onClose }: { title: string; entries: readonly MenuEntry[]; anchor: HTMLElement; onClose: () => void }) {
+function Floating({ anchor, ...props }: MenuProps & { anchor: HTMLElement }) {
+  const { onClose } = props;
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
@@ -99,16 +104,16 @@ function Floating({ title, entries, anchor, onClose }: { title: string; entries:
       event.stopPropagation();
       onClose();
     }}>
-      <Entries title={title} entries={entries} onClose={onClose} />
+      <Entries {...props} />
     </div>
   );
 }
 
 /** The actions of one thing: beside its button on a desk, from below in the hand. `anchor` is what opened it. */
-export function Menu(props: { title: string; entries: readonly MenuEntry[]; anchor: HTMLElement; onClose: () => void }) {
+export function Menu(props: MenuProps & { anchor: HTMLElement }) {
   const phone = useMediaQuery(MOBILE_QUERY);
   if (!phone) return <Floating {...props} />;
-  return <Sheet title={props.title} place="centre" onClose={props.onClose}><Entries {...props} /></Sheet>;
+  return <Sheet title={props.title} place="centre" onClose={props.onClose}><Entries title={props.title} entries={props.entries} foot={props.foot} onClose={props.onClose} /></Sheet>;
 }
 
 /** The button with three dots and its menu. `label` names the thing too: "More for Dune". */

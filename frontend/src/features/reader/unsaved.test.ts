@@ -1,0 +1,75 @@
+/** A chapter finished without a connection counts as read once OneShelf answers again. */
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { setAccount } from "@/api/account";
+import { ApiError, api } from "@/api/client";
+import { connection } from "@/api/connection";
+import { personal } from "@/lib/storage";
+import { keepUnsaved, sendUnsaved } from "./unsaved";
+import { useProgress } from "./useProgress";
+
+const state = (revision: number, fraction: number | null = 0.2) => ({ read_state: "partial", fraction, locator: null, revision });
+const gone = () => new TypeError("Failed to fetch");
+const waiting = () => personal.names("unsaved.");
+beforeEach(() => window.localStorage.clear());
+afterEach(() => { vi.restoreAllMocks(); setAccount(null); });
+
+it("sends the last place by itself when the connection is back and the chapter is still open", async () => {
+  let heard = () => {};
+  vi.spyOn(connection, "subscribe").mockImplementation((listener) => { heard = listener; return () => {}; });
+  vi.spyOn(api, "get").mockResolvedValue(state(5));
+  const post = vi.spyOn(api, "post").mockRejectedValueOnce(gone()).mockResolvedValue(state(6, 1));
+  const { result } = renderHook(() => useProgress("u"));
+  await waitFor(() => expect(result.current.stored).not.toBeNull());
+  await act(async () => { result.current.record(1, { page: 9 }); result.current.flush(); });
+  expect(waiting()).toEqual(["unsaved.u"]);
+  await act(async () => heard());
+  expect(post).toHaveBeenLastCalledWith("/api/reader/units/u/progress", { fraction: 1, locator: { page: 9 }, revision: 5 });
+  await waitFor(() => expect(waiting()).toEqual([]));
+});
+
+it("keeps the place of a chapter that was left, or opened without a connection, and sends it later", async () => {
+  vi.spyOn(api, "get").mockRejectedValue(gone());
+  vi.spyOn(api, "post").mockRejectedValue(gone());
+  const { result, unmount } = renderHook(() => useProgress("u"));
+  act(() => result.current.record(1, { page: 9 }));
+  await act(async () => unmount());
+  await waitFor(() => expect(waiting()).toEqual(["unsaved.u"]));
+  vi.mocked(api.get).mockResolvedValue(state(3, 0.4));
+  const post = vi.mocked(api.post).mockResolvedValue(state(4, 1));
+  post.mockClear();
+  await sendUnsaved();
+  expect(post.mock.calls).toEqual([["/api/reader/units/u/progress", { fraction: 1, locator: { page: 9 }, revision: 3 }]]);
+  expect(waiting()).toEqual([]);
+});
+
+it("never sends anybody back who read on elsewhere", async () => {
+  keepUnsaved("u", { fraction: 0.5, locator: { page: 5 }, revision: 2 });
+  vi.spyOn(api, "get").mockResolvedValue(state(7, 0.9));
+  const post = vi.spyOn(api, "post");
+  await sendUnsaved();
+  expect(post).not.toHaveBeenCalled();
+  expect(waiting()).toEqual([]);
+});
+
+it("waits on while nobody answers, and lets go of what OneShelf refuses", async () => {
+  keepUnsaved("a", { fraction: 0.5, locator: null, revision: 2 });
+  const get = vi.spyOn(api, "get").mockRejectedValueOnce(gone());
+  await sendUnsaved();
+  expect(waiting()).toEqual(["unsaved.a"]);
+  get.mockRejectedValueOnce(new ApiError(404, "UNIT_NOT_FOUND", "gone"));
+  await sendUnsaved();
+  expect(waiting()).toEqual([]);
+});
+
+it("keeps one person's places from being sent as another's", async () => {
+  setAccount("mona");
+  keepUnsaved("u", { fraction: 1, locator: null, revision: 1 });
+  setAccount("sami");
+  const get = vi.spyOn(api, "get");
+  await sendUnsaved();
+  expect(get).not.toHaveBeenCalled();
+  setAccount("mona");
+  expect(waiting()).toEqual(["unsaved.u"]);
+});

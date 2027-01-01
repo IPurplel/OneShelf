@@ -230,6 +230,18 @@ describe("switching account", () => {
     expect(sent("POST /api/profiles/sign-out")).toHaveLength(1);
   });
 
+  it("tells the other tabs of the browser, and a tab that is told starts again at once", async () => {
+    const user = userEvent.setup();
+    open();
+    await screen.findByText("Sara's own");
+    answers["POST /api/profiles/sign-out"] = () => ({ body: {} });
+    await user.click(screen.getByRole("button", { name: "leave" }));
+    await waitFor(() => expect(page.goHome).toHaveBeenCalledTimes(1));
+    expect(window.localStorage.getItem("oneshelf.accountChanged")).not.toBeNull();
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "oneshelf.accountChanged", newValue: "1" })));
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
   it("stays where it was when signing out fails", async () => {
     const user = userEvent.setup();
     open();

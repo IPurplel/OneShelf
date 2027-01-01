@@ -49,6 +49,8 @@
 .menu__item:disabled { opacity: 0.55; }
 .menu__item--danger, .menu__item--danger > svg { color: var(--danger); }
 .menu__note { margin-inline-start: auto; color: var(--muted); font-size: var(--text-s); overflow-wrap: break-word; text-align: end; }
+.menu__foot { margin: 6px 0 0; padding: var(--space-2) var(--space-3); border-block-start: 1px solid var(--line); color: var(--muted); font-size: var(--text-s); }
+.sheet .menu__foot { padding-inline: 0; }
 .menu__rule { margin: 6px var(--space-3); block-size: 1px; background: var(--line); }
 
 /* Something the page has to say. Red only for what went wrong. */

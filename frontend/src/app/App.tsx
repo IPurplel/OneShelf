@@ -11,6 +11,7 @@ import { BottomTabs } from "./BottomTabs";
 import { usePageTitle, usePlaceTitle } from "./pageTitle";
 import { titleOf } from "./places";
 import { routes } from "./routes";
+import { personal } from "@/lib/storage";
 import { useScrollMemory } from "./scrollMemory";
 import { TopBar } from "./TopBar";
 import { MOBILE_QUERY, useMediaQuery } from "./useMediaQuery";
@@ -39,6 +40,14 @@ function useSlash() {
   }, []);
 }
 
+/** Places read while OneShelf could not be reached go to it when it answers. Nearly always there are none. */
+function useUnsavedPlaces(reachable: boolean) {
+  useEffect(() => {
+    if (!reachable || personal.names("unsaved.").length === 0) return;
+    void import("@/features/reader/unsaved").then((m) => m.sendUnsaved()).catch(() => {});
+  }, [reachable]);
+}
+
 function Layout() {
   const { t } = useI18n();
   const location = useLocation();
@@ -46,6 +55,7 @@ function Layout() {
   const reading = screen === "/read";
   const phone = useMediaQuery(MOBILE_QUERY);
   const reachable = useReachable();
+  useUnsavedPlaces(reachable);
   const [noticesOpen, setNoticesOpen] = useState(false);
   const closeNotices = useCallback(() => setNoticesOpen(false), []);
   useEffect(closeNotices, [location, closeNotices]);

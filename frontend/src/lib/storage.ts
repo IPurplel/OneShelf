@@ -16,6 +16,14 @@ export const personal = {
   set(name: string, value: string): void {
     try { window.localStorage.setItem(keyOf(storageAccount(), name), value); } catch { /* not kept */ }
   },
+  /** The names that begin with `start`, of this account only. */
+  names(start: string): string[] {
+    try {
+      const own = keyOf(storageAccount(), ""), store = window.localStorage;
+      return Array.from({ length: store.length }, (_, at) => store.key(at)!)
+        .filter((key) => key.startsWith(own + start)).map((key) => key.slice(own.length));
+    } catch { return []; }
+  },
   remove(name: string): void {
     try { window.localStorage.removeItem(keyOf(storageAccount(), name)); } catch { /* nothing to remove */ }
   },

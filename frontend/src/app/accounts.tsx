@@ -66,6 +66,12 @@ function putFirstStartOff() {
   try { window.localStorage.setItem(FIRST_START, "later"); } catch { /* then it is asked again the next time */ }
 }
 
+/** Tells the other tabs of this browser that somebody else may be reading now: nothing of the last one stays on a screen. */
+const CHANGED = "oneshelf.accountChanged";
+function tellOtherTabs() {
+  try { window.localStorage.setItem(CHANGED, String(Date.now())); } catch { /* they notice with their next request */ }
+}
+
 type Phase = "asking" | "away" | "choosing" | "in" | "leaving";
 
 /**
@@ -107,6 +113,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     setPhase((now) => (now === "leaving" ? now : "asking"));
     void askAgain.current();
   }), []);
+  useEffect(() => {
+    const onChange = (event: StorageEvent) => { if (event.key === CHANGED && !restart()) void askAgain.current(); };
+    window.addEventListener("storage", onChange);
+    return () => window.removeEventListener("storage", onChange);
+  }, []);
   useEffect(() => (phase !== "away" ? undefined : connection.subscribe(() => {
     if (connection.reachable()) void askAgain.current();
   })), [phase]);
@@ -146,6 +157,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     await writesSettled(SAVE_MS);
     try {
       await api.post("/api/profiles/sign-out");
+      tellOtherTabs();
       page.goHome();
     } catch (error) {
       setPhase("in");
@@ -180,6 +192,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }
   if (phase === "choosing" && known !== null) {
     return <WhoScreen accounts={known.profiles} canCreate={known.can_create} managerPasswordRequired={known.manager_password_required ?? false} onChosen={() => {
+      tellOtherTabs();
       if (used.current) page.reload();
       else void ask();
     }} />;
