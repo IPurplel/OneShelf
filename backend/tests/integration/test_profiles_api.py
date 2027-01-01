@@ -321,6 +321,21 @@ def test_a_manager_resets_a_forgotten_password_with_their_own(parent, child):
     assert select(child, child.profile["id"], "fresh start").status_code == 200
 
 
+def test_a_reset_by_a_manager_is_told_to_the_account_and_to_nobody_else(parent, child):
+    def notices(client):
+        return [n for n in client.get("/api/notifications").json()["notifications"]
+                if n["dedupe_key"] == "account-password"]
+
+    path = f"/api/profiles/{child.profile['id']}/password"
+    child.put(path, json={"current_password": "sami sami", "new_password": "my own choice"})
+    assert notices(child) == []
+    parent.put(path, json={"current_password": SECRET, "new_password": "fresh start"})
+    select(child, child.profile["id"], "fresh start")
+    [notice] = notices(child)
+    assert "Mona" in notice["summary"] and "fresh start" not in str(notice)
+    assert notices(parent) == []
+
+
 def test_a_manager_without_a_password_has_no_say_over_a_protected_account(browser):
     """Anyone at home can open such a manager's account, so it must not be a way into the others."""
     owner = browser()

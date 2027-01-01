@@ -15,6 +15,7 @@ from fastapi.routing import APIRoute
 from oneshelf.api.auth import access, is_https
 from oneshelf.api.rate_limit import seconds_to_wait
 from oneshelf.auth.sessions import cookie_attributes
+from oneshelf.notifications.service import IMPORTANT
 from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.profiles.service import (LIMIT, Profile, ProfileError, ProfileService, manager_required, not_found,
                                        too_many_attempts)
@@ -235,6 +236,11 @@ async def set_password(request: Request, profile_id: str,
     response = answer(_profile(profile))
     if actor.id == profile_id:
         return _sign_in(request, response, profile_id, remember=session is not None and session.remembered)
+    # A new password the owner of the account did not choose is something they must be able to see.
+    manager = accounts(request).get(actor.id)
+    request.app.state.services.notifications.notify(
+        IMPORTANT, profile_id=profile_id, dedupe_key="account-password", title="A new password was set for you",
+        summary=f"{manager.name} set a new password for your account.", data={"by": manager.name})
     return response
 
 
