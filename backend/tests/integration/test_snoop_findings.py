@@ -3,7 +3,7 @@ the day it is mended, and then the mark goes."""
 import pytest
 
 from .test_profiles_api import (  # noqa: F401  (fixtures)
-    LOOK, SECRET, app, browser, child, config, create, limiter, parent, select,
+    LOOK, SECRET, app, browser, child, config, create, limiter, parent, refused, select,
 )
 
 NEW = "set by mona 1"
@@ -43,7 +43,6 @@ def test_an_account_deleted_with_a_password_does_not_come_back_open(browser, par
     assert select(browser(), sami_id).status_code in (401, 404)
 
 
-@pytest.mark.xfail(strict=True, reason="bind and open take a work_id and move the listing without asking for a manager")
 def test_a_member_cannot_move_a_source_away_from_a_work_others_follow(app, parent, child):
     body = {"source_id": "a.source", "listing_key": "k1", "title": "Ash", "language": "en"}
     ash = parent.post("/api/listings/bind", json=body)
@@ -62,3 +61,19 @@ def test_a_manager_is_not_told_whether_someone_else_has_a_work(parent, child):
     before = parent.get(f"/api/shelf/{work}/removal-summary").json()
     assert child.post(f"/api/shelf/{work}").status_code < 300
     assert parent.get(f"/api/shelf/{work}/removal-summary").json() == before
+
+
+def test_a_member_cannot_take_a_source_away_by_saying_it_never_matches(app, parent, child):
+    body = {"source_id": "a.source", "listing_key": "k1", "title": "Ash", "language": "en"}
+    ash = parent.post("/api/listings/bind", json=body).json()
+    sent = {"listing_id": ash["listing_id"], "work_id": ash["work_id"]}
+    refused(child.post("/api/mappings/never-match", json=sent), 403, "MANAGER_REQUIRED")
+    assert child.post("/api/listings/bind", json=body).json() == ash
+
+
+def test_a_manager_can_still_put_a_source_with_another_work(parent):
+    body = {"source_id": "a.source", "listing_key": "k1", "title": "Ash", "language": "en"}
+    ash = parent.post("/api/listings/bind", json=body).json()
+    other = parent.post("/api/listings/bind", json={**body, "listing_key": "k2", "title": "Birch"}).json()
+    moved = parent.post("/api/listings/bind", json={**body, "work_id": other["work_id"]}).json()
+    assert (moved["listing_id"], moved["work_id"]) == (ash["listing_id"], other["work_id"])

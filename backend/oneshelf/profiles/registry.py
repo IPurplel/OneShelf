@@ -120,8 +120,8 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("GET", "/api/discover/list"): _M,
     ("GET", "/api/discover/random"): _M,
     ("POST", "/api/resolve-url"): _M,
-    ("POST", "/api/listings/bind"): _S,
-    ("POST", "/api/listings/open"): _S,
+    ("POST", "/api/listings/bind"): _M,
+    ("POST", "/api/listings/open"): _M,
     ("POST", "/api/listings/download"): _M,
     ("GET", "/api/covers"): _S,
     ("POST", "/api/covers/kept"): _S,
@@ -134,11 +134,11 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/tracks/{track_id}/catalog/refresh"): _S,
     ("POST", "/api/tracks/{track_id}/catalog/trust"): _S,
     ("GET", "/api/tracks/{track_id}/languages"): _S,
-    # These move chapters, and with them everybody's reading position, from one work to another.
+    # These move chapters, and with them everybody's reading position, from one work to another, or take a source away.
     ("POST", "/api/mappings/merge"): _MANAGER,
     ("POST", "/api/mappings/split"): _MANAGER,
     ("POST", "/api/mappings/unlink"): _MANAGER,
-    ("POST", "/api/mappings/never-match"): _S,
+    ("POST", "/api/mappings/never-match"): _MANAGER,
     ("GET", "/api/maintenance/reclassification"): _MANAGER,
     ("POST", "/api/maintenance/reclassification"): _MANAGER,
     # The shelf and what a person keeps with it

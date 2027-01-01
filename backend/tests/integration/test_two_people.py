@@ -315,7 +315,6 @@ CHANGES = {
     ("PATCH", "/api/reading-units/{unit_id}"): [{"title": "Corrected"}, {"title": None}],
     ("POST", "/api/tracks/{track_id}/catalog/refresh"): NOTHING,
     ("POST", "/api/tracks/{track_id}/catalog/trust"): [{"snapshot_id": NOBODYS}],
-    ("POST", "/api/mappings/never-match"): [lambda whose: {"listing_id": whose.listing, "work_id": whose.work}],
     ("POST", "/api/shelf/batch"): [lambda whose, action=action: {"work_ids": [whose.work], "action": action}
                                    for action in ("unfavorite", "complete", "remove", "delete_files")],
     ("POST", "/api/shelf/{work_id}"): [{"favorite": False, "pinned": False, "completed": True}],
@@ -366,6 +365,7 @@ CORRECTIONS = {
     ("POST", "/api/mappings/merge"): lambda whose, other: {"work_id": whose.work, "other_work_id": other},
     ("POST", "/api/mappings/split"): lambda whose, other: {"listing_id": whose.listing, "title": "On its own"},
     ("POST", "/api/mappings/unlink"): lambda whose, other: {"listing_id": whose.listing},
+    ("POST", "/api/mappings/never-match"): lambda whose, other: {"listing_id": whose.listing, "work_id": whose.work},
     ("POST", "/api/maintenance/reclassification"): lambda whose, other: None,
 }
 # What a manager may do to somebody else's account or download, and is tested to do in test_profiles_api.py and
@@ -490,6 +490,29 @@ def test_sara_reads_a_file_omar_downloaded_and_removes_the_work_from_her_shelf_w
     assert omar.work in json.dumps(ok(omar.browser.get("/api/shelf")))
     assert house.rows("SELECT * FROM assets ORDER BY id") == kept
     assert sara.browser.get(f"/api/reader/units/{omar.unit}/pages/1").status_code == 200
+
+
+def found(person: Person, query: str, listing_key: str) -> tuple[dict, dict]:
+    """A search result and one listing of it, as the interface has them."""
+    last = person.browser.get("/api/search", params={"q": query}).text.strip().splitlines()[-1]
+    return next((result, listing) for result in json.loads(last.removeprefix("data: "))["results"]
+                for listing in result["provenance"] if listing["listing_key"] == listing_key)
+
+
+@pytest.mark.parametrize("route", ["open", "download", "bind"])
+def test_a_search_result_opens_the_work_it_is_in_and_a_member_cannot_move_it(house, route):
+    omar, sara = house.people["Omar"], house.people["Sara"]
+    result, listing = found(sara, "Chronicle", omar.listing_key)
+    assert result["work_id"] == omar.work
+    sent = {"source_id": TS, "listing_key": listing["listing_key"], "title": listing["title"], "url": listing["url"],
+            "language": listing["language"], "content_type": result["content_type"]}
+    # As the search says; as somebody who did not search; and with the id of another Work, old or made up by hand.
+    for work in ({"work_id": result["work_id"]}, {}, {"work_id": sara.work}):
+        opened = ok(sara.browser.post(f"/api/listings/{route}", json={**sent, **work}))
+        assert (opened["work_id"], opened["listing_id"], opened["track_id"]) == (omar.work, omar.listing, omar.track)
+    assert ok(omar.browser.get(f"/api/tracks/{omar.track}/catalog"))["trusted"] is not None
+    assert house.rows("SELECT listing_id, availability FROM source_tracks WHERE id = ?", omar.track) == [
+        (omar.listing, "available")]
 
 
 def test_the_event_stream_of_each_carries_only_their_own_and_the_households(house):
