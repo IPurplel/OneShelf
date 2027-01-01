@@ -23,6 +23,9 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 - `GET /api/notifications` items carry `about`: `{work_title, unit: {title, number}, source_name, storage_root_name}`, the
   names behind the ids in `payload` as they are now, each null when the notice has none or it is gone. Word a notice
   from its `dedupe_key` kind, `payload` and `about`; `title` and `summary` are English.
+- A notice about the library itself (a source, an update, storage, a failed backup) is in the lists of account managers
+  only. Another person gets `source-auth:<source>` alone, and only while they follow something that source serves; for
+  them it is never one that needs attention. Each item says so in `needs_attention`.
 - `DELETE /api/units/{unit}/files` and `DELETE /api/works/{work}/files` answer `{deleted_files, freed_bytes}`;
   `POST /api/shelf/batch` accepts `delete_files`; `GET /api/shelf?view=downloaded` lists works with files here.
 - Every state-changing request must be same-origin (`Origin` / `Sec-Fetch-Site`), and every request's `Host`

@@ -27,6 +27,11 @@ ACCOUNT_PASSWORD = "account-password"
 # A notice its reader cannot put away: whoever could is not yet known to be the person it is for.
 HELD = "coalesce(json_extract(payload_json, '$.data.held'), 0)"
 OPENINGS_KEPT = 20
+# For a row `n` of notifications that is the household's, and two times the id of who asks. What only a manager can put
+# right is told to managers. Who follows something a source keeps until somebody signs in there is told that much.
+MANAGES = "EXISTS (SELECT 1 FROM profiles m WHERE m.id = ? AND m.is_manager)"
+CONCERNS = (f"({MANAGES} OR EXISTS (SELECT 1 FROM follows f JOIN source_tracks t ON t.id = f.track_id"
+            " WHERE f.profile_id = ? AND n.dedupe_key = 'source-auth:' || t.source_id))")
 
 
 @dataclass(frozen=True)
@@ -93,13 +98,13 @@ class NotificationService:
                             payload.get("data", {}), row["created_at"], row["updated_at"])
 
     def _mine(self, profile_id: str, condition: str = "1", values: tuple = ()) -> list[Notification]:
-        """What this person's list holds, newest first: their own notices and the household's, without what they
-        cleared. Only whether they saw it is asked, never whether somebody else did."""
+        """What this person's list holds, newest first: their own notices and those of the household that concern them,
+        without what they cleared. Only whether they saw it is asked, never whether somebody else did."""
         rows = self.conn.execute(
             "SELECT n.*, s.seen_at IS NOT NULL AS seen FROM notifications n LEFT JOIN notification_seen s"
             " ON s.notification_id = n.id AND s.profile_id = ?"
-            f" WHERE (n.profile_id = ? OR n.profile_id IS NULL) AND s.cleared_at IS NULL AND ({condition})"
-            " ORDER BY n.updated_at DESC", (profile_id, profile_id, *values)).fetchall()
+            f" WHERE (n.profile_id = ? OR (n.profile_id IS NULL AND {CONCERNS})) AND s.cleared_at IS NULL AND ({condition})"
+            " ORDER BY n.updated_at DESC", (profile_id, profile_id, profile_id, profile_id, *values)).fetchall()
         return [self._row(r) for r in rows]
 
     @staticmethod
@@ -109,8 +114,8 @@ class NotificationService:
 
     def notify(self, notification_class: str, *, profile_id: str | None, dedupe_key: str, title: str, summary: str,
                actions: list[str] | None = None, data: dict | None = None, accumulate: bool = True) -> None:
-        """Tell one person, or with `profile_id=None` the household: what concerns the machine, its storage and its
-        sources. A notice that says what somebody reads is always that person's."""
+        """Tell one person, or with `profile_id=None` the household, which means its managers (see CONCERNS): what
+        concerns the machine, its storage and its sources. What somebody reads is said to that person alone."""
         now = self._now()
         payload = json.dumps({"title": title, "summary": summary, "actions": (actions or [])[:2], "data": data or {}})
         with transaction(self.conn):
@@ -143,7 +148,8 @@ class NotificationService:
 
     def _changed(self, payload: dict, profile_id: str | None) -> None:
         if self.events is not None:
-            self.events.publish("notifications.changed", payload, profile_id=profile_id)
+            # Everybody hears that a list may have changed, and only their own list says whether and how.
+            self.events.publish("notifications.changed", payload if profile_id is not None else {}, profile_id=profile_id)
 
     # -- reads ------------------------------------------------------------------------------------
 
@@ -155,9 +161,9 @@ class NotificationService:
         return self._mine(profile_id)
 
     def needs_attention(self, *, profile_id: str) -> list[Notification]:
-        """A filtered shortcut over unresolved actionable problems (§32.2, §44)."""
-        return [n for n in self.active(profile_id=profile_id)
-                if n.state == "active" and n.dedupe_key.startswith(ATTENTION_PREFIXES)]
+        """A filtered shortcut over unresolved problems this person can act on (§32.2, §44)."""
+        open_here = self._mine(profile_id, f"n.state = 'active' AND (n.profile_id IS NOT NULL OR {MANAGES})", (profile_id,))
+        return [n for n in open_here if n.dedupe_key.startswith(ATTENTION_PREFIXES)]
 
     # -- seen / cleanup ----------------------------------------------------------------------------
 
@@ -165,12 +171,14 @@ class NotificationService:
         with transaction(self.conn):
             cursor = self.conn.execute(
                 "INSERT INTO notification_seen (profile_id, notification_id, seen_at)"
-                f" SELECT ?, id, ? FROM notifications WHERE (profile_id = ? OR profile_id IS NULL) AND NOT {HELD}"
-                " ON CONFLICT (profile_id, notification_id) DO NOTHING", (profile_id, self._now(), profile_id))
+                " SELECT ?, n.id, ? FROM notifications n"
+                f" WHERE (n.profile_id = ? OR (n.profile_id IS NULL AND {CONCERNS})) AND NOT {HELD}"
+                " ON CONFLICT (profile_id, notification_id) DO NOTHING",
+                (profile_id, self._now(), profile_id, profile_id, profile_id))
         return cursor.rowcount
 
     def clear_seen(self, *, profile_id: str) -> int:
-        """Empty this person's list of what they have seen. The household's notice goes once nobody's list has it."""
+        """Empty this person's list of what they have seen. The household's notice goes once no manager's list has it."""
         with transaction(self.conn):
             removed = self.conn.execute(
                 f"DELETE FROM notifications WHERE profile_id = ? AND NOT {HELD} AND id IN"
@@ -181,7 +189,7 @@ class NotificationService:
                 (self._now(), profile_id)).rowcount
             self.conn.execute(
                 "DELETE FROM notifications WHERE profile_id IS NULL AND NOT EXISTS (SELECT 1 FROM profiles p"
-                " WHERE NOT EXISTS (SELECT 1 FROM notification_seen s WHERE s.notification_id = notifications.id"
+                " WHERE p.is_manager AND NOT EXISTS (SELECT 1 FROM notification_seen s WHERE s.notification_id = notifications.id"
                 " AND s.profile_id = p.id AND s.cleared_at IS NOT NULL))")
         return removed
 

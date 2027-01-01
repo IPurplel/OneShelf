@@ -259,7 +259,9 @@ async def list_notifications(request: Request, attention: bool = False,
     needs_attention = s.notifications.needs_attention(profile_id=who.id)
     items = needs_attention if attention else s.notifications.active(profile_id=who.id)
     about = subjects(s.conn, items, source_names={plugin.id: plugin.name for plugin in s.plugins.list()})
-    return {"notifications": [{**asdict(n), "about": of} for n, of in zip(items, about, strict=True)],
+    open_ids = {n.id for n in needs_attention}
+    return {"notifications": [{**asdict(n), "about": of, "needs_attention": n.id in open_ids}
+                              for n, of in zip(items, about, strict=True)],
             "needs_attention": len(needs_attention)}
 
 

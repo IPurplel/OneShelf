@@ -143,13 +143,18 @@ def test_a_notice_names_what_it_is_about_as_it_is_called_now(api):
     s.notifications.reconnect_required("gone-source")
     s.conn.execute("UPDATE works SET display_title = 'Renamed' WHERE id = ?", (bound["work_id"],))
 
-    about = {n["dedupe_key"].split(":")[0]: n["about"] for n in client.get("/api/notifications").json()["notifications"]}
+    answer = client.get("/api/notifications").json()
+    about = {n["dedupe_key"].split(":")[0]: n["about"] for n in answer["notifications"]}
     source = next(p["name"] for p in client.get("/api/sources").json()["sources"] if p["id"] == TS)
     nothing = {"work_title": None, "unit": None, "source_name": None, "storage_root_name": None}
     assert about == {
         "download-failed": {**nothing, "work_title": "Renamed", "source_name": source,
                             "unit": {"title": unit["title"], "number": unit["source_number"]}},
         "storage-low": {**nothing, "storage_root_name": root["name"]}, "source-auth": nothing}
+    assert [n["needs_attention"] for n in answer["notifications"]] == [True] * 3 and answer["needs_attention"] == 3
+    s.notifications.resolve("source-auth:gone-source")
+    assert {n["dedupe_key"]: n["needs_attention"] for n in client.get("/api/notifications").json()["notifications"]}[
+        "source-auth:gone-source"] is False
 
 
 def test_marking_notifications_seen_never_changes_reading_state(api):
