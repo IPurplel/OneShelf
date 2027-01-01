@@ -111,7 +111,10 @@
 .rating__mark:has(:checked) { background: var(--pine); color: var(--on-pine); font-weight: 600; }
 .rating__mark:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-@media (max-width: 1099px) { .work { grid-template-columns: 220px minmax(0, 1fr); column-gap: var(--space-5); } }
+@media (max-width: 1099px) {
+  .work { grid-template-columns: 220px minmax(0, 1fr); column-gap: var(--space-5); }
+  .work__read .button { padding-inline: var(--space-2); }
+}
 
 /* In the hand: the cover beside the title, the big button across, and then the chapters at once. */
 @media (max-width: 699px) {
