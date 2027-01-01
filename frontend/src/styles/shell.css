@@ -26,7 +26,11 @@
 .topbar .iconbutton { border-radius: 50%; }
 /* Between a tablet and a desk the search field gives way first. */
 @media (max-width: 1099px) { .topbar__row { gap: var(--space-3); } .topbar__place { padding-inline: 12px; } }
-@media (max-width: 899px) { .topbar__end { min-inline-size: 0; margin-inline-end: -10px; } }
+@media (max-width: 899px) {
+  .topbar__end { min-inline-size: 0; margin-inline-end: -10px; }
+  /* The last button is at the edge of the screen: its number grows inwards. */
+  .topbar__end .iconbutton__count { inset-inline: auto 2px; }
+}
 
 .bottomtabs { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: var(--z-bar); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--surface); border-block-start: 1px solid var(--line); padding-block-end: env(safe-area-inset-bottom, 0px); }

@@ -58,7 +58,7 @@ export function CollectionScreen() {
         </form>
       ) : (
         <div className="screen__head">
-          <h1 className="screen__title" dir="auto">{data.name}</h1>
+          <h1 className="screen__title"><bdi>{data.name}</bdi></h1>
           <button type="button" className="chip" onClick={() => { setName(data.name); setRenaming(true); }}>
             {t("shelves.rename")}
           </button>

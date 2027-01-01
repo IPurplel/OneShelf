@@ -90,7 +90,7 @@ describe('a book from a download-only source', () => {
       availability: 'unavailable' }] };
     mockApi([get('/api/reader/units/u/context', needsFile), get('/api/works/w', archived)]);
     live();
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Archived source/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/No longer at its source/i);
     expect(screen.queryByRole('button', { name: 'Download to read' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Back to the work' })).toHaveAttribute('href', '/works/w?track=second');
   });

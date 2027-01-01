@@ -25,7 +25,7 @@ export function MeScreen() {
   return (
     <section className="screen screen--narrow">
       <div className="me__who">
-        <AccountBook icon={account.icon} color={account.color} />
+        {account.name !== "" && <AccountBook icon={account.icon} color={account.color} />}
         <h1 className="screen__title"><bdi>{account.name || t("nav.me")}</bdi></h1>
       </div>
       <ul className="links" aria-label={t("me.reading")}>{at(0, 3).map(line)}</ul>

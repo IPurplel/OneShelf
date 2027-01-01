@@ -1,4 +1,5 @@
 import { useResource } from "@/api/useApi";
+import { useAccounts } from "@/app/accounts";
 import type { HomeResponse, ShelfResponse } from "@/api/types";
 import { Button, LinkButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
@@ -116,7 +117,8 @@ type FirstRunState = { state?: "pending" | "completed"; storage?: unknown[] };
  */
 function SetupNotice() {
   const { t } = useI18n();
-  const { data } = useResource<FirstRunState>("/api/first-run");
+  const { account } = useAccounts();
+  const { data } = useResource<FirstRunState>("/api/first-run", undefined, { skip: !account.is_manager });
   if (data?.state !== "pending" || !Array.isArray(data.storage) || data.storage.length > 0) return null;
   return (
     <Notice title={t("home.setup.title")} action={<LinkButton variant="primary" to="/first-run">{t("home.setup.action")}</LinkButton>}>

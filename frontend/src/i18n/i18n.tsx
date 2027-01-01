@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import { DIRECTION, LANGUAGES, STRINGS } from "./strings";
@@ -52,7 +52,8 @@ export function I18nProvider({ children, language: preferred }: { children: Reac
   const [language, setLanguageState] = useState<Language>(() => initialLanguage(preferred));
   const direction = DIRECTION[language];
 
-  useEffect(() => {
+  // With the words, not a frame after them: index.html has said it for the first page, this is for a change.
+  useLayoutEffect(() => {
     document.documentElement.lang = language;
     document.documentElement.dir = direction;
   }, [language, direction]);

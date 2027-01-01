@@ -9,7 +9,7 @@ export function Dialog({ title, children, actions, onClose, wide = false, descri
 }) {
   return (
     <ModalSurface className={wide ? "dialog dialog--wide" : "dialog"} title={title} onClose={onClose} describedBy={describedBy} initialFocus={initialFocus}>
-      <h2 dir="auto">{title}</h2>
+      <h2><bdi>{title}</bdi></h2>
       {children}
       {actions && <div className="dialog__actions">{actions}</div>}
     </ModalSurface>

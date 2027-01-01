@@ -29,7 +29,8 @@ export function ModalSurface({ title, className, children, onClose, describedBy,
     const dialog = panel.current!;
     const opener = document.activeElement;
     dialog.showModal();
-    (initialFocus?.current ?? dialog).focus();
+    // React focuses an `autoFocus` field while the dialog is still closed, where that does nothing, so it is asked for again.
+    (initialFocus?.current ?? dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog).focus();
     return () => {
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();

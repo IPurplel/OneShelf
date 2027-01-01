@@ -60,7 +60,7 @@ export function WorkRow({ title, to, allLabel, lead, children }: {
   return (
     <section className="workrow" aria-labelledby={heading}>
       <div className="workrow__head">
-        <h2 id={heading}>{title}</h2>
+        <h2 id={heading}><bdi>{title}</bdi></h2>
         {to && <Link className="workrow__all" to={to} aria-label={allLabel ? undefined : t("row.allOf", { title })}>{allLabel ?? t("row.all")}</Link>}
         {(hidden.before || hidden.after) && (
           <div className="workrow__steps">
@@ -88,8 +88,8 @@ export function WorkLead({ work, line, children }: { work: CardWork; line: React
         <Ledge read={work.fraction} />
       </span>
       <div className="worklead__text">
-        <h3 className="worklead__title" dir="auto" title={work.title}>
-          {work.work_id ? <Link to={`/works/${work.work_id}`}>{work.title}</Link> : work.title}
+        <h3 className="worklead__title" title={work.title}>
+          {work.work_id ? <Link to={`/works/${work.work_id}`}><bdi>{work.title}</bdi></Link> : <bdi>{work.title}</bdi>}
         </h3>
         <p className="worklead__line">{line}</p>
         {children}
