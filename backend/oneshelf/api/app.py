@@ -31,9 +31,13 @@ from oneshelf.api.goals import router as goals_router
 from oneshelf.api.tags import router as tags_router
 from oneshelf.api.history import router as history_router
 from oneshelf.api.works import router as works_router
+from oneshelf.api.profiles import router as profiles_router
 from oneshelf.auth.policy import AccessPolicy
 from oneshelf.auth.service import RemoteAuth
 from oneshelf.auth.sessions import COOKIE_NAME
+from oneshelf.profiles.boundary import ProfileBoundaryMiddleware
+from oneshelf.profiles.service import ProfileService
+from oneshelf.profiles.sessions import ProfileSessions
 from oneshelf.backup.runner import BackupRunner
 from oneshelf.backup.service import BackupService
 from oneshelf.export.service import ExportService
@@ -116,6 +120,8 @@ class Services:
     diagnostics: DiagnosticsStore | None = None
     discover: DiscoverService | None = None
     covers: CoverService | None = None
+    profiles: ProfileService | None = None
+    profile_sessions: ProfileSessions | None = None
 
 
 @dataclass(frozen=True)
@@ -208,6 +214,11 @@ def _remote_session_authenticator(scope) -> bool:
         return False
     scope["state"]["remote_session"] = session
     return True
+
+
+def _accounts(scope) -> tuple[ProfileService, ProfileSessions] | None:
+    services = _services_of(scope)
+    return (services.profiles, services.profile_sessions) if services and services.profiles else None
 
 
 def _bundled_summary(outcomes) -> dict:
@@ -320,7 +331,9 @@ def create_app(config: AppConfig) -> FastAPI:
             settings,
             diagnostics,
             DiscoverService(conn, source_service, plugins, cache),
-            covers)
+            covers,
+            ProfileService(conn),
+            ProfileSessions(conn))
         runner = DownloadRunner(engine)
         await runner.start()
         await follow_runner.start()
@@ -414,7 +427,10 @@ def create_app(config: AppConfig) -> FastAPI:
     app.include_router(goals_router)
     app.include_router(tags_router)
     app.include_router(history_router)
+    app.include_router(profiles_router)
     _mount_web_interface(app, config.web_root)
+    # The last one added runs first: an allowed address, then the passkey for remote devices, then the account.
+    app.add_middleware(ProfileBoundaryMiddleware, accounts=_accounts)
     app.add_middleware(AccessBoundaryMiddleware, config=config.access,
                        remote_authenticator=_remote_session_authenticator,
                        config_provider=_effective_access_config, observer=_observe_client)
