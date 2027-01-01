@@ -107,6 +107,12 @@ waits 30 seconds, doubling up to 15 minutes, also across a restart; each device 
 
 ## Downloads and reading (§16–19, §26–27)
 
+Files and the download list belong to the household and the list names nobody. Each batch says `mine` (this account
+asked for it) and `may_change` (theirs, or a manager asks): without it pausing, cancelling, retrying and reordering
+answer `403 MANAGER_REQUIRED`. A file is fetched once; whoever asks for it later gets the work on their shelf at once.
+In `/api/downloads/settings`, `auto_download` is each person's own; the other fields are the household's and for
+managers. Place, marks, quotes and reader settings are each person's own.
+
 | Route | Purpose |
 |---|---|
 | `POST /api/downloads` · `GET /api/downloads[/{batch}]` | Queue a batch, watch batches and jobs. |
@@ -117,6 +123,10 @@ waits 30 seconds, doubling up to 15 minutes, also across a restart; each device 
 | `POST /api/reader/units/{id}/progress` · `/mark-read` · `/mark-unread` · `/engagement` · `POST /api/reader/works/{id}/leave` | Progress with a monotonic revision (stale tabs cannot rewind it), explicit read state, engagement for auto-download, and leaving a work. |
 
 ## Shelf, follow and attention (§20–23, §30, §44)
+
+All of this is each person's own. An id of something that is somebody else's answers exactly like an id that does not
+exist. Deleting files is for managers, also as `delete_files` of a shelf route; `removal-summary` tells them in
+`others_with_it` how many other people have the work, never who, and everybody else gets `null` there.
 
 | Route | Purpose |
 |---|---|
@@ -132,7 +142,7 @@ waits 30 seconds, doubling up to 15 minutes, also across a restart; each device 
 | `GET /api/storage` · `POST /api/storage/roots` · `/{root}/default` · `/{root}/remap` · `/{root}/migrate` · `POST /api/storage/migrations/{id}/discard-old-copy` · `POST /api/storage/scan` | Locations with space and reserve, resumable migration, mount remap, reconciliation. Old storage is never deleted automatically. |
 | `POST /api/import/uploads?filename=` · `POST /api/import` | Review an upload (format, pages, association suggestions), then import by Copy or Move. |
 | `GET|POST /api/backups` · `POST /api/backups/verify` | Library and Full backups, retention, due state, same-disk warning. |
-| `POST /api/restore/preflight` · `POST /api/restore` | Compatibility, plugins and permissions first; then Merge or Replace with a Safety Snapshot. |
+| `POST /api/restore/preflight` · `POST /api/restore` | Compatibility, plugins and permissions first; then Merge or Replace with a Safety Snapshot. The answer's `accounts` says what passwords that do not travel leave to do: `locked` (`[{id, name}]`, closed until a manager sets a password), `manager_password_required` (a manager is open next to other accounts and has to set one first) and `message` (the same in words, or `null`). |
 | `POST /api/export/preview` · `POST /api/export` · `GET /api/export/{job}` · `POST /api/export/{job}/retry-failed` · `DELETE /api/export/history` | A resumable one-way copy of one or several works; history cleanup never deletes exported files. |
 
 ## Remote access and first run (§28–29)
@@ -160,6 +170,7 @@ waits 30 seconds, doubling up to 15 minutes, also across a restart; each device 
 
 ## Events
 
-`GET /api/events` emits named events with JSON payloads. Every client sees the same stream, so two browser tabs
-stay consistent: download and job progress, catalogue refresh outcomes, shelf and follow changes, notification
+`GET /api/events` emits named events with JSON payloads. What is personal (shelf, progress, follows, one's own
+notices) reaches only the browsers of that account; what is the household's (downloads, sources, tasks, a corrected
+work) reaches everyone. All tabs of one account see the same, so they stay consistent: download and job progress, catalogue refresh outcomes, shelf and follow changes, notification
 create and resolve, source health transitions, and import, backup and export activity.

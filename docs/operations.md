@@ -159,6 +159,17 @@ curl http://127.0.0.1:8420/api/backups           # list, due, same-disk warning
 3. **Replace Current Library** takes a Safety Snapshot first, then replaces.
 4. Missing plugins never block a restore; they are listed so you can reinstall or skip. New plugin permissions are
    reported for approval, never granted by a restore.
+5. **Accounts** come back with everything that is theirs, but never with a password. An account that is already here
+   keeps its name, its password and whether it is a manager. One that had a password and comes only from the archive
+   stays closed until a manager sets a new one. A library from before accounts goes to the first account.
+
+**Moving to a new machine.** Start OneShelf there and restore before naming the first account: whoever was the first
+account in the archive is then the first here.
+
+- If you were alone and had no password, you go on as before, with nothing to do.
+- If others have accounts too, the answer of the restore (`accounts`) says what is left. Open the manager's account,
+  which has no password yet, and **set one right away**: until then it manages nothing, and anybody at home can open it. Then
+  set a new password for every account the answer lists as locked, and tell each person theirs.
 
 ## 7. Upgrades
 

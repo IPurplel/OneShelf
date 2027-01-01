@@ -27,6 +27,8 @@ from testsource.build import build_package
 from testsource.server import TestSourceServer
 from tests.fixtures.builders import make_cbz
 
+from ..fixtures.sign_in_budget import roomy_sign_in_budget
+
 TS = "oneshelf.test-source"
 NOBODYS = "nothingbythisid"
 LOOKS = {"icon": "moon", "color": "sea"}
@@ -196,7 +198,7 @@ def house(source_server, tmp_path_factory):
         "ONESHELF_SESSION_KEY_FILE": str(tmp / "keys" / "session.key"),
         "ONESHELF_DEV_TEST_SOURCE": "1", "ONESHELF_DEV_TEST_SOURCE_ADDRESS": f"127.0.0.1:{source_server.port}"})
     app = create_app(config)
-    with TestClient(app, client=("127.0.0.1", 50000)) as omar:
+    with roomy_sign_in_budget(), TestClient(app, client=("127.0.0.1", 50000)) as omar:
         sara = TestClient(app, client=("127.0.0.1", 50001))
         sara.portal = omar.portal                        # one event loop for both, as in the real server
         ok(omar.post("/api/profiles/setup", json={"name": "Omar", "password": PASSWORDS["Omar"], **LOOKS}))
