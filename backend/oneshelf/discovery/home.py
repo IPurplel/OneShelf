@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
+from oneshelf.library.shelf import WORK_STATES
 from oneshelf.net.governor import Priority
 from oneshelf.search.cache import DiscoveryCache
 from oneshelf.search.grouping import LiveListing, ResultWork, group_results
@@ -97,8 +98,7 @@ class HomeService:
     def _reading_place(self, work_id: str, profile_id: str) -> tuple[float, str] | None:
         """(work fraction, next unit) on the track last read, or None when nothing is left to read there."""
         track = self.conn.execute(
-            "SELECT u.track_id FROM reading_state rs JOIN reading_units u ON u.id = rs.reading_unit_id"
-            " JOIN source_tracks t ON t.id = u.track_id WHERE t.work_id = ? AND rs.profile_id = ?"
+            f"SELECT u.track_id FROM {WORK_STATES} WHERE t.work_id = ? AND rs.profile_id = ?"
             " AND rs.read_state IN ('partial', 'read') ORDER BY rs.updated_at DESC LIMIT 1", (work_id, profile_id)).fetchone()
         if track is None:
             return None

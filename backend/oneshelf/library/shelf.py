@@ -16,6 +16,13 @@ from oneshelf.search.index import search_local
 from oneshelf.storage.paths import PathSafetyError, delete_managed_file
 from oneshelf.storage.roots import get_root
 
+# Joined in this order on purpose: from the Work's chapters to their states. Left to choose, SQLite takes "everything
+# this person has read" for a small set and goes through it once per Work.
+WORK_STATES = ("source_tracks t CROSS JOIN reading_units u ON u.track_id = t.id"
+               " CROSS JOIN reading_state rs ON rs.reading_unit_id = u.id")
+STARTED = (f"SELECT 1 FROM {WORK_STATES} WHERE t.work_id = s.work_id AND rs.profile_id = s.profile_id"
+           " AND rs.read_state IN ('partial', 'read')")
+
 VIEWS = ("all", "saved", "reading", "completed", "favorites", "pinned", "downloaded")
 
 
@@ -128,14 +135,8 @@ class ShelfService:
             "favorites": " AND s.is_favorite = 1",
             "pinned": " AND s.is_pinned = 1",
             "completed": " AND s.completed_at IS NOT NULL",
-            "reading": " AND s.completed_at IS NULL AND EXISTS (SELECT 1 FROM reading_state rs"
-                       " JOIN reading_units u ON u.id = rs.reading_unit_id JOIN source_tracks t ON t.id = u.track_id"
-                       " WHERE t.work_id = s.work_id AND rs.profile_id = s.profile_id"
-                       " AND rs.read_state IN ('partial', 'read'))",
-            "saved": " AND s.completed_at IS NULL AND NOT EXISTS (SELECT 1 FROM reading_state rs"
-                     " JOIN reading_units u ON u.id = rs.reading_unit_id JOIN source_tracks t ON t.id = u.track_id"
-                     " WHERE t.work_id = s.work_id AND rs.profile_id = s.profile_id"
-                     " AND rs.read_state IN ('partial', 'read'))",
+            "reading": f" AND s.completed_at IS NULL AND EXISTS ({STARTED})",
+            "saved": f" AND s.completed_at IS NULL AND NOT EXISTS ({STARTED})",
             "downloaded": " AND EXISTS (SELECT 1 FROM assets a"
                           " JOIN reading_units u ON u.id = a.reading_unit_id"
                           " JOIN source_tracks t ON t.id = u.track_id"
@@ -200,8 +201,7 @@ class ShelfService:
         """
         assets = self._assets(work_id)
         progress = self.conn.execute(
-            "SELECT count(*) FROM reading_state rs JOIN reading_units u ON u.id = rs.reading_unit_id"
-            " JOIN source_tracks t ON t.id = u.track_id WHERE rs.profile_id = ? AND t.work_id = ?"
+            f"SELECT count(*) FROM {WORK_STATES} WHERE rs.profile_id = ? AND t.work_id = ?"
             " AND rs.read_state != 'unread'", (profile_id, work_id)).fetchone()[0]
         followed = self.conn.execute("SELECT count(*) FROM follows WHERE profile_id = ? AND work_id = ?",
                                      (profile_id, work_id)).fetchone()[0]
