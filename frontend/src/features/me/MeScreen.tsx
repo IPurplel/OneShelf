@@ -55,7 +55,7 @@ export function MeScreen() {
     <div className={supported ? "me" : "me me--plain"}>
       {supported && (
         <section className="me__who" aria-labelledby="me-name">
-          <div className="me__book"><AccountBook icon={account.icon} color={account.color} size="standing" /><Ledge /></div>
+          {account.name !== "" && <div className="me__book"><AccountBook icon={account.icon} color={account.color} size="standing" /><Ledge /></div>}
           <div className="me__words">
             <h1 id="me-name" className="screen__title"><bdi>{account.name || t("me.title")}</bdi></h1>
             {account.is_manager && others && <p className="me__role">{t("me.manager")}</p>}

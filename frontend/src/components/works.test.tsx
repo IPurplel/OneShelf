@@ -51,10 +51,12 @@ describe("WorkCard", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
-  it("flags new chapters, and lets a title run in its own direction with all of it in the tooltip", () => {
+  it("flags new chapters, and sets a title in the other script apart without moving it to the other side, with all of it in the tooltip", () => {
     show(<WorkCard work={{ ...DUNE, title: "كثيب" }} fresh={3} />);
     expect(screen.getByText(/3 new/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "كثيب" })).toHaveAttribute("dir", "auto");
+    const link = screen.getByRole("link", { name: "كثيب" });
+    expect(link.querySelector("bdi")).toHaveTextContent("كثيب");
+    expect(link).not.toHaveAttribute("dir");                    // that would also turn the side it stands on
     expect(screen.getByRole("link", { name: "كثيب" })).toHaveAttribute("title", "كثيب");
   });
 

@@ -4,7 +4,8 @@
 //
 // It never stores the interface, the library, covers or books, and answers no other request. Everything is
 // fetched fresh from your own computer, so an update is never hidden behind an old copy.
-const CACHE = "oneshelf-offline-v1";
+// A new number with every change of the offline page: a phone that has the app fetches the page again only then.
+const CACHE = "oneshelf-offline-v2";
 const OFFLINE = "/offline.html";
 
 self.addEventListener("install", (event) => {

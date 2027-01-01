@@ -29,16 +29,19 @@ export function Field({ label, hint, problem, children }: Words & { children: (w
 
 type Input = Omit<ComponentProps<"input">, "onChange" | "value" | "className"> & { value: string; onChange: (value: string) => void };
 
-export function TextField({ label, hint, problem, onChange, ...rest }: Words & Input) {
+/** Where writing starts; marked as well, for the dialog or sheet it may stand in (ModalSurface). */
+const startsHere = (autoFocus?: boolean) => ({ autoFocus, "data-autofocus": autoFocus || undefined });
+
+export function TextField({ label, hint, problem, onChange, autoFocus, ...rest }: Words & Input) {
   return (
     <Field label={label} hint={hint} problem={problem}>
-      {(wiring) => <input type="text" dir="auto" placeholder=" " data-autofocus={rest.autoFocus || undefined} {...rest} {...wiring} className="field" onChange={(event) => onChange(event.target.value)} />}
+      {(wiring) => <input type="text" dir="auto" placeholder=" " {...rest} {...wiring} {...startsHere(autoFocus)} className="field" onChange={(event) => onChange(event.target.value)} />}
     </Field>
   );
 }
 
 /** A password can always be looked at while it is typed. Say which one it is: `new-password` or `current-password`. */
-export function PasswordField({ label, hint, problem, onChange, autoComplete, ...rest }: Words & Input & {
+export function PasswordField({ label, hint, problem, onChange, autoComplete, autoFocus, ...rest }: Words & Input & {
   autoComplete: "new-password" | "current-password";
 }) {
   const { t } = useI18n();
@@ -47,7 +50,7 @@ export function PasswordField({ label, hint, problem, onChange, autoComplete, ..
     <Field label={label} hint={hint} problem={problem}>
       {(wiring) => (
         <span className="formfield__box formfield__box--end">
-          <input data-autofocus={rest.autoFocus || undefined} {...rest} {...wiring} type={shown ? "text" : "password"} className="field" autoComplete={autoComplete}
+          <input {...rest} {...wiring} {...startsHere(autoFocus)} type={shown ? "text" : "password"} className="field" autoComplete={autoComplete}
                  autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => onChange(event.target.value)} />
           <IconButton icon={shown ? "eyeOff" : "eye"} label={t(shown ? "field.hidePassword" : "field.showPassword")}
                       onClick={() => setShown(!shown)} />

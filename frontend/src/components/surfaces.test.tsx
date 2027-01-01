@@ -13,7 +13,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { Dialog } from "./Dialog";
 import { Empty } from "./Empty";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { PasswordField } from "./Field";
+import { PasswordField, TextField } from "./Field";
 import { Ledge } from "./Ledge";
 import { MenuButton } from "./Menu";
 import { Notice } from "./Notice";
@@ -93,6 +93,13 @@ describe("Sheet and Dialog", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "open" })).toHaveFocus();
+  });
+
+  it.each([["text", TextField], ["password", PasswordField]] as const)("starts in its %s field when that asks for it", (_kind, Part) => {
+    show(<Dialog title="A new shelf" onClose={() => {}} actions={<Button>Cancel</Button>}>
+      <Part label="Name" value="" onChange={() => {}} autoComplete="new-password" autoFocus />
+    </Dialog>);
+    expect(screen.getByLabelText("Name")).toHaveFocus();
   });
 
   it("closes at a press beside it, but not when the press began inside", async () => {
@@ -197,11 +204,4 @@ it("Sheet lets the keys scroll long words, and adds no stop where there is somet
   expect(screen.getByText("long words")).toHaveAttribute("tabindex", "0");
   expect(screen.getByRole("button", { name: "One" }).parentElement).not.toHaveAttribute("tabindex");
   long.mockRestore();
-});
-
-describe("a field that starts the work in a dialog", () => {
-  it("has the focus once the dialog is open", () => {
-    render(<I18nProvider language="en"><Dialog title="Password" onClose={() => {}}><PasswordField label="New password" autoComplete="new-password" autoFocus value="" onChange={() => {}} /></Dialog></I18nProvider>);
-    expect(screen.getByLabelText("New password")).toHaveFocus();
-  });
 });

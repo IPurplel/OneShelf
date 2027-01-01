@@ -97,8 +97,9 @@ export function WorkCard({ work, line, fresh = 0, menu, onOpen, busy = false, pr
   const hasMenu = !choosing && menu !== undefined && menu.length > 0;
   const hold = useHold(() => setMenuOpen(true), hasMenu);
 
-  // `dir` on the block, not a <bdi> inside it: a title that is cut short must lose its end, not its beginning.
-  const title = { dir: "auto", title: work.title } as const;
+  // In its own direction inside, and on the card's side as a whole: beside its neighbours, whatever it is written in.
+  const title = { title: work.title };
+  const name = <bdi>{work.title}</bdi>;
   const words = { ...title, className: "workcard__title workcard__open" };
   const inside = <>
     <span className="workcard__stand">
@@ -107,10 +108,10 @@ export function WorkCard({ work, line, fresh = 0, menu, onOpen, busy = false, pr
       <Ledge read={work.fraction} />
     </span>
     <span className="workcard__text">
-      {choosing ? <span {...title} className="workcard__title">{work.title}</span>
-        : work.work_id ? <Link {...words} to={`/works/${work.work_id}`}>{work.title}</Link>
-        : onOpen ? <button type="button" {...words} aria-disabled={busy || undefined} onClick={() => { if (!busy) onOpen(); }}>{work.title}</button>
-        : <span {...title} className="workcard__title">{work.title}</span>}
+      {choosing ? <span {...title} className="workcard__title">{name}</span>
+        : work.work_id ? <Link {...words} to={`/works/${work.work_id}`}>{name}</Link>
+        : onOpen ? <button type="button" {...words} aria-disabled={busy || undefined} onClick={() => { if (!busy) onOpen(); }}>{name}</button>
+        : <span {...title} className="workcard__title">{name}</span>}
       {problem ? <span className="workcard__line workcard__line--wrap workcard__line--problem" role="alert">{problem}</span>
         : status ? <span className="workcard__line workcard__line--wrap" role="status">{status}</span>
         : <span className="workcard__line">{line ?? cardLine(work)}</span>}
