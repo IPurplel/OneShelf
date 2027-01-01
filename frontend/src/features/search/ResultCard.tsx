@@ -138,14 +138,14 @@ function SourceChoice({ listings, onChoose, help }: {
   return (
     <>
       <p className="cards__meta">{help ?? t("search.open.help")}</p>
-      <ul className="choice" role="list">
+      <ul className="fromsource" role="list">
         {listings.map((listing) => (
           <li key={`${listing.source_id}:${listing.listing_key}:${listing.language}`}>
-            <button type="button" className="button choice__option" onClick={() => onChoose(listing)}>
-              <span className="choice__source"><bdi>{names.get(listing.source_id) ?? listing.source_id.replace(/^oneshelf\./, "")}</bdi></span>
-              <span className="choice__language">{languageName(listing.language, language)}</span>
+            <button type="button" className="button fromsource__option" onClick={() => onChoose(listing)}>
+              <span className="fromsource__source"><bdi>{names.get(listing.source_id) ?? listing.source_id.replace(/^oneshelf\./, "")}</bdi></span>
+              <span className="fromsource__language">{languageName(listing.language, language)}</span>
               {/* The listing's own title: how two editions from one source are told apart. */}
-              <span className="choice__title"><bdi>{listing.title}</bdi>{isTwin(listing) && <> <bdi>{`#${listing.listing_key.slice(0, 24)}`}</bdi></>}</span>
+              <span className="fromsource__title"><bdi>{listing.title}</bdi>{isTwin(listing) && <> <bdi>{`#${listing.listing_key.slice(0, 24)}`}</bdi></>}</span>
             </button>
           </li>
         ))}

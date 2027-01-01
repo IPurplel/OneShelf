@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { Button } from "@/components/Button";
+import { Notice } from "@/components/Notice";
 import { useI18n } from "@/i18n/i18n";
 import { newOperationId } from "@/lib/operationId";
 
@@ -29,9 +31,8 @@ export function useMarkSave() {
 export function MarkSaveNotice({ failure, retry }: ReturnType<typeof useMarkSave>) {
   const { t } = useI18n();
   if (failure === null) return null;
-  return <div className="notice notice--problem book__markProblem">
-    <p role="alert">{failure}</p>
-    {retry !== null && <button type="button" className="button"
-      onClick={() => void retry()}>{t("book.retryMark")}</button>}
+  return <div className="book__markProblem">
+    <Notice kind="problem" title={failure}
+            action={retry !== null && <Button onClick={() => void retry()}>{t("book.retryMark")}</Button>} />
   </div>;
 }

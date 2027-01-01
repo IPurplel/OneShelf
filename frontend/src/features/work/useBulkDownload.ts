@@ -1,53 +1,52 @@
-import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api } from "@/api/client";
 import type { Unit } from "@/api/types";
+import { toast } from "@/components/Toast";
 import { useI18n } from "@/i18n/i18n";
 
 /** A download batch accepts at most this many unit IDs; a longer catalogue is queued in several batches. */
 const BATCH_UNITS = 2000;
+const NOTHING: ReadonlySet<string> = new Set();
 
 export type BulkDownload = {
-  /** Available units that are neither downloaded nor already asked for in this visit. */
+  /** Chapters that can be fetched: neither downloaded, nor on their way, nor asked for in this visit. */
   eligible: Unit[];
-  requested: string[];
-  setRequested: Dispatch<SetStateAction<string[]>>;
+  /** Asked for in this visit, and not in the library's own answer yet. */
+  requested: ReadonlySet<string>;
   queueing: boolean;
-  problem: string | null;
-  setProblem: (problem: string | null) => void;
-  queueAll: () => Promise<void>;
+  queue: (units: readonly Unit[]) => Promise<void>;
 };
 
-/**
- * "Download all" for one track of a Work: shared by the button beside the title and the chapter list,
- * so both show the same request state (what was asked for stays asked for across tabs).
- */
-export function useBulkDownload(workId: string, trackId: string | null, units: Unit[]): BulkDownload {
-  const { errorText } = useI18n();
-  const [problem, setProblem] = useState<string | null>(null);
-  const [queueing, setQueueing] = useState(false);
-  const [requested, setRequested] = useState<string[]>([]);
-  useEffect(() => { setRequested([]); setProblem(null); }, [workId, trackId]);
-  const eligible = units.filter(unit => unit.availability !== "unavailable" && !unit.downloaded
-                                        && !requested.includes(unit.id));
+const waiting = (unit: Unit) => unit.download_state === "queued" || unit.download_state === "downloading";
 
-  const queueAll = async () => {
-    const ids = eligible.map(unit => unit.id);
+/** Downloads of one track of a Work: what was asked for answers at once, wherever on the page it was asked. */
+export function useBulkDownload(units: readonly Unit[]): BulkDownload {
+  const { tn, errorText } = useI18n();
+  const [queueing, setQueueing] = useState(false);
+  const [requested, setRequested] = useState<ReadonlySet<string>>(NOTHING);
+  // The library's next answer knows what was asked for, and what became of it.
+  useEffect(() => { setRequested(NOTHING); }, [units]);
+  const eligible = units.filter((unit) => unit.availability !== "unavailable" && !unit.downloaded && !waiting(unit) && !requested.has(unit.id));
+
+  const queue = async (wanted: readonly Unit[]) => {
+    const ids = wanted.map((unit) => unit.id);
     if (ids.length === 0) return;
-    setProblem(null);
     setQueueing(true);
+    setRequested((known) => new Set([...known, ...ids]));
+    let done = 0;
     try {
-      for (let start = 0; start < ids.length; start += BATCH_UNITS) {
-        const batch = ids.slice(start, start + BATCH_UNITS);
-        await api.post("/api/downloads", { unit_ids: batch });
-        setRequested(current => [...current, ...batch]);
-      }
+      for (; done < ids.length; done += BATCH_UNITS) await api.post("/api/downloads", { unit_ids: ids.slice(done, done + BATCH_UNITS) });
+      // One chapter says so in its own row; many are not all in sight.
+      if (ids.length > 1) toast.success(tn("work.downloadRequested", ids.length));
     } catch (error) {
-      setProblem(errorText(error));
+      const refused = new Set(ids.slice(done));
+      setRequested((known) => new Set([...known].filter((id) => !refused.has(id))));
+      toast.error(errorText(error));
     } finally {
       setQueueing(false);
     }
   };
 
-  return { eligible, requested, setRequested, queueing, problem, setProblem, queueAll };
+  return { eligible, requested, queueing, queue };
 }

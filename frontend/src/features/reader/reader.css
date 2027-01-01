@@ -1,132 +1,52 @@
-/* The Reader strips away the library identity: black, dark grey or white, and nothing decorative (§32.18). */
-.reader {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  background: #000;
-  color: #f4f4f4;
-}
+/* The page is everything: around it black, grey or white, and two slim bars that come and go. */
+.reader { position: fixed; inset: 0; display: flex; flex-direction: column; background: #000; color: var(--ink); --bar: 56px; }
 .reader--dark { background: #1d1d1d; }
-.reader--white { background: #fff; color: #1c1b18; }
-.reader__failure { width: min(32rem, calc(100% - 2rem)); margin: auto; }
-.reader__failureActions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-block-start: var(--space-4); }
+.reader--white { background: #fff; }
+.reader--plain { background: var(--ground); }
 
-/* The reader's own chrome: smoked glass over the page, one row, out of the way. White pages get frosted paper. */
-.reader {
-  --reader-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --reader-chrome: rgba(14, 14, 14, 0.82);
-  --reader-chrome-ink: #f2f0ea;
-  --reader-chrome-muted: rgba(242, 240, 234, 0.68);
-  --reader-chrome-hover: rgba(255, 255, 255, 0.12);
-  --reader-chrome-line: rgba(255, 255, 255, 0.1);
-  --reader-accent: #a8cf86;
-}
-.reader--white {
-  --reader-chrome: rgba(250, 249, 245, 0.9);
-  --reader-chrome-ink: #1c1b18;
-  --reader-chrome-muted: rgba(28, 27, 24, 0.66);
-  --reader-chrome-hover: rgba(28, 27, 24, 0.07);
-  --reader-chrome-line: rgba(28, 27, 24, 0.1);
-  --reader-accent: #4c6b3c;
-}
-
-.reader__bar {
-  position: absolute;
-  inset-inline: 0;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-block-size: 56px;
-  padding: var(--space-1) var(--space-2);
-  background: var(--reader-chrome);
-  color: var(--reader-chrome-ink);
-  backdrop-filter: blur(12px) saturate(1.2);
-  transition: opacity 180ms var(--reader-ease-out), transform 180ms var(--reader-ease-out);
-}
-.reader__bar--top {
-  top: 0;
-  padding-block-start: calc(var(--space-1) + env(safe-area-inset-top, 0px));
-  border-block-end: 1px solid var(--reader-chrome-line);
-}
-.reader__bar--bottom {
-  bottom: 0;
-  justify-content: center;
-  gap: var(--space-2);
-  padding-block-end: calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
-  border-block-start: 1px solid var(--reader-chrome-line);
-}
-.reader__bar[data-hidden="true"] { opacity: 0; pointer-events: none; transform: translateY(-100%); }
+.reader__bar { position: absolute; inset-inline: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-1);
+  padding-inline: max(var(--space-2), env(safe-area-inset-left, 0px)) max(var(--space-2), env(safe-area-inset-right, 0px));
+  background: var(--surface); color: var(--ink); transition: transform 160ms ease-out, visibility 160ms; }
+.reader__bar--top { top: 0; min-block-size: calc(var(--bar) + env(safe-area-inset-top, 0px)); padding-block-start: env(safe-area-inset-top, 0px);
+  border-block-end: 1px solid var(--line); }
+.reader__bar--bottom { bottom: 0; min-block-size: calc(var(--bar) + env(safe-area-inset-bottom, 0px)); padding-block-end: env(safe-area-inset-bottom, 0px);
+  border-block-start: 1px solid var(--line); }
+.reader__bar[data-hidden="true"] { visibility: hidden; transform: translateY(-100%); }
 .reader__bar--bottom[data-hidden="true"] { transform: translateY(100%); }
-
-.reader__button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  flex: none;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: var(--text-s, 14px);
-  text-decoration: none;
-  cursor: pointer;
-  transition: background 120ms ease;
-}
-.reader__button--icon { padding: 0 var(--space-2); }
-.reader__button:disabled { opacity: 0.32; cursor: default; }
-.reader__button:active:not(:disabled) { transform: scale(0.96); }
-@media (hover: hover) and (pointer: fine) {
-  .reader__button:hover:not(:disabled) { background: var(--reader-chrome-hover); }
-}
-.reader__button[aria-pressed="true"] { background: var(--reader-chrome-hover); box-shadow: inset 0 -2px var(--reader-accent); }
-.reader__button:focus-visible { outline: 2px solid var(--reader-accent); outline-offset: 1px; }
-.reader__icon { display: inline-grid; place-items: center; }
-[dir="rtl"] .reader__icon--flip svg { transform: scaleX(-1); }
-.reader__label { white-space: nowrap; }
+.reader__bar .iconbutton { flex: none; }
+.reader__bar .iconbutton[aria-pressed="true"] { color: var(--mark-ink); }
+.reader__bar .iconbutton[aria-pressed="true"] svg { fill: currentColor; }
 
 /* Title over chapter, both cut short rather than wrapped: the bar stays one row on every screen. */
-.reader__heading { flex: 1 1 auto; min-inline-size: 0; display: grid; padding-inline: var(--space-2); line-height: 1.25; }
+.reader__heading { flex: 1; min-inline-size: 0; display: grid; padding-inline: var(--space-1); line-height: 1.35; }
 .reader__title, .reader__unit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reader__title { font-family: var(--font); font-size: var(--text-m, 15px); }
-.reader__unit { color: var(--reader-chrome-muted); font-size: var(--text-s, 12px); }
-.reader__progress {
-  flex: none;
-  min-inline-size: 7ch;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-s, 14px);
-  color: var(--reader-chrome-muted);
-}
-.reader__scrubber {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  max-inline-size: 720px;
-  block-size: 44px;
-  accent-color: var(--reader-accent);
-  cursor: pointer;
-}
-.reader__state {
-  flex: none;
-  padding: 2px var(--space-2);
-  border: 1px solid var(--reader-chrome-line);
-  border-radius: var(--radius-round, 999px);
-  color: var(--reader-chrome-muted);
-  font-size: var(--text-s, 12px);
-  white-space: nowrap;
-}
-.reader__state--downloaded { color: var(--reader-accent); border-color: color-mix(in srgb, var(--reader-accent) 45%, transparent); }
+.reader__title { font-size: var(--text-m); font-weight: 600; }
+.reader__unit { color: var(--muted); font-size: var(--text-s); }
 
-/* On narrow screens the icons speak for themselves; on wide ones the main actions also carry a word. */
-@media (max-width: 899px) {
-  .reader__label { display: none; }
-}
+/* Back, where you are, on: laid in the direction the pages lie. */
+.reader__way { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--space-1); max-inline-size: 880px; margin-inline: auto; }
+.reader__way[dir="ltr"] .icon--flip { transform: none; }
+.reader__way[dir="rtl"] .icon--flip { transform: scaleX(-1); }
+.reader__step { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); flex: none; min-inline-size: 44px; block-size: 44px;
+  padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; font-size: var(--text-m); text-decoration: none; cursor: pointer; }
+.reader__step:hover:not(:disabled) { background: var(--hover); }
+.reader__step:disabled { opacity: 0.4; cursor: default; }
+.reader__stepWord { display: none; }
+@media (min-width: 900px) { .reader__stepWord { display: inline; } .reader__step { padding-inline: var(--space-2); } }
+.reader__counter { flex: none; min-inline-size: 6ch; text-align: center; color: var(--muted); font-size: var(--text-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reader__slider { flex: 1; min-inline-size: 0; block-size: 44px; margin: 0; background: none; appearance: none; cursor: pointer; --track: 4px; }
+.reader__slider::-webkit-slider-runnable-track { block-size: var(--track); border-radius: 2px;
+  background: linear-gradient(to right, var(--mark) calc(var(--at) * 100%), var(--edge) 0); }
+.reader__slider[dir="rtl"]::-webkit-slider-runnable-track, [dir="rtl"] .reader__slider:not([dir])::-webkit-slider-runnable-track {
+  background: linear-gradient(to left, var(--mark) calc(var(--at) * 100%), var(--edge) 0); }
+.reader__slider::-webkit-slider-thumb { appearance: none; inline-size: 18px; block-size: 18px; margin-block-start: -7px; border: 0; border-radius: 50%; background: var(--ink); }
+.reader__slider::-moz-range-track { block-size: var(--track); border-radius: 2px; background: var(--edge); }
+.reader__slider::-moz-range-progress { block-size: var(--track); border-radius: 2px; background: var(--mark); }
+.reader__slider::-moz-range-thumb { inline-size: 18px; block-size: 18px; border: 0; border-radius: 50%; background: var(--ink); }
+
+/* How far into the chapter: the ledge under the page, in sight when the bars are away. */
+.reader__ledge { position: absolute; inset-block-end: 0; inset-inline: 0; z-index: 2; block-size: 3px; pointer-events: none; }
+.reader__ledge::before { content: ""; display: block; block-size: 100%; inline-size: calc(var(--at) * 100%); background: var(--mark); }
 
 .reader__stage {
   flex: 1;
@@ -138,7 +58,6 @@
   padding: calc(56px + env(safe-area-inset-top, 0px)) 0 calc(56px + env(safe-area-inset-bottom, 0px));
   scroll-behavior: smooth;
 }
-.reader__stage .notice { color: var(--ink); }
 .reader__stage[data-mode="single"], .reader__stage[data-mode="double"] {
   flex-direction: row;
   justify-content: center;
@@ -158,8 +77,6 @@ img.reader__page { background: #fff; }
 .reader__stage[data-night="on"] img.reader__page { filter: sepia(0.35) saturate(0.85) brightness(0.82); }
 .reader__stage[data-night="on"][data-page-colors="inverted"] img.reader__page {
   filter: invert(1) hue-rotate(180deg) sepia(0.35) saturate(0.85) brightness(0.9); }
-.reader__endCountdown { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0;
-                        color: var(--reader-chrome-muted, #c9c6bd); font-variant-numeric: tabular-nums; }
 /* Smart fit is one rule for every page, so it cannot oscillate from page to page (§26.9). */
 .reader__stage[data-fit="smart"] .reader__page { inline-size: min(100%, 900px); block-size: auto; }
 .reader__stage[data-mode="single"][data-fit="smart"] .reader__page,
@@ -209,152 +126,89 @@ img.reader__page { background: #fff; }
 .reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) { place-items: start center; }
 .reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) .reader__waitingNote { margin-block-start: 35vh; }
 .reader__stage[data-mode="long_strip"] > .reader__waiting[role="status"] { min-block-size: calc(100vh - 112px); }
-.reader__waitingNote { color: var(--reader-chrome-muted); animation: reader-waiting-note 200ms 500ms both; }
-.reader--white .reader__waitingNote { color: inherit; }
+.reader__waitingNote { color: var(--muted); animation: reader-waiting-note 200ms 500ms both; }
 @keyframes reader-waiting-note { from { opacity: 0; } to { opacity: 1; } }
 
-/* §26.16: which source this is, said quietly — it sits beside the unit, not above it. */
-.reader__source {
-  flex: none;
-  color: var(--reader-chrome-muted);
-  font-size: var(--text-s, 12px);
-  padding-inline: var(--space-2);
-}
+/* With the bars kept away, the way back to them is the middle of the page: a real button, for the keyboard too. */
+.reader__summon { position: absolute; inset: 25%; z-index: 2; display: grid; place-items: center; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.reader__hint, .reader__approximate { padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--surface); color: var(--ink);
+  font-size: var(--text-m); box-shadow: var(--float); }
+.reader__approximate { position: absolute; inset-block-start: calc(var(--bar) + var(--space-3)); inset-inline: var(--space-4); z-index: 2; margin-inline: auto; inline-size: fit-content; }
 
-/*
- * §26.3b: in Minimal the way back to the controls is the centre of the page. It is a real button, so
- * a keyboard reaches it like anything else, and it never covers the bars it summons.
- */
-.reader__summon {
-  position: absolute;
-  inset: 25% 25%;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.reader__hint {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-round, 999px);
-  background: rgba(10, 10, 10, 0.72);
-  color: #f4f4f4;
-  font-size: 0.9rem;
-}
-.reader__approximate {
-  position: absolute;
-  inset-block-start: 64px;
-  inset-inline: var(--space-6);
-  z-index: 3;
-}
+/* What is said instead of a page. */
+.reader__say { flex: 1; min-block-size: 0; overflow: auto; display: grid; align-content: safe center; gap: var(--space-4); inline-size: min(100%, 560px); margin-inline: auto;
+  padding: calc(var(--bar) + var(--space-4)) var(--space-4); }
+.reader__coming { color: var(--muted); }
+.reader__failed { display: grid; justify-items: center; gap: var(--space-2); max-inline-size: 46ch; margin: auto; padding: var(--space-6) var(--space-4); text-align: center; }
+.reader__failedTitle { font-size: var(--text-l); }
+.reader__failed p { color: var(--muted); }
+.reader__failed .reader__failedAgain { color: var(--danger); }
+.reader__failedActions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-block-start: var(--space-2); }
 
-.reader__failed {
-  display: grid; gap: var(--space-3); justify-items: center;
-  padding: var(--space-6); color: inherit;
-}
-.reader__failed .cards__meta { color: inherit; opacity: 0.8; }
+/* The end of a chapter: its name, and the next one as the one thing to press. */
+.reader__end { display: grid; gap: var(--space-3); justify-items: center; inline-size: min(100%, 520px); margin-inline: auto; padding: var(--space-6) var(--space-4); text-align: center; }
+.reader__stage[data-end="true"]:not([data-mode="long_strip"]) > :not(.reader__end) { display: none; }
+.reader__endNote { color: var(--muted); }
+.reader__endTitle { margin-block-end: var(--space-3); font-size: var(--text-xl); line-height: 1.3; overflow-wrap: anywhere; }
+.reader__endNext { display: grid; inline-size: 100%; padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control); background: var(--pine); color: var(--on-pine); text-decoration: none; }
+.reader__endNext:hover { filter: brightness(1.06); }
+.reader__endNext strong { font-size: var(--text-l); overflow-wrap: anywhere; }
+.reader__endCount { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* The end of a chapter: one quiet note, the chapter's name, and the next one as the obvious step. */
-.reader__end {
-  display: grid;
-  gap: var(--space-3);
-  justify-items: center;
-  inline-size: min(100%, 520px);
-  margin-inline: auto;
-  padding: var(--space-6) var(--space-5) calc(var(--space-6) + 56px);
-  text-align: center;
-  animation: reader-end-in 240ms var(--reader-ease-out);
-}
-.reader__endNote { margin: 0; color: var(--reader-chrome-muted); font-size: var(--text-s, 14px); }
-.reader__endTitle { margin: 0 0 var(--space-4); font-size: var(--text-xl, 22px); line-height: 1.3; }
-.reader__endNext {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas: "label icon" "title icon";
-  align-items: center;
-  gap: 2px var(--space-4);
-  inline-size: 100%;
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-control);
-  background: var(--reader-accent);
-  color: #10180c;
-  text-align: start;
-  text-decoration: none;
-  transition: transform 160ms var(--reader-ease-out), filter 160ms ease;
-}
-.reader--white .reader__endNext { color: #fbfaf5; }
-.reader__endNext:active { transform: scale(0.98); }
-@media (hover: hover) and (pointer: fine) { .reader__endNext:hover { filter: brightness(1.06); } }
-.reader__endNext:focus-visible { outline: 3px solid var(--reader-chrome-ink); outline-offset: 3px; }
-.reader__endNextLabel { grid-area: label; font-size: var(--text-s, 14px); opacity: 0.8; }
-.reader__endNextTitle { grid-area: title; font-size: var(--text-l, 19px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reader__endNext .reader__icon { grid-area: icon; }
-.reader__endBack { color: inherit; border-color: transparent; background: transparent; }
-@keyframes reader-end-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+/* The page's thirds, shown once to a finger. */
+.reader__zones { position: absolute; inset: var(--bar) 0; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1fr; pointer-events: none; }
+.reader__zone--middle { display: grid; place-items: center; padding: var(--space-1); border-inline: 2px dashed var(--mark); text-align: center; }
 
-/* The page's thirds, shown once to a finger: where to tap to go back, on, or for the controls. */
-.reader__zones {
-  position: absolute;
-  inset: 56px 0;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  pointer-events: none;
-  animation: reader-zones 5s ease forwards;
-}
-.reader__zone { border-inline: 1px dashed rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.04); }
-.reader__zone--middle {
-  display: grid;
-  place-items: center;
-  padding: var(--space-4);
-  background: rgba(0, 0, 0, 0.55);
-  color: #f2f0ea;
-  font-size: var(--text-s, 14px);
-  text-align: center;
-}
-@keyframes reader-zones { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+/* Lists in the reader's sheets: chapters, bookmarks, highlights, finds. */
+.rlist { display: grid; grid-template-columns: minmax(0, 1fr); }
+.rlist > li { border-block-end: 1px solid var(--line); content-visibility: auto; contain-intrinsic-block-size: auto 52px; }
+/* A long list opens at the chapter being read: looking for another one stays at hand above it. */
+.rlist__tools { position: sticky; inset-block-start: calc(-1 * var(--space-4)); z-index: 1; display: grid; gap: var(--space-2); padding-block: var(--space-2); background: var(--surface); }
+.rlist__pair { display: flex; align-items: center; }
+.rlist__row { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--space-2); inline-size: 100%; min-block-size: 52px; padding: var(--space-2) var(--space-1);
+  border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
+.rlist__row:hover { background: var(--hover); }
+.rlist__row[aria-current="true"] { background: var(--pine-soft); font-weight: 600; box-shadow: inset 3px 0 var(--mark); }
+[dir="rtl"] .rlist__row[aria-current="true"] { box-shadow: inset -3px 0 var(--mark); }
+.rlist__row[data-read="true"] .rlist__words { color: var(--muted); }
+.rlist__row:focus-visible { outline-offset: -2px; }
+.rlist__words { flex: 1; min-inline-size: 0; display: grid; overflow-wrap: anywhere; }
+.rlist__words--passage { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.rlist__more, .rlist__note { color: var(--muted); font-size: var(--text-s); font-weight: 400; }
+.rlist__more mark { background: var(--mark-soft); color: var(--ink); }
+.rlist__new { flex: none; color: var(--mark-ink); font-size: var(--text-s); font-weight: 600; }
+.rlist__mark { flex: none; display: inline-grid; color: var(--muted); }
+.rlist__none { padding-block: var(--space-4); color: var(--muted); }
 
-/* More: a small dark menu under its button, its status line first. */
-.reader__moreStatus {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
-  margin: 0 0 var(--space-1); padding: var(--space-2) var(--space-3);
-  border-block-end: 1px solid var(--reader-chrome-line);
-  color: var(--reader-chrome-muted); font-size: var(--text-s, 12px);
-}
+/* The same chapter at other sources. */
+.others { display: grid; gap: var(--space-3); }
+.other { display: grid; gap: var(--space-2); justify-items: start; padding-block: var(--space-3); border-block-start: 1px solid var(--line); }
+.other__name { font-size: var(--text-m); font-weight: 600; }
+.other__more { color: var(--muted); }
+.other__ways { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-/* Lists inside the reader's sheets: chapters, bookmarks, highlights, search hits. */
-.drawer__filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.drawer__units { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.drawer__unit { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-3); align-items: center; inline-size: 100%;
-  min-block-size: var(--target); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); color: inherit; text-align: start; text-decoration: none; }
-.drawer__unit:hover { background: var(--hover); }
-.drawer__unit.is-current { background: var(--pine-soft); font-weight: 600; }
-.drawer__unitState, .drawer__unitBadge { color: var(--muted); font-size: var(--text-s); }
-
-/* Book readers: the document itself is isolated, the chrome is ours. */
-.book { background: #fffdf8; }
-.book__frame { flex: 1; inline-size: 100%; border: 0; background: #fffdf8; }
-/* The book's bars are in the flow, so the pane needs no second reserved band above and below it. */
-.book__pdf { flex: 1; display: grid; place-items: center; overflow: auto; padding: 0; }
-.book__pdf canvas { max-inline-size: 100%; box-shadow: var(--float); background: #fff; }
-
-/* The highlight pane: the text OneShelf extracted, set for reading and selecting (§26.22). */
-.book__passage {
-  margin: var(--space-3) 0;
-  padding: var(--space-4);
-  max-block-size: 46vh;
-  overflow: auto;
-  background: var(--ground);
-  border-radius: var(--radius-control);
-  font: 16px/1.7 var(--font-book);
-  color: var(--ink);
-  white-space: pre-wrap;
-  user-select: text;
-}
-.book__passage::selection { background: #f6e6a8; }
+/* A book. Its text lives in a frame that answers to nobody, so its bars stay, and have a place of their own. */
+.book { background: var(--book-page, #1d1d1d); }
+.book .reader__bar { position: relative; flex: none; }
+.book__frame { flex: 1; min-block-size: 0; display: block; inline-size: 100%; border: 0; background: var(--book-page); overflow: hidden; }
+.book__frame > .reader__frame { inline-size: 100%; block-size: 100%; }
+.book__markProblem { padding: var(--space-2) var(--space-4); }
+/* A document is a picture of ours: there the bars do go away, and the page keeps its place under them. */
+.book:has(> .book__pdf) .reader__bar { position: absolute; }
+.book__pdf { position: relative; flex: 1; min-block-size: 0; display: grid; place-content: safe center; overflow: auto; scrollbar-gutter: stable; touch-action: pan-x pan-y;
+  padding-block: calc(var(--bar) + env(safe-area-inset-top, 0px)) calc(var(--bar) + env(safe-area-inset-bottom, 0px)); }
+.book__pdf:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* Out of the way of the page that takes its place, so nothing moves when it comes. */
+.book__pdf > .reader__frame { position: absolute; inset: var(--bar) 0; margin-inline: auto; inline-size: min(100%, 900px); }
+.book__sheet canvas { display: block; background: #fff; }
+.book__pdf[data-page-colors="inverted"] canvas { filter: invert(1) hue-rotate(180deg); }
+.book__pdf[data-night="on"] canvas { filter: sepia(0.35) saturate(0.85) brightness(0.82); }
+.book__pdf[data-night="on"][data-page-colors="inverted"] canvas { filter: invert(1) hue-rotate(180deg) sepia(0.35) saturate(0.85) brightness(0.9); }
+/* The text OneShelf took out of the book, to select in (§26.22). */
+.book__passage { padding: var(--space-4); border-radius: var(--radius-control); background: var(--ground); font: 16px/1.8 var(--font-book); white-space: pre-wrap; user-select: text; }
+.book__passage::selection { background: var(--mark); color: #1c1b18; }
+.book__keeping { padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--mark); }
 
 /* Zoom and pan live on the stage, so the page itself is never rewritten (§26.10). */
 .reader__stage .reader__page {
@@ -364,55 +218,6 @@ img.reader__page { background: #fff; }
 }
 .reader__stage[data-zoom="1"] .reader__page { transform: none; }
 .reader__stage:not([data-zoom="1"]) { overflow: hidden; touch-action: none; cursor: grab; }
-
-/* More holds the actions that are not reading itself (§26.2). */
-.reader__more {
-  position: absolute;
-  inset-block-start: 100%;
-  inset-inline-end: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-1);
-  padding: var(--space-2);
-  min-inline-size: 220px;
-  background: var(--surface);
-  color: var(--reader-chrome-ink);
-  border: 1px solid var(--reader-chrome-line);
-  border-radius: var(--radius-control);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 45%);
-  z-index: 5;
-  transform-origin: top right;
-  animation: reader-more-in 160ms var(--reader-ease-out);
-}
-[dir="rtl"] .reader__more { transform-origin: top left; }
-.reader__more .reader__button { justify-content: flex-start; }
-@keyframes reader-more-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
-
-/*
- * Only a book's bars sit in the flow: its frame is the flex item between them. The image reader keeps
- * the overlay bars from the top of this file and reserves their height on `.reader__stage`; making
- * every `.reader__bar` relative here pushed the first page a second bar-height down.
- */
-.book .reader__bar { position: relative; }
-.book .reader__bar--top { flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
-.book .reader__bar--top .reader__button,
-.book .reader__bar--top .reader__title { min-inline-size: 0; overflow-wrap: anywhere; }
-.book__frame { min-block-size: 0; }
-
-.reader:not(.book) .reader__stage { min-block-size: 0; }
-.reader:not(.book) .reader__source { max-inline-size: min(28vw, 22rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Reading progress indicator: visible even when controls are hidden. */
-.reader__scrollProgress {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  z-index: 4;
-  block-size: 3px;
-  background: var(--reader-accent);
-  transition: inline-size 120ms linear;
-  pointer-events: none;
-}
 
 /* Page turn animations for single/double mode. */
 @keyframes reader-slide-forward {
@@ -434,20 +239,16 @@ img.reader__page { background: #fff; }
 /* Right-to-left books turn the other way, so the new page arrives from the other side. */
 .reader__stage[data-direction="rtl"].reader__stage--slide-forward { animation-name: reader-slide-backward; }
 .reader__stage[data-direction="rtl"].reader__stage--slide-backward { animation-name: reader-slide-forward; }
-.reader__stage--slide-forward  { animation: reader-slide-forward 200ms var(--reader-ease-out); }
-.reader__stage--slide-backward { animation: reader-slide-backward 200ms var(--reader-ease-out); }
-.reader__stage--fade-forward   { animation: reader-fade-forward 180ms var(--reader-ease-out); }
-.reader__stage--fade-backward  { animation: reader-fade-backward 180ms var(--reader-ease-out); }
+.reader__stage--slide-forward  { animation: reader-slide-forward 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.reader__stage--slide-backward { animation: reader-slide-backward 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.reader__stage--fade-forward   { animation: reader-fade-forward 180ms cubic-bezier(0.23, 1, 0.32, 1); }
+.reader__stage--fade-backward  { animation: reader-fade-backward 180ms cubic-bezier(0.23, 1, 0.32, 1); }
 /* Less motion keeps the page change legible as a soft fade, without anything sliding. */
 @media (prefers-reduced-motion: reduce) {
-  .reader__stage--slide-forward,
-  .reader__stage--slide-backward { animation: reader-fade-forward 120ms ease; }
+  .reader__stage--slide-forward, .reader__stage--slide-backward { animation: reader-fade-forward 120ms ease; }
   .reader__stage { scroll-behavior: auto; }
-  .reader__bar, .reader__bar[data-hidden="true"], .reader__bar--bottom[data-hidden="true"] { transform: none; }
-  .reader__end, .reader__more { animation: reader-fade-forward 120ms ease; }
-  .reader__zones { animation: none; }
+  .reader__bar { transition: none; }
 }
 
 /* The preload band and the spacers are structure, not content: no space, no sound, no interaction. */
 .reader__spacer { inline-size: 100%; flex: none; pointer-events: none; }
-.book__pdf:focus-visible { outline: 3px solid var(--pine); outline-offset: -3px; }

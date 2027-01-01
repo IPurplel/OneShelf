@@ -46,10 +46,10 @@ export function BatchDetails({ batch, resource, offset, onPage }: { batch: Batch
   const several = (batch.works_total ?? 1) > 1;
 
   return (
-    <div className="chapters">
+    <div className="batchparts">
       {data === null && error === null && <Skeleton shape="lines" />}
       {error !== null && <Notice kind="problem" action={<Button onClick={reload}>{t("offline.retry")}</Button>}>{error}</Notice>}
-      {data?.jobs.length === 0 && <p className="chapters__note">{t("downloads.noJobs")}</p>}
+      {data?.jobs.length === 0 && <p className="batchparts__note">{t("downloads.noJobs")}</p>}
       <ul>{data?.jobs.map((job, index) => {
         const label = job.unit_title || t("downloads.unitFallback", { number: offset + index + 1 });
         const openable = job.state === "COMPLETED" && job.available === true;
@@ -64,12 +64,12 @@ export function BatchDetails({ batch, resource, offset, onPage }: { batch: Batch
           }) }] : []),
         ] : [];
         return (
-          <li key={job.id} className="chapters__row">
-            <div className="chapters__words">
+          <li key={job.id} className="batchparts__row">
+            <div className="batchparts__words">
               {openable
-                ? <Link className="chapters__open" to={readerLink(job.reading_unit_id, job.work_id ?? "", job.track_id, job.available_format)}><bdi>{label}</bdi></Link>
+                ? <Link className="batchparts__open" to={readerLink(job.reading_unit_id, job.work_id ?? "", job.track_id, job.available_format)}><bdi>{label}</bdi></Link>
                 : <span><bdi>{label}</bdi></span>}
-              <span className="chapters__facts">
+              <span className="batchparts__facts">
                 {several && job.work_title && <bdi>{job.work_title}</bdi>}
                 {job.state === "FAILED" ? <span className="queue__bad">{t(reasonFor(job.error_category))}</span>
                   : job.state === "COMPLETED" && job.available === false ? <span className="queue__bad">{t("downloads.unavailable")}</span>
@@ -89,7 +89,7 @@ export function BatchDetails({ batch, resource, offset, onPage }: { batch: Batch
           <Button disabled={loading || offset + step >= total} onClick={() => onPage(offset + step)}>{t("downloads.nextPage")}</Button>
         </div>
       )}
-      {batch.skipped > 0 && <p className="chapters__note">{tn("downloads.skippedExplanation", batch.skipped)}</p>}
+      {batch.skipped > 0 && <p className="batchparts__note">{tn("downloads.skippedExplanation", batch.skipped)}</p>}
       {deletion.dialog}
     </div>
   );

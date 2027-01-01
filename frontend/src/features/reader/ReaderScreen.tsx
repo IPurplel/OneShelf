@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
-import type { Unit, WorkDetails } from "@/api/types";
+import type { WorkDetails } from "@/api/types";
 import { useI18n } from "@/i18n/i18n";
 import { personal } from "@/lib/storage";
 import { languageName } from "@/i18n/language";
-import { Icon } from "@/components/Icon";
 import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
-import { ContentsDrawer } from "./ContentsDrawer";
+import { Button, IconButton, LinkButton } from "@/components/Button";
+import { Empty } from "@/components/Empty";
+import { Menu, type MenuEntry } from "@/components/Menu";
+import { toast } from "@/components/Toast";
+import { useChapterName } from "@/features/work/chapterName";
+import { sourceLabel } from "@/features/work/tracks";
+import { useBulkDownload } from "@/features/work/useBulkDownload";
+import { ChaptersSheet } from "./ChaptersSheet";
+import { EndOfUnit } from "./EndOfUnit";
+import { neighbours } from "./neighbours";
+import { BottomBar, ChapterStep, TopBar } from "./ReaderBars";
 import { SettingsPanel } from "./SettingsPanel";
-import { SourceSwitch } from "./SourceSwitch";
-import type { Alternative, Alternatives } from "./SourceSwitch";
+import { SourceSwitch, type Alternative } from "./SourceSwitch";
 import { loadSettings, saveSettings } from "./settings";
 import type { ReaderSettings } from "./settings";
 import { readerLink, workLink } from "./links";
@@ -21,8 +29,7 @@ import { useEngagement } from "./useEngagement";
 import { useChapterPages } from "./useChapterPages";
 import { PagePreloads } from "./pagePreloads";
 import { PageFrame } from "./PageFrame";
-import { PageWaiting } from "./ReaderWaiting";
-import { chapterIntent } from "./chapterIntent";
+import { Failed, PageWaiting } from "./ReaderWaiting";
 import { chapters, openingSlot, type Page } from "./chapterMemory";
 import { readAhead } from "./readAhead";
 
@@ -58,8 +65,6 @@ const remembered = (unitId: string) => ({
 
 const IDLE_MS = 3000;
 const ZOOM_STEP = 1.25;
-/** How long the end of a chapter waits before going on by itself, when the reader turned that on. */
-const AUTO_NEXT_SECONDS = 5;
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 4;
 const SWIPE_MIN = 60;
@@ -67,8 +72,10 @@ const SWIPE_MIN = 60;
 /** §26.24: guidance is one-time. A blocked storage read means it has not been seen, never an error. */
 const HINT_KEY = "reader.hint.centre";
 const ZONES_HINT_KEY = "reader.hint.zones";
-/** A second tap this soon is a double tap (zoom), so a single tap waits this long before acting. */
-const TAP_SETTLE_MS = 240;
+/** The mouse calls the bars from the edges they come from, so that it can rest on the page. */
+const EDGE = 110;
+/** How much of the screen a key scrolls in a strip, where a page can be taller than the screen. */
+const LINE = 0.2, SCREENFUL = 0.85;
 
 function hintSeen(key = HINT_KEY): boolean {
   return personal.get(key) === "seen";
@@ -89,6 +96,19 @@ function typingInto(target: EventTarget | null): boolean {
   return target instanceof HTMLElement
     && (target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName));
 }
+
+/** A press on something in the page that has its own answer, such as Try again. */
+const onControl = (target: EventTarget) => (target as HTMLElement).closest("button, a, input, label, select, textarea") !== null;
+
+/** Which of the page's thirds was pressed. */
+function thirdOf(event: React.MouseEvent<HTMLElement>): "left" | "middle" | "right" {
+  const { left, width } = event.currentTarget.getBoundingClientRect();
+  const x = width > 0 ? (event.clientX - left) / width : 0.5;
+  return x < 1 / 3 ? "left" : x > 2 / 3 ? "right" : "middle";
+}
+
+/** Space on a button presses the button. */
+const pressing = (event: KeyboardEvent) => event.key === " " && event.target instanceof Element && event.target.closest("button, a") !== null;
 
 const clampZoom = (value: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(value.toFixed(3))));
 
@@ -113,7 +133,8 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const id = unitId ?? params.unitId ?? "";
   const work = workId ?? search.get("work") ?? "";
   const track = trackId ?? search.get("track");
-  const { t, language } = useI18n();
+  const { t, language, direction: page, number, errorText } = useI18n();
+  const names = useChapterName();
 
   // Layout effects, so the memory is this Work's and this chapter's before anything is asked for or painted.
   useLayoutEffect(() => chapters.hold(work), [work]);
@@ -149,13 +170,15 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [fullscreen, setFullscreen] = useState(false);
-  const [more, setMore] = useState(false);
+  /** The button More was opened from, while it is open. */
+  const [more, setMore] = useState<HTMLElement | null>(null);
   const [zonesHint, setZonesHint] = useState(false);
-  // A phone gets one compact row of icons; the rarer controls move behind More.
-  const compact = useMediaQuery(MOBILE_QUERY);
+  const narrow = useMediaQuery(MOBILE_QUERY);
   const pointerKind = useRef<string>("mouse");
-  const pendingTap = useRef<ReturnType<typeof setTimeout> | null>(null);
   const indexRef = useRef(0);
+  const root = useRef<HTMLDivElement | null>(null);
+  /** Going from control to control with Tab, until another key or a press says otherwise. */
+  const tabbing = useRef(false);
   const stage = useRef<HTMLDivElement | null>(null);
   const touch = useRef<{ x: number; y: number; spread: number | null } | null>(null);
   const { record, flush, stored, settled } = useProgress(id, remembered);
@@ -180,13 +203,16 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const units = useMemo(() => details?.units ?? [], [details]);
   const unit = units.find((candidate) => candidate.id === id) ?? null;
   const selectedTrack = details?.tracks.find(candidate => candidate.id === (track ?? details.selected_track_id));
-  // The panel is about this unit's own track; its other sources are asked for when someone looks for them.
-  const { data: offer } = useResource<Alternatives>(`/api/reader/units/${id}/alternatives`, undefined,
-                                                    { skip: panel !== "source" && !more });
   const source = selectedTrack
-    ? { language: selectedTrack.language, name: selectedTrack.source_name ?? selectedTrack.source_id } : null;
+    ? t("work.track.from", { language: languageName(selectedTrack.language, language), source: sourceLabel(selectedTrack) }) : null;
   const canDownload = selectedTrack !== undefined && selectedTrack.can_download !== false;
   const { next, previous } = useMemo(() => neighbours(units, id), [units, id]);
+  const bulk = useBulkDownload(units);
+  const title = details?.work.title ?? "";
+  const unitName = unit === null ? "" : names.full(unit);
+
+  /** Which way the pages lie, for everything that follows them; what goes down lies across as the interface does. */
+  const along = settings.mode === "long_strip" || settings.direction === "vertical" ? page : settings.direction;
 
   const settingsKey = `${details?.work.id}:${details?.work.content_type}`;
   if (settingsOf !== settingsKey) {
@@ -209,7 +235,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
    * mouse cannot bring them back — only the centre zone, its keyboard equivalent, or opening a panel.
    */
   useEffect(() => {
-    if (panel !== null || more) {
+    if (panel !== null || more !== null) {
       setControlsVisible(true);
       return;
     }
@@ -222,10 +248,16 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
       return;
     }
     if (!controlsVisible) return;
-    const timer = setTimeout(() => {
-      setControlsVisible(false);
-      setSummoned(false);
-    }, IDLE_MS);
+    let timer: ReturnType<typeof setTimeout>;
+    const rest = () => {
+      timer = setTimeout(() => {
+        // Not from under the key or the mouse that stands on them.
+        if (inUse(root.current, tabbing.current)) { rest(); return; }
+        setControlsVisible(false);
+        setSummoned(false);
+      }, IDLE_MS);
+    };
+    rest();
     return () => clearTimeout(timer);
   }, [panel, more, controlsVisible, index, settings.controls, summoned]);
 
@@ -253,7 +285,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setPanel(null);
-    setMore(false);
+    setMore(null);
     interacted.current = false;
     moved.current = false;
   }
@@ -333,8 +365,9 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   }, [id]);
 
   // Interaction reveals the controls in Smart; in Minimal it does not, which is the whole point.
-  const show = useCallback(() => {
-    if (settings.controls !== "minimal") setControlsVisible(true);
+  const show = useCallback((event: React.MouseEvent) => {
+    const near = event.clientY < EDGE || event.clientY > window.innerHeight - EDGE;
+    if (near && settings.controls !== "minimal") setControlsVisible(true);
   }, [settings.controls]);
 
   const summon = useCallback(() => {
@@ -363,15 +396,21 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   }, [pages, settings, record, engage]);
 
   const step = useCallback((delta: number) => {
+    // Back from the end of the chapter is back to its last page.
+    if (delta < 0 && atEnd && settings.mode !== "long_strip") { setAtEnd(false); return; }
     const stride = settings.mode === "double"
       ? Math.max(1, visiblePages(pages, indexRef.current, settings).length) : 1;
     const target = indexRef.current + delta * stride;
     if (pages.length > 0 && target >= pages.length) {
       setAtEnd(true);
+      if (settings.mode === "long_strip") {
+        interacted.current = true;
+        stage.current?.querySelector(".reader__end")?.scrollIntoView?.({ block: "center", behavior: "instant" });
+      }
       return;
     }
     goTo(Math.max(0, target));
-  }, [pages, settings, goTo]);
+  }, [pages, settings, goTo, atEnd]);
 
   const toggleBars = useCallback(() => {
     if (controlsVisible) {
@@ -383,40 +422,33 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   }, [controlsVisible, summon]);
 
   /**
-   * On a touch screen the page's thirds are its buttons: the outer thirds turn the page the way the book
-   * reads, the middle shows or hides the bars (§26.5). A second tap close behind is a double tap, which
-   * zooms, so a single tap waits a moment before it acts.
+   * The page's thirds are its buttons, for a finger and a mouse alike: the outer thirds turn the page the way the
+   * book reads, the middle shows or hides the bars (§26.5). Each answers at once. So a second tap on a side is
+   * one more page, and only in the middle, where two taps undo each other, does a double tap zoom.
    */
   const onStageClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (pointerKind.current === "mouse" || zoom > 1) return;
-    if ((event.target as HTMLElement).closest("button, a, input, label, select, textarea")) return;
-    if (pendingTap.current !== null) {
-      clearTimeout(pendingTap.current);
-      pendingTap.current = null;
-      return;
-    }
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0.5;
-    const side = x < 1 / 3 ? "left" : x > 2 / 3 ? "right" : "middle";
-    pendingTap.current = setTimeout(() => {
-      pendingTap.current = null;
-      setZonesHint(false);
-      if (side === "middle" || settings.mode === "long_strip") { toggleBars(); return; }
-      const forward = settings.direction === "rtl" ? side === "left" : side === "right";
-      step(forward ? 1 : -1);
-    }, TAP_SETTLE_MS);
-  }, [zoom, settings.mode, settings.direction, step, toggleBars]);
+    if (zoom > 1 || onControl(event.target)) return;
+    const side = settings.mode === "long_strip" ? "middle" : thirdOf(event);
+    if (side === "middle") { toggleBars(); return; }
+    step((along === "rtl" ? side === "left" : side === "right") ? 1 : -1);
+  }, [zoom, settings.mode, along, step, toggleBars]);
 
-  useEffect(() => () => { if (pendingTap.current !== null) clearTimeout(pendingTap.current); }, []);
-
-  // The thirds are invisible, so a finger is told about them once, the first time it could use them.
+  // The thirds are invisible, so a finger is told about them once, the first time there is a page to turn with them.
+  const readable = loaded.size > 0 && failed.size === 0;
   useEffect(() => {
-    if (settings.mode === "long_strip" || !coarsePointer() || hintSeen(ZONES_HINT_KEY)) return;
+    if (!readable || settings.mode === "long_strip" || !coarsePointer() || hintSeen(ZONES_HINT_KEY)) return;
     setZonesHint(true);
     rememberHint(ZONES_HINT_KEY);
-    const timer = setTimeout(() => setZonesHint(false), 5000);
-    return () => clearTimeout(timer);
-  }, [settings.mode]);
+    return () => setZonesHint(false);
+  }, [settings.mode, readable]);
+  // It stays until it has been read: the next touch, wherever it lands, or key takes it away and does what it always does.
+  useEffect(() => {
+    if (!zonesHint) return;
+    const gone = () => setZonesHint(false);
+    window.addEventListener("pointerdown", gone);
+    window.addEventListener("keydown", gone);
+    return () => { window.removeEventListener("pointerdown", gone); window.removeEventListener("keydown", gone); };
+  }, [zonesHint]);
 
   const changeZoom = useCallback((factor: number) => {
     setZoom((current) => {
@@ -431,15 +463,21 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
     setPan({ x: 0, y: 0 });
   }, []);
 
-  /** Full screen is the reader's own (§26.5): the stage goes fullscreen, controls and all. */
+  const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (onControl(event.target)) return;
+    if (zoom > 1) resetZoom();
+    else if (settings.mode === "long_strip" || thirdOf(event) === "middle") changeZoom(ZOOM_STEP * 1.6);
+  };
+
+  /** Full screen is the reader's own (§26.5), bars and sheets and all: of a part of the page they would stay behind. */
   const toggleFullscreen = useCallback(() => {
-    const element = stage.current;
     if (document.fullscreenElement !== null && document.fullscreenElement !== undefined) {
       void document.exitFullscreen?.();
       return;
     }
-    void element?.requestFullscreen?.();
+    void document.documentElement.requestFullscreen?.();
   }, []);
+  useEffect(() => () => { if (document.fullscreenElement) void document.exitFullscreen?.(); }, []);
 
   useEffect(() => {
     const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -460,15 +498,23 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   }, []);
   useLayoutEffect(() => {
     keyHandler.current = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setPanel(null); setMore(false); return; }
-      if (panel !== null) return;
+      tabbing.current = event.key === "Tab" || (tabbing.current && ["Shift", "Enter", " "].includes(event.key));
+      if (event.key === "Escape") { setPanel(null); return; }
+      if (panel !== null || more !== null) return;
       // Tab is looking for a control: the bars come back so there is one to find (WCAG 2.4.7).
       if (event.key === "Tab") { if (settings.controls !== "minimal") setControlsVisible(true); return; }
-      if (typingInto(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
-      const forward = settings.direction === "rtl" ? "ArrowLeft" : "ArrowRight";
-      const back = settings.direction === "rtl" ? "ArrowRight" : "ArrowLeft";
-      if (event.key === forward || event.key === "ArrowDown") { step(1); event.preventDefault(); }
-      else if (event.key === back || event.key === "ArrowUp") { step(-1); event.preventDefault(); }
+      if (typingInto(event.target) || pressing(event) || event.metaKey || event.ctrlKey || event.altKey) return;
+      const forward = along === "rtl" ? "ArrowLeft" : "ArrowRight";
+      const back = along === "rtl" ? "ArrowRight" : "ArrowLeft";
+      // A page of a strip can be taller than the screen: these keys go down it, and the two arrows go from page to page.
+      const down = { ArrowDown: LINE, ArrowUp: -LINE, PageDown: SCREENFUL, PageUp: -SCREENFUL, " ": event.shiftKey ? -SCREENFUL : SCREENFUL }[event.key];
+      if (settings.mode === "long_strip" && down !== undefined) {
+        interacted.current = true;
+        stage.current?.scrollBy?.({ top: down * stage.current.clientHeight });
+        event.preventDefault();
+      }
+      else if (event.key === forward || event.key === "ArrowDown" || event.key === "PageDown") { step(1); event.preventDefault(); }
+      else if (event.key === back || event.key === "ArrowUp" || event.key === "PageUp") { step(-1); event.preventDefault(); }
       else if (event.key === " ") { step(event.shiftKey ? -1 : 1); event.preventDefault(); }
       else if (event.key === "Home") { goTo(0); event.preventDefault(); }
       else if (event.key === "End") { goTo(pages.length - 1); event.preventDefault(); }
@@ -477,7 +523,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
       else if (event.key === "s") setPanel("settings");
       else if (event.key === "f") toggleFullscreen();
       // §26.5: download belongs to the reader's own keyboard set, beside the contents and settings keys.
-      else if (event.key === "d" && canDownload) void api.post("/api/downloads", { unit_ids: [id] });
+      else if (event.key === "d" && canDownload) fetchChapter();
       else if (event.key === "+" || event.key === "=") { changeZoom(ZOOM_STEP); event.preventDefault(); }
       else if (event.key === "-") { changeZoom(1 / ZOOM_STEP); event.preventDefault(); }
       else if (event.key === "0") { resetZoom(); event.preventDefault(); }
@@ -492,6 +538,9 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const onScroll = useCallback(() => {
     const node = stage.current;
     if (node === null || settings.mode !== "long_strip" || pages.length === 0) return;
+    // The end is reached when what comes next can be read, and not before: the card lies there from the start.
+    const card = node.querySelector(".reader__endNext, .reader__end a")?.getBoundingClientRect();
+    if (card !== undefined && card.height > 0) setAtEnd(interacted.current && card.bottom <= node.getBoundingClientRect().bottom + 1);
     const slot = scrolledSlot(node, pages.length);
     if (slot === null || slot === indexRef.current) return;
     if (interacted.current) moved.current = true;
@@ -544,9 +593,22 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
     if (start === null || last === undefined || zoom > 1 || settings.mode === "long_strip") return;
     const travelled = last.clientX - start.x;
     if (Math.abs(travelled) < SWIPE_MIN) return;          // a tap: the stage's thirds decide what it means
-    const forward = settings.direction === "rtl" ? travelled > 0 : travelled < 0;
+    const forward = along === "rtl" ? travelled > 0 : travelled < 0;
     step(forward ? 1 : -1);
-  }, [zoom, settings.mode, settings.direction, step]);
+  }, [zoom, settings.mode, along, step]);
+
+  const say = (asked: Promise<unknown>, done: string) => {
+    void asked.then(() => { toast.success(done); onRefreshWork?.(); }, (error: unknown) => { toast.error(errorText(error)); });
+  };
+  const fetchChapter = (repair = false) => {
+    if (unit?.downloaded && !repair) { toast.success(t("work.downloaded")); return; }
+    say(api.post("/api/downloads", repair ? { unit_ids: [id], repair } : { unit_ids: [id] }), t("read.downloading"));
+  };
+
+  /** With the mouse a zoomed page is moved as it is with a finger. */
+  const onMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (zoom > 1 && event.buttons === 1) setPan((current) => ({ x: current.x + event.movementX, y: current.y + event.movementY }));
+  };
 
   /** §26.16: manual, same-language, and never a claim that the pages line up. */
   const openElsewhere = useCallback((alternative: Alternative, position: "start" | "approximate") => {
@@ -591,8 +653,6 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
     if (!atEnd || pages.length === 0) return;
     record(1, { page: pages.length });
   }, [atEnd, pages.length, record]);
-
-  const progressPct = pages.length > 0 ? ((index + 1) / pages.length) * 100 : 0;
 
   const preload = readerDefaults ?? PRELOAD;
   // Nothing of a chapter is laid out before it is known where it opens.
@@ -715,145 +775,63 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   }, [id]);
   const onBroken = useCallback((page: number) => setFailed((set) => new Set(set).add(page)), []);
 
+  const broken = unit !== null && !unit.downloaded && unit.integrity !== "none";
+  const place = Math.min(index + 1, pages.length);
+  const entries: MenuEntry[] = [
+    ...(narrow && canFill() ? [{ label: fullscreen ? t("reader.fullscreenExit") : t("reader.fullscreen"), icon: fullscreen ? "fullscreenExit" as const : "fullscreen" as const, onSelect: toggleFullscreen }] : []),
+    { label: t("reader.zoomIn"), icon: "zoomIn", disabled: zoom >= ZOOM_MAX, onSelect: () => changeZoom(ZOOM_STEP) },
+    { label: t("reader.zoomOut"), icon: "zoomOut", disabled: zoom <= ZOOM_MIN, onSelect: () => changeZoom(1 / ZOOM_STEP) },
+    ...(zoom !== 1 ? [{ label: t("reader.zoomReset"), icon: "close" as const, onSelect: resetZoom }] : []),
+    "rule",
+    ...(unit?.read_state !== "read" ? [{ label: t("reader.markRead"), icon: "check" as const,
+      onSelect: () => say(api.post(`/api/reader/units/${id}/mark-read`, {}), t("read.markedRead")) }] : []),
+    ...(unit !== null && (unit.read_state !== "unread" || index > 0) ? [{ label: t("reader.markUnread"), icon: "eyeOff" as const,
+      onSelect: () => say(api.post(`/api/reader/units/${id}/mark-unread`, {}), t("read.markedUnread")) }] : []),
+    ...(unit?.downloaded ? [{ label: t("work.downloaded"), icon: "saved" as const, disabled: true }]
+      : !canDownload || unit === null ? []
+      : broken ? [{ label: t("reader.repair"), icon: "downloads" as const, note: t("read.broken"), onSelect: () => fetchChapter(true) }]
+      : [{ label: t("read.download"), icon: "downloads" as const, onSelect: () => fetchChapter() }]),
+    ...(canDownload && bulk.eligible.length > 1 ? [{ label: t("read.downloadAll"), icon: "downloads" as const, note: number(bulk.eligible.length),
+      onSelect: () => { void bulk.queue(bulk.eligible); } }] : []),
+    "rule",
+    { label: t("reader.changeSource"), icon: "sources", note: source ?? undefined, onSelect: () => setPanel("source") },
+  ];
+
   return (
-    <div className={`reader reader--${settings.background}`} onMouseMove={show}
+    <div className={`reader reader--${settings.background}`} ref={root} onMouseMove={show} onPointerDown={() => { tabbing.current = false; }}
       data-resolved-theme={settings.background === "white" ? "light" : "dark"}>
-      {pages.length > 0 && (
-        <div className="reader__scrollProgress" aria-hidden="true"
-             style={{ inlineSize: `${progressPct}%` }} />
-      )}
-      {/* Hidden bars are inert: the keyboard can never land on a control it cannot see (WCAG 2.4.7). */}
-      <div role="toolbar" aria-label={t("reader.controls")} className="reader__bar reader__bar--top"
-           data-hidden={controlsVisible ? "false" : "true"} inert={!controlsVisible}>
-        <Link className="reader__button reader__button--icon" to={workLink(work, track)} onClick={leave}
-              aria-label={t("reader.back")} title={t("reader.back")}>
-          <span className="reader__icon reader__icon--flip"><Icon name="back" size={20} /></span>
-          <span className="reader__label" aria-hidden="true">{t("reader.back")}</span>
-        </Link>
-        <div className="reader__heading">
-          <span className="reader__title" dir="auto" title={details?.work.title ?? ""}>{details?.work.title ?? ""}</span>
-          <span className="reader__unit" dir="auto" title={unit?.title ?? ""}>{unit?.title ?? ""}</span>
-        </div>
-        {/* §26.16: subtle, and about this unit's own track — "English · source-a". */}
-        {source !== null && !compact && (
-          <span className="reader__source" data-testid="reader-source" title={t("reader.source")}>
-            {languageName(source.language, language)} · <bdi>{source.name}</bdi>
-          </span>
-        )}
-        {unit !== null && !compact && (
-          <span className={`reader__state reader__state--${unit.downloaded ? "downloaded" : unit.integrity}`}>
-            {unit.downloaded ? t("reader.state.downloaded")
-              : unit.integrity === "none" ? t("reader.state.notDownloaded")
-              : t("reader.state.broken")}
-          </span>
-        )}
-        <button type="button" className="reader__button reader__button--icon" onClick={() => setPanel("contents")}
-                aria-label={t("reader.contents")} title={t("reader.contents")}>
-          <span className="reader__icon"><Icon name="contents" size={20} /></span>
-          <span className="reader__label" aria-hidden="true">{t("reader.contents")}</span>
-        </button>
-        <button type="button" className="reader__button reader__button--icon" onClick={() => setPanel("settings")}
-                aria-label={t("reader.settings")} title={t("reader.settings")}>
-          <span className="reader__icon"><Icon name="sliders" size={20} /></span>
-          <span className="reader__label" aria-hidden="true">{t("reader.settings")}</span>
-        </button>
-        {!compact && (
-          <button type="button" className="reader__button reader__button--icon" onClick={toggleFullscreen}
-                  aria-label={fullscreen ? t("reader.fullscreenExit") : t("reader.fullscreen")}
-                  title={fullscreen ? t("reader.fullscreenExit") : t("reader.fullscreen")}>
-            <span className="reader__icon"><Icon name={fullscreen ? "fullscreenExit" : "fullscreen"} size={20} /></span>
-          </button>
-        )}
+      <TopBar title={title} chapter={unitName} back={workLink(work, track)} onLeave={leave} hidden={!controlsVisible}>
+        <IconButton icon="contents" label={t("read.chapters")} onClick={() => setPanel("contents")} />
+        {!narrow && canFill() && <IconButton icon={fullscreen ? "fullscreenExit" : "fullscreen"}
+          label={fullscreen ? t("reader.fullscreenExit") : t("reader.fullscreen")} onClick={toggleFullscreen} />}
         {/* §26.2: content, reading controls, and everything else behind More. */}
-        <button type="button" className="reader__button reader__button--icon" aria-expanded={more}
-                aria-controls="reader-more" aria-label={t("reader.more")} title={t("reader.more")}
-                onClick={() => setMore((open) => !open)}>
-          <span className="reader__icon"><Icon name="more" size={20} /></span>
-        </button>
-        {more && (
-          <div className="reader__more" id="reader-more">
-            {compact && (
-              <>
-                {(source !== null || unit !== null) && (
-                  <p className="reader__moreStatus">
-                    {source !== null && (
-                      <span data-testid="reader-source">
-                        {languageName(source.language, language)} · <bdi>{source.name}</bdi>
-                      </span>
-                    )}
-                    {unit !== null && (
-                      <span className={`reader__state reader__state--${unit.downloaded ? "downloaded" : unit.integrity}`}>
-                        {unit.downloaded ? t("reader.state.downloaded")
-                          : unit.integrity === "none" ? t("reader.state.notDownloaded")
-                          : t("reader.state.broken")}
-                      </span>
-                    )}
-                  </p>
-                )}
-                <button type="button" className="reader__button"
-                        onClick={() => { toggleFullscreen(); setMore(false); }}>
-                  {fullscreen ? t("reader.fullscreenExit") : t("reader.fullscreen")}
-                </button>
-              </>
-            )}
-            <button type="button" className="reader__button"
-                    onClick={() => { void api.post(`/api/reader/units/${id}/mark-read`, {}); setMore(false); }}>
-              {t("reader.markRead")}
-            </button>
-            <button type="button" className="reader__button" onClick={() => changeZoom(ZOOM_STEP)}>
-              {t("reader.zoomIn")}
-            </button>
-            <button type="button" className="reader__button" onClick={() => changeZoom(1 / ZOOM_STEP)}>
-              {t("reader.zoomOut")}
-            </button>
-            <button type="button" className="reader__button" onClick={resetZoom}>{t("reader.zoomReset")}</button>
-            <button type="button" className="reader__button"
-                    onClick={() => { void api.post(`/api/reader/units/${id}/mark-unread`, {}); setMore(false); }}>
-              {t("reader.markUnread")}
-            </button>
-            {canDownload && <button type="button" className="reader__button"
-                    onClick={() => {
-                      void api.post("/api/downloads", { unit_ids: units.map((entry) => entry.id) });
-                      setMore(false);
-                    }}>
-              {t("reader.downloadWork")}
-            </button>}
-            <button type="button" className="reader__button"
-                    onClick={() => { setPanel("source"); setMore(false); }}>
-              {t("reader.changeSource")}
-            </button>
-            <Link className="reader__button" to={workLink(work, track)} onClick={leave}>
-              {t("reader.workDetails")}
-            </Link>
-          </div>
-        )}
-      </div>
+        <IconButton icon="more" label={t("nav.more")} aria-haspopup="menu" aria-expanded={more !== null}
+                    onClick={(event) => setMore(more === null ? event.currentTarget : null)} />
+      </TopBar>
+      {more !== null && <Menu title={unitName || title} entries={entries} anchor={more} onClose={() => setMore(null)} />}
 
       {/* The pages scroll, so the keyboard must be able to reach them (WCAG 2.1.1). */}
       <div className="reader__stage" data-testid="reader-stage" tabIndex={0} role="region" aria-label={t("reader.pages")}
-           data-mode={settings.mode} data-page-colors={settings.pageColors}
+           data-mode={settings.mode} data-end={atEnd} data-page-colors={settings.pageColors}
            data-night={settings.nightLight ? "on" : "off"}
            data-direction={settings.direction} data-fit={settings.fit} data-zoom={zoom}
            ref={stage} onPointerDown={(event) => { interacted.current = true; pointerKind.current = event.pointerType || "mouse"; }}
            onClick={onStageClick}
-           onWheel={onWheel} onScroll={onScroll} onDoubleClick={() => (zoom > 1 ? resetZoom() : changeZoom(ZOOM_STEP * 1.6))}
+           onMouseMove={onMouseMove} onDragStart={(event) => event.preventDefault()}
+           onWheel={onWheel} onScroll={onScroll} onDoubleClick={onDoubleClick}
            onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}
            style={{ "--reader-zoom": zoom, "--reader-pan-x": `${pan.x}px`,
                     "--reader-pan-y": `${pan.y}px`,
                     ...(settings.mode === "long_strip" ? { gap: `${settings.gap}px` } : {}) } as React.CSSProperties}>
         {/* The stage is empty only until the pages arrive; say so instead of showing a blank page. */}
         {pageError === null && (heldPages === null || (pages.length > 0 && opened === null)) && <PageWaiting />}
-        {pageError !== null && <>
-          <p className="notice notice--problem" role="alert">{pageError === "offline" ? t("state.offline") : pageError}</p>
-          <button type="button" className="button" onClick={reloadPages}>{t("reader.retry")}</button>
-        </>}
-        {repairProblem !== null && <p className="notice notice--problem" role="alert">{repairProblem}</p>}
-        {heldPages !== null && pages.length === 0 && (
-          <div className="reader__failure" role="alert">
-            <p>{t("reader.emptyPages")}</p>
-            <Link className="button" to={workLink(work, track)} onClick={leave}>{t("reader.backToWork")}</Link>
-          </div>
-        )}
+        {pageError !== null && <div className="reader__say">
+          <Failed message={pageError} retry={reloadPages} back={workLink(work, track)} onLeave={leave} />
+        </div>}
+        {heldPages !== null && pages.length === 0 && <div className="reader__say" role="alert">
+          <Empty title={t("reader.emptyPages")}
+                 action={<LinkButton variant="primary" to={workLink(work, track)} onClick={leave}>{t("reader.backToWork")}</LinkButton>} />
+        </div>}
         {before > 0 && (
           <div className="reader__spacer" data-spacer="before" data-pages={before} aria-hidden="true"
                style={{ blockSize: `${room(shownPages.slice(0, window_.first))}px` }} />
@@ -863,32 +841,30 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
             <div key={`${id}:${page.index}`} className="reader__skipped" aria-hidden="true" />
           ) : failed.has(page.index) ? (
             <div key={`${id}:${page.index}`} className="reader__failed" role="group" aria-label={t("reader.pageFailed")}>
-              <p>{t("reader.pageFailed")}</p>
-              <p className="cards__meta">{t("reader.pageFailedHelp")}</p>
-              <div className="firstrun__actions">
-                <button type="button" className="button" onClick={() => {
+              <h2 className="reader__failedTitle">{t("reader.pageFailed")}</h2>
+              <p>{t("read.page.help")}</p>
+              {repairProblem !== null && <p className="reader__failedAgain" role="alert">{repairProblem}</p>}
+              <div className="reader__failedActions">
+                <Button variant="primary" onClick={() => {
                   setPageRetries((retries) => new Map(retries).set(page.index, (retries.get(page.index) ?? 0) + 1));
                   setFailed((set) => {
                     const copy = new Set(set);
                     copy.delete(page.index);
                     return copy;
                   });
-                }}>{t("reader.retry")}</button>
+                }}>{t("reader.retry")}</Button>
                 {/* Repair is the same download again, through the normal validated commit (§16.5). */}
-                {canDownload && <button type="button" className="button" disabled={repairing || unit?.integrity === "none"}
+                {canDownload && <Button busy={repairing} disabled={unit?.integrity === "none"}
                         onClick={() => {
                           setRepairing(true);
                           setRepairProblem(null);
                           void api.post("/api/downloads", { unit_ids: [id], repair: true })
-                            .catch(() => setRepairProblem(t("reader.repairFailed")))
+                            .then(() => toast.success(t("read.downloading")), () => setRepairProblem(t("reader.repairFailed")))
                             .finally(() => setRepairing(false));
                         }}>
                   {t("reader.repair")}
-                </button>}
-                <button type="button" className="button"
-                        onClick={() => setSkipped((set) => new Set(set).add(page.index))}>
-                  {t("reader.skip")}
-                </button>
+                </Button>}
+                <Button variant="ghost" onClick={() => setSkipped((set) => new Set(set).add(page.index))}>{t("reader.skip")}</Button>
               </div>
             </div>
           ) : (
@@ -908,36 +884,31 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
           <div className="reader__spacer" data-spacer="after" data-pages={after} aria-hidden="true"
                style={{ blockSize: `${room(shownPages.slice(window_.last + 1))}px` }} />
         )}
-        {atEnd && <EndOfUnit key={id} unit={unit} next={next} workId={work} trackId={track} onLeave={leave}
-                             autoNext={settings.autoNext} />}
+        {/* In a strip the end is simply what lies under the last page; one page at a time, it takes the page's place. */}
+        {(settings.mode === "long_strip" ? shownPages.length > 0 && after === 0 : atEnd)
+          && <EndOfUnit key={id} unit={unit} next={next} workId={work} trackId={track} onLeave={leave}
+                        autoNext={settings.autoNext} reached={atEnd} />}
       </div>
 
-      <div role="toolbar" aria-label={t("reader.progressBar")} className="reader__bar reader__bar--bottom"
-           data-hidden={controlsVisible ? "false" : "true"} inert={!controlsVisible}>
-        <ChapterLink unit={previous} kind="previous" workId={work} trackId={track} onGo={flush} />
-        {/* Numbers read left to right in every language, so "1 / 3" never turns into "3 / 1" in Arabic. */}
-        <span className="visually-hidden" aria-live="polite">
-          {announced === id && opened !== null ? t("reader.nowReading", { unit: unit?.title ?? "" }) : ""}
-        </span>
-        <span className="reader__progress">
-          {pages.length > 0 && <bdi dir="ltr">{`${Math.min(index + 1, pages.length)} / ${pages.length}`}</bdi>}
-        </span>
-        {pages.length > 1 && (
-          // The scrubber runs the way the pages run, whatever language the interface is in.
-          <input type="range" className="reader__scrubber" aria-label={t("reader.scrubber")}
-                 dir={settings.direction === "rtl" ? "rtl" : "ltr"}
-                 min={1} max={pages.length} value={Math.min(index + 1, pages.length)}
-                 aria-valuemin={1} aria-valuemax={pages.length}
-                 aria-valuenow={Math.min(index + 1, pages.length)}
-                 onChange={(event) => goTo(Number(event.target.value) - 1)} />
-        )}
-        <ChapterLink unit={next} kind="next" workId={work} trackId={track} onGo={flush} />
-      </div>
+      {/* How far into the chapter, on the ledge the page stands on: in sight when the bars are not. */}
+      {pages.length > 0 && <div className="reader__ledge" aria-hidden="true" dir={along}
+                                style={{ "--at": atEnd ? 1 : place / pages.length } as React.CSSProperties} />}
+      <span className="visually-hidden" aria-live="polite">
+        {announced === id && opened !== null ? t("reader.nowReading", { unit: unitName }) : ""}
+      </span>
+      <BottomBar hidden={!controlsVisible} direction={along} at={place} of={pages.length} label={t("reader.scrubber")}
+                 place={t("read.place", { page: number(place), pages: number(pages.length) })} onGo={(page) => goTo(page - 1)}
+                 // Numbers read left to right in every language, so "1 / 3" never turns into "3 / 1" in Arabic.
+                 counter={pages.length > 0 && <bdi dir="ltr">{`${place} / ${pages.length}`}</bdi>}
+                 previous={<ChapterStep unit={previous} kind="previous" workId={work} trackId={track} onLeave={flush} />}
+                 next={<ChapterStep unit={next} kind="next" workId={work} trackId={track} onLeave={flush} />}>
+        <IconButton icon="sliders" label={t("read.settings")} onClick={() => setPanel("settings")} />
+      </BottomBar>
 
       {zonesHint && panel === null && (
         <div className="reader__zones" aria-hidden="true">
           <span className="reader__zone" />
-          <span className="reader__zone reader__zone--middle">{t("reader.zonesHint")}</span>
+          <span className="reader__zone reader__zone--middle"><span className="reader__hint">{t("read.zones")}</span></span>
           <span className="reader__zone" />
         </div>
       )}
@@ -948,25 +919,35 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
         */}
       {settings.controls === "minimal" && !controlsVisible && panel === null && (
         <button type="button" className="reader__summon" onClick={summon} aria-label={t("reader.showControls")}>
-          {hint && <span className="reader__hint">{t("reader.hint")}</span>}
+          {hint && <span className="reader__hint">{t("read.summon")}</span>}
         </button>
       )}
-      {approximate !== null && (
-        <p className="notice notice--info reader__approximate" role="status">{t("reader.approximatePosition")}</p>
+      {approximate !== null && !moved.current && (
+        <p className="reader__approximate" role="status">{t("reader.approximatePosition")}</p>
       )}
 
-      {panel === "contents" && <ContentsDrawer units={units} currentId={id} workId={work} trackId={track} onClose={() => setPanel(null)} />}
+      {panel === "contents" && <ChaptersSheet units={units} currentId={id} workId={work} trackId={track} onClose={() => setPanel(null)} />}
       {panel === "settings" && (
         <SettingsPanel settings={settings} onChange={changeSettings} onClose={() => setPanel(null)} />
       )}
-      {panel === "source" && offer !== null && (
-        <SourceSwitch offer={offer} workId={work} onClose={() => setPanel(null)}
+      {panel === "source" && (
+        <SourceSwitch unitId={id} workId={work} tracks={details?.tracks ?? []} onClose={() => setPanel(null)}
                       onStart={(alternative) => openElsewhere(alternative, "start")}
                       onApproximate={(alternative) => openElsewhere(alternative, "approximate")} />
       )}
     </div>
   );
 }
+
+/** Whether someone is at the bars, with the keys or with the mouse: then they stay. */
+function inUse(reader: HTMLElement | null, tabbing: boolean): boolean {
+  if (reader === null) return false;
+  if (tabbing && document.activeElement?.closest(".reader__bar")) return true;
+  return !coarsePointer() && reader.querySelector(".reader__bar:hover") !== null;
+}
+
+/** A phone that cannot show a page over the whole screen is not offered it. */
+const canFill = () => typeof document.documentElement.requestFullscreen === "function";
 
 /**
  * Where the reader is, in Long Strip (§26.6).
@@ -1021,81 +1002,4 @@ function visiblePages(pages: Page[], index: number, settings: ReaderSettings): P
   const singles = (settings.coverAlone ? 1 : 0) + (settings.shiftPairing ? 1 : 0);
   if (index < singles) return pages.slice(index, index + 1);
   return pages.slice(index, index + 2);
-}
-
-/** The next unit is the next one in Source Track order — a Special or an Extra, if that is what follows. */
-function neighbours(units: Unit[], currentId: string): { next: Unit | null; previous: Unit | null } {
-  const ordered = [...units].sort((a, b) => a.order - b.order);
-  const position = ordered.findIndex((unit) => unit.id === currentId);
-  if (position < 0) return { next: null, previous: null };
-  return { next: ordered[position + 1] ?? null, previous: ordered[position - 1] ?? null };
-}
-
-/** The chapter either side, in Source Track order; a disabled button where there is none, so nothing jumps. */
-function ChapterLink({ unit, kind, workId, trackId, onGo }: {
-  unit: Unit | null; kind: "previous" | "next"; workId: string; trackId?: string | null; onGo: () => void;
-}) {
-  const { t } = useI18n();
-  const icon = <span className="reader__icon reader__icon--flip">
-    <Icon name={kind === "previous" ? "chevronStart" : "chevronEnd"} size={22} /></span>;
-  const plain = kind === "previous" ? t("reader.previousChapter") : t("reader.nextChapter");
-  if (unit === null) {
-    return <button type="button" className="reader__button reader__button--icon" disabled aria-label={plain}
-                   title={plain}>{icon}</button>;
-  }
-  const named = t(kind === "previous" ? "reader.previousChapterNamed" : "reader.nextChapterNamed",
-                  { unit: unit.title ?? unit.id });
-  return <Link className="reader__button reader__button--icon" to={readerLink(unit.id, workId, trackId)}
-               {...chapterIntent} onClick={onGo} aria-label={named} title={named}>{icon}</Link>;
-}
-
-/**
- * The end of a unit (§26.13): what comes next, said by name and offered first, and the way back. Reaching
- * it counts as having read the unit, and the next unit's first pages are warmed while this card is read.
- */
-export function EndOfUnit({ unit, next, workId, trackId, onLeave, autoNext = false }: {
-  unit: Unit | null; next: Unit | null; workId: string; trackId?: string | null; onLeave: () => void; autoNext?: boolean;
-}) {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  const nextLink = useRef<HTMLAnchorElement>(null);
-  // The card arrives as the result of reading on, so the next step is where focus lands.
-  useEffect(() => { nextLink.current?.focus({ preventScroll: true }); }, []);
-  // Carrying on by itself is the reader's choice (Settings): a countdown they can stop, never a surprise.
-  const [countdown, setCountdown] = useState<number | null>(autoNext && next ? AUTO_NEXT_SECONDS : null);
-  useEffect(() => {
-    if (countdown === null || next === null) return;
-    if (countdown === 0) {
-      navigate(readerLink(next.id, workId, trackId));
-      return;
-    }
-    const tick = setTimeout(() => setCountdown(countdown - 1), 1000);
-    return () => clearTimeout(tick);
-  }, [countdown, next, navigate, workId, trackId]);
-  return (
-    <section className="reader__end" role="region" aria-label={t("reader.end", { unit: unit?.title ?? "" })}>
-      <p className="reader__endNote">{t("reader.endFinished")}</p>
-      <h2 className="reader__endTitle" dir="auto">{unit?.title ?? ""}</h2>
-      {next ? (
-        <Link ref={nextLink} className="reader__endNext" {...chapterIntent} to={readerLink(next.id, workId, trackId)}>
-          <span className="reader__endNextLabel">{t("reader.readNext")}</span>
-          <span className="reader__endNextTitle" dir="auto">{next.title ?? next.id}</span>
-          <span className="reader__icon reader__icon--flip" aria-hidden="true"><Icon name="chevronEnd" size={26} /></span>
-        </Link>
-      ) : (
-        <p className="reader__endNote">{t("reader.endLatest")}</p>
-      )}
-      {next && countdown !== null && countdown > 0 && (
-        <p className="reader__endCountdown" role="status">
-          {t("reader.autoNextIn", { seconds: countdown })}
-          <button type="button" className="button button--ghost" onClick={() => setCountdown(null)}>
-            {t("reader.autoNextStay")}
-          </button>
-        </p>
-      )}
-      <Link className="button button--ghost reader__endBack" to={workLink(workId, trackId)} onClick={onLeave}>
-        {t("reader.backToWork")}
-      </Link>
-    </section>
-  );
 }

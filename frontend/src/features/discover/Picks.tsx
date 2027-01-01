@@ -54,7 +54,7 @@ export function Picks({ sources }: { sources: boolean }) {
   };
   const last = pick !== null && pick.kind !== "sources" && pick.found.item !== null && pick.found.more === false;
   return (
-    <section className="picks" aria-labelledby="picks-title" aria-busy={busy || undefined}>
+    <section className="suggest" aria-labelledby="picks-title" aria-busy={busy || undefined}>
       <h2 id="picks-title">{t("discover.pick.title")}</h2>
       <Toggles line label={t("discover.pick.title")}>
         <Toggle icon="discover" on={kind === "sources"} disabled={!sources} onClick={() => void draw("sources")}>{t("discover.surprise")}</Toggle>
@@ -63,14 +63,14 @@ export function Picks({ sources }: { sources: boolean }) {
       {problem !== null && <Notice kind="problem" action={<Button onClick={() => void draw(kind!)}>{t("reader.retry")}</Button>}>{problem}</Notice>}
       <div aria-live="polite">
         {pick !== null && problem === null && (
-          <div className="picks__one">
-            <p className="picks__why"><Why pick={pick} /></p>
+          <div className="suggest__one">
+            <p className="suggest__why"><Why pick={pick} /></p>
             {pick.found.item !== null && (
               <WorkGrid view="list" label={t("discover.pick.title")}>
                 {pick.kind === "sources" ? <ResultCard key="one" result={pick.found.item} /> : <WorkCard key="one" work={{ ...pick.found.item, fraction: pick.found.item.read_fraction }} />}
               </WorkGrid>
             )}
-            {last ? <p className="picks__why">{t("discover.noMore")}</p>
+            {last ? <p className="suggest__why">{t("discover.noMore")}</p>
               : pick.found.item !== null && <Button busy={busy} onClick={() => void draw(pick.kind)}>{t("discover.another")}</Button>}
           </div>
         )}

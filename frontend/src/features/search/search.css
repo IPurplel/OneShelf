@@ -26,8 +26,8 @@
 .workrow__item > .resultcard, .workrow__item > .resultcard > .workcard { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
 
 /* Which source: its name and language, then what it calls the work. */
-.choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-.choice__option { inline-size: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-3); padding-block: var(--space-2); text-align: start; }
-.choice__source { overflow-wrap: anywhere; }
-.choice__language, .choice__title { font-size: var(--text-s); font-weight: 400; color: var(--muted); }
-.choice__title { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.fromsource { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.fromsource__option { inline-size: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-3); padding-block: var(--space-2); text-align: start; }
+.fromsource__source { overflow-wrap: anywhere; }
+.fromsource__language, .fromsource__title { font-size: var(--text-s); font-weight: 400; color: var(--muted); }
+.fromsource__title { grid-column: 1 / -1; overflow-wrap: anywhere; }

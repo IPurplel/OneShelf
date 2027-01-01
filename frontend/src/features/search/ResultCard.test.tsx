@@ -99,8 +99,7 @@ describe("Opening a search result", () => {
                            cover_url: COVER, defer: true });
     expect(await screen.findByRole("heading", { level: 1, name: "One Piece" })).toBeInTheDocument();
     expect(calls.some((c) => c.url === "/api/works/w9?track_id=t9")).toBe(true);
-    // In the chapter list, and beside the Read button as the chapter it opens.
-    expect(screen.getAllByText("الفصل 1").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Start chapter 1" })).toBeInTheDocument();
   });
 
   it("lands on the Work at once and asks for its chapters there, once", async () => {
@@ -120,7 +119,7 @@ describe("Opening a search result", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "One Piece" })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent(/stopped before sending every chapter/i);
     expect(calls.filter(c => c.url === "/api/tracks/t9/catalog/refresh")).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: /refresh chapter list/i }));
+    await user.click(screen.getByRole("button", { name: /try again/i }));
     expect(calls.filter(c => c.url === "/api/tracks/t9/catalog/refresh")).toHaveLength(2);
   });
 

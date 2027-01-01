@@ -46,13 +46,6 @@
 
 
 /* Lists the same in several features. */
-.units, .tracks { display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
-.tracks__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding: var(--space-3) 20px; }
-.tracks__row + .tracks__row, .units__row + .units__row { border-block-start: 1px solid var(--line); }
-.tracks__name { display: grid; flex: 1 1 20ch; min-inline-size: 0; font-weight: 500; }
-.tracks__count { color: var(--muted); font-size: var(--text-s); }
-.sheet .tracks, .dialog .tracks { border-radius: 0; }
-.sheet .tracks__row, .dialog .tracks__row { padding-inline: 0; }
 .firstrun__actions, .drawer__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-block-start: var(--space-4); }
 .firstrun__lede, .shelf__empty { color: var(--muted); }
 .chip--static { cursor: default; color: var(--muted); min-block-size: 32px; padding-block: 2px; }

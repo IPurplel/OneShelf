@@ -51,9 +51,15 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   pdfFit: "width", pdfZoom: 1,
 };
 
+/** What a kind of work is made for: a manga's pages lie right to left, a webtoon is one long strip (the default). */
+const BY_KIND: Partial<Record<string, Partial<ReaderSettings>>> = {
+  manga: { mode: "single", direction: "rtl" },
+  comic: { mode: "single" },
+};
+
 /**
- * Settings precedence (Master §26.17): session → work → content type → global. Remembering per work is
- * ON by default, and a remembered preference is a convenience: a blocked storage read is not an error.
+ * Settings precedence (Master §26.17): session → work → content type → global → what the kind is made
+ * for. Remembering per work is ON by default, and a remembered preference is a convenience: a blocked storage read is not an error.
  */
 export function loadSettings(workId: string | null, contentType: string | null): ReaderSettings {
   const keys = [workId ? `reader.work.${workId}` : null,
@@ -68,7 +74,7 @@ export function loadSettings(workId: string | null, contentType: string | null):
       // Ignore: reading falls through to the next level and finally to the defaults.
     }
   }
-  return DEFAULT_SETTINGS;
+  return { ...DEFAULT_SETTINGS, ...(contentType === null ? undefined : BY_KIND[contentType]) };
 }
 
 export function saveSettings(workId: string | null, settings: ReaderSettings): void {
@@ -80,12 +86,15 @@ export const BOOK_TYPE = {
   font: { serif: 'Georgia, "Noto Naskh Arabic", serif', sans: 'system-ui, "Noto Naskh Arabic", sans-serif' },
   size: { smaller: 16, normal: 18, larger: 21, largest: 24 },
   spacing: { tight: 1.45, normal: 1.7, loose: 2 },
-  margins: { narrow: "4vh 4vw", normal: "4vh 6vw", wide: "4vh 12vw" },
+  // The least room at each side, and the longest line: a wide screen has room enough, there the line gets shorter.
+  margins: {
+    narrow: { side: "4vw", measure: "50rem" }, normal: { side: "6vw", measure: "42rem" }, wide: { side: "12vw", measure: "34rem" },
+  },
   theme: {
-    paper: { background: "#fffdf8", ink: "#1c1b18" },
-    sepia: { background: "#f4ecd8", ink: "#3a2f21" },
-    dark: { background: "#16181a", ink: "#d9d6cf" },
+    paper: { background: "#fffdf8", ink: "#1c1b18", scheme: "light" },
+    sepia: { background: "#f4ecd8", ink: "#3a2f21", scheme: "light" },
+    dark: { background: "#16181a", ink: "#d9d6cf", scheme: "dark" },
     // Warm amber on dark brown: little blue light, for reading in the dark (chosen by the reader).
-    night: { background: "#1b1611", ink: "#e6c9a2" },
+    night: { background: "#1b1611", ink: "#e6c9a2", scheme: "dark" },
   },
 } as const;

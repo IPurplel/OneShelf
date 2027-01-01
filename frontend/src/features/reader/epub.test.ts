@@ -42,6 +42,13 @@ describe("EPUB", () => {
     expect(book.spine.map((item) => item.title)).toEqual(["Chapter One", "Chapter Two"]);
   });
 
+  it("keeps the paragraphs of a chapter apart in its text, wherever the file breaks its lines", async () => {
+    const book = await openEpub(buildEpub({
+      "one.xhtml": "<html><body><h1>The Gate</h1><p>Who is\n   there?</p><p>A <em>friend</em>.</p></body></html>",
+    }));
+    expect((await book.chapter(0)).text).toBe("The Gate\nWho is there?\nA friend.");
+  });
+
   it("gives each chapter its text for logical progress and search", async () => {
     const book = await openEpub(SIMPLE);
     const chapter = await book.chapter(0);

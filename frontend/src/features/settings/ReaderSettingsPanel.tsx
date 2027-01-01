@@ -2,11 +2,10 @@ import { useState } from "react";
 
 import { Notice } from "@/components/Notice";
 import { Switch } from "@/components/Switch";
+import { PageSettings } from "@/features/reader/PageSettings";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type ReaderSettings } from "@/features/reader/settings";
 import { useI18n } from "@/i18n/i18n";
-import type { StringKey } from "@/i18n/strings";
 import { Advanced } from "./Advanced";
-import { Choice } from "./Choice";
 import { NumberSetting } from "./NumberSetting";
 import { Panel, Waiting } from "./Panel";
 import { useSettings } from "./useSettings";
@@ -27,19 +26,9 @@ export function ReaderSettingsPanel() {
     setReader(merged);
     saveSettings(null, merged);
   };
-  const choice = <Name extends "mode" | "direction" | "fit" | "background">(name: Name, values: readonly ReaderSettings[Name][]) => (
-    <Choice label={t(`reader.${name}`)} value={reader[name]} onChange={(value) => change({ [name]: value })}
-            options={values.map((value) => ({ value, label: t(`reader.${name}.${value}` as StringKey) }))} />
-  );
-
   return <>
     <Panel title={t("settings.reader.pages")} help={t("settings.reader.help")}>
-      {choice("mode", ["single", "double", "long_strip"])}
-      {choice("direction", ["rtl", "ltr", "vertical"])}
-      {choice("fit", ["smart", "width", "height", "original"])}
-      {choice("background", ["black", "dark", "white"])}
-      <Switch label={t("reader.coverAlone")} hint={t("reader.coverAloneHelp")} on={reader.coverAlone} onChange={(coverAlone) => change({ coverAlone })} />
-      <NumberSetting label={t("settings.reader.gap")} unit={t("settings.unit.pixels")} value={reader.gap} min={0} max={64} onSave={(gap) => change({ gap })} />
+      <PageSettings settings={reader} onChange={change} />
     </Panel>
     <Panel title={t("settings.reader.progress")}>
       {account === null ? <Waiting error={error} retry={reload} /> : <>

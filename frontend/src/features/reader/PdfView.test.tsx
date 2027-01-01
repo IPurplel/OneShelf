@@ -1,11 +1,14 @@
 /** Master §26.22: a PDF is navigated, searched through its own text layer, bookmarked and highlighted. */
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BookReader } from "./BookReader";
 import { PdfView } from "./PdfView";
 import { renderWithProviders } from "@/test/render";
+
+/** The only book of its work. */
+const ONLY = { title: "A Quiet Book", chapter: null, previous: null, next: null };
 
 const PAGES = [
   "Chapter One. The quiet begins here.",
@@ -25,11 +28,11 @@ vi.mock("pdfjs-dist", () => ({
           scales.push(scale);
           return { width: 100 * scale, height: 140 * scale };
         },
-        render: () => ({ promise: pdfFailures.renderOnce
+        render: () => ({ cancel: () => undefined, promise: pdfFailures.renderOnce
           ? (pdfFailures.renderOnce = false, Promise.reject(new Error("PDF page could not render")))
           : Promise.resolve() }),
         getTextContent: () => Promise.resolve({
-          items: PAGES[number - 1]!.split(" ").map((word) => ({ str: `${word} ` })),
+          items: PAGES[number - 1]!.split(" ").map((word) => ({ str: word, hasEOL: true })),
         }),
       }),
     }),
@@ -83,10 +86,10 @@ function selectWithin(element: HTMLElement, start: number, end: number) {
 }
 
 const view = () => (
-  <PdfView unitId="u9" data={new ArrayBuffer(8)} workId="w1" onProgress={() => {}} onLeave={() => {}} />
+  <PdfView book={{ ...ONLY, unitId: "u9", workId: "w1" }} data={new ArrayBuffer(8)} onProgress={() => {}} onLeave={() => {}} />
 );
 
-afterEach(() => { scales.length = 0; pdfFailures.renderOnce = false; vi.unstubAllGlobals(); });
+afterEach(() => { scales.length = 0; pdfFailures.renderOnce = false; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("Book Reader (PDF)", () => {
   it("retries a failed PDF file request without losing its Work link", async () => {
@@ -100,7 +103,7 @@ describe("Book Reader (PDF)", () => {
       return original(input, init);
     }));
     const user = userEvent.setup();
-    renderWithProviders(<BookReader unitId="u9" format="pdf" workId="w1" trackId="t1" />);
+    renderWithProviders(<BookReader {...ONLY} unitId="u9" format="pdf" workId="w1" trackId="t1" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("PDF unavailable");
     expect(screen.getByRole("link", { name: /back to the work/i })).toHaveAttribute("href", "/works/w1?track=t1");
     fail = false;
@@ -138,7 +141,8 @@ describe("Book Reader (PDF)", () => {
 
     await user.click(screen.getByRole("button", { name: /search/i }));
     const panel = await screen.findByRole("dialog", { name: /search/i });
-    await user.type(within(panel).getByRole("searchbox"), "rain");
+    expect(within(panel).getByRole("searchbox")).toHaveFocus();
+    await user.keyboard("rain");
     const hit = await within(panel).findByRole("button", { name: /page 2/i });
     await user.click(hit);
 
@@ -198,7 +202,7 @@ describe("Book Reader (PDF)", () => {
   it("opens the document at the page it is given", async () => {
     stubMarks();
     renderWithProviders(
-      <PdfView unitId="u9" data={new ArrayBuffer(8)} workId="w1" storedPage={2}
+      <PdfView book={{ ...ONLY, unitId: "u9", workId: "w1" }} data={new ArrayBuffer(8)} storedPage={2}
                onProgress={() => {}} onLeave={() => {}} />);
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/2 of 2/i));
@@ -206,7 +210,7 @@ describe("Book Reader (PDF)", () => {
 
   it("is given the page the library holds, through the Book Reader that renders it", async () => {
     stubMarks({ read_state: "partial", fraction: 0.5, locator: { page: 2 }, revision: 3 });
-    renderWithProviders(<BookReader unitId="u9" format="pdf" workId="w1" />);
+    renderWithProviders(<BookReader {...ONLY} unitId="u9" format="pdf" workId="w1" />);
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/2 of 2/i));
   });
@@ -226,7 +230,8 @@ describe("Book Reader (PDF)", () => {
     await waitFor(() => expect(scales.at(-1)!).toBeCloseTo(atFit, 5));
 
     await user.click(screen.getByRole("button", { name: /zoom in/i }));
-    await user.click(screen.getByRole("button", { name: /fit the width/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(await screen.findByRole("button", { name: /reset the zoom/i }));
     await waitFor(() => expect(scales.at(-1)!).toBeCloseTo(atFit, 5));
   });
 
@@ -236,7 +241,8 @@ describe("Book Reader (PDF)", () => {
     const first = renderWithProviders(view());
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/1 of 2/i));
 
-    await user.click(screen.getByRole("button", { name: /fit the page/i }));
+    await user.click(screen.getByRole("button", { name: /reading settings/i }));
+    await user.click(await screen.findByRole("radio", { name: /whole page/i }));
     await waitFor(() => expect(scales.at(-1)!).toBeGreaterThan(0));
     const fitted = scales.at(-1)!;
     first.unmount();
@@ -258,5 +264,54 @@ describe("Book Reader (PDF)", () => {
     const pane = screen.getByRole("img", { name: /book content/i }).closest(".book__pdf") as HTMLElement;
     expect(pane).toHaveAttribute("tabindex", "0");
     expect(pane).toHaveAccessibleName();
+  });
+
+  /** A pane of a given size, and every canvas drawn on for real enough to be laid on it. */
+  function measured(width: number, height: number) {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(height);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as CanvasRenderingContext2D);
+  }
+  const drawn = () => document.querySelector<HTMLCanvasElement>(".book__sheet canvas");
+
+  it("draws a page as sharp as the screen, at the width of the screen", async () => {
+    measured(300, 600);
+    vi.stubGlobal("devicePixelRatio", 2);
+    stubMarks();
+    renderWithProviders(view());
+    await waitFor(() => expect(drawn()?.style.width).toBe("300px"));
+    expect(drawn()!.width).toBe(600);
+  });
+
+  it("makes the page on the screen larger when zoomed, not only its drawing", async () => {
+    measured(300, 600);
+    stubMarks();
+    const user = userEvent.setup();
+    renderWithProviders(view());
+    await waitFor(() => expect(drawn()?.style.width).toBe("300px"));
+    await user.click(screen.getByRole("button", { name: /zoom in/i }));
+    await waitFor(() => expect(drawn()?.style.width).toBe("375px"));
+  });
+
+  it("does not spread a page over the whole of a wide screen", async () => {
+    measured(1900, 900);
+    stubMarks();
+    renderWithProviders(view());
+    await waitFor(() => expect(drawn()?.style.width).toBe("1100px"));
+  });
+
+  it("turns the page from the sides of the screen, and puts the bars away from the middle", async () => {
+    measured(300, 600);
+    stubMarks();
+    renderWithProviders(view());
+    await waitFor(() => expect(drawn()).not.toBeNull());
+    const pane = screen.getByRole("group", { name: /the document/i });
+    Object.defineProperty(pane, "getBoundingClientRect", { value: () => ({ left: 0, top: 0, width: 300, height: 600 }) });
+    fireEvent.click(pane, { clientX: 280 });
+    expect(screen.getByRole("status")).toHaveTextContent(/2 of 2/i);
+    fireEvent.click(pane, { clientX: 150 });
+    expect(screen.getByRole("toolbar", { name: /reading controls/i })).toHaveAttribute("inert");
+    fireEvent.click(pane, { clientX: 150 });
+    expect(screen.getByRole("toolbar", { name: /reading controls/i })).not.toHaveAttribute("inert");
   });
 });

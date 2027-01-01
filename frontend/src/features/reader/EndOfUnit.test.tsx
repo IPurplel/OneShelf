@@ -3,7 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation } from "react-router-dom";
 
-import { EndOfUnit } from "./ReaderScreen";
+import { EndOfUnit } from "./EndOfUnit";
 import { TestProviders } from "@/test/providers";
 
 const UNIT = { id: "u1", title: "Chapter 1" } as never;
@@ -27,7 +27,7 @@ afterEach(() => vi.useRealTimers());
 describe("End of a chapter", () => {
   it("carries on to the next chapter after a short countdown when asked to", () => {
     renderEnd(true);
-    expect(screen.getByText(/next chapter in 5/i)).toBeInTheDocument();
+    expect(screen.getByText(/opens in 5/i)).toBeInTheDocument();
     for (let second = 0; second < 5; second += 1) act(() => { vi.advanceTimersByTime(1000); });
     expect(screen.getByTestId("where")).toHaveTextContent("/read/u2");
   });
@@ -37,7 +37,7 @@ describe("End of a chapter", () => {
     act(() => { screen.getByRole("button", { name: /stay here/i }).click(); });
     act(() => { vi.advanceTimersByTime(8000); });
     expect(screen.getByTestId("where")).toHaveTextContent("/");
-    expect(screen.queryByText(/next chapter in/i)).toBeNull();
+    expect(screen.queryByText(/opens in/i)).toBeNull();
   });
 
   it("waits for the reader when not asked to carry on", () => {

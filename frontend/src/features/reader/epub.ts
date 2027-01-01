@@ -223,12 +223,19 @@ function firstHeading(html: string): string | null {
   return null;
 }
 
+const ENDS_A_LINE = "p, div, li, h1, h2, h3, h4, h5, h6, blockquote, tr, br, hr, section, article, figcaption, pre, dt, dd";
+
+/** The words of a chapter, each paragraph on a line of its own. */
 export function stripTags(html: string): string {
   const document_ = new DOMParser().parseFromString(html, "text/html");
   for (const tag of ["script", "style"]) {
     for (const element of Array.from(document_.getElementsByTagName(tag))) element.remove();
   }
-  return (document_.body?.textContent ?? "").replace(/\s+/g, " ").trim();
+  // The line breaks of the file itself mean nothing; the ends of its paragraphs do.
+  const words = document_.createTreeWalker(document_.body, NodeFilter.SHOW_TEXT);
+  while (words.nextNode()) words.currentNode.nodeValue = (words.currentNode.nodeValue ?? "").replace(/\s+/g, " ");
+  for (const element of document_.body.querySelectorAll(ENDS_A_LINE)) element.after("\n");
+  return (document_.body.textContent ?? "").replace(/ *\n\s*/g, "\n").trim();
 }
 
 /** Base64 of a book's bytes, in slices small enough for String.fromCharCode's argument limit. */
