@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
-import { DIRECTION, STRINGS, type Language } from "@/i18n/strings";
+import { DIRECTION, wordsOf, type Language } from "@/i18n/strings";
 
 /** Read directly: what broke may be the very part that hands out the words. */
 function savedLanguage(): Language {
@@ -25,7 +25,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: 
   render() {
     if (!this.state.broken) return this.props.children;
     const language = savedLanguage();
-    const words = STRINGS[language];
+    const words = wordsOf(language);
     return (
       <div className="empty" role="alert" lang={language} dir={DIRECTION[language]}>
         <h1 className="empty__title">{words["error.boundary.title"]}</h1>

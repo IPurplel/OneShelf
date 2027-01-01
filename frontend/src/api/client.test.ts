@@ -1,7 +1,8 @@
 /** What every request says and hears: whose interface this is, whether OneShelf is there, and what an error means. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { STRINGS, type Language, type StringKey } from "@/i18n/strings";
+import type { Language, StringKey } from "@/i18n/strings";
+import { STRINGS } from "@/test/strings";
 import { apiErrorText } from "@/i18n/apiErrors";
 import { setAccount } from "./account";
 import { api, ApiError, apiFetch, retryAfter, writesSettled } from "./client";

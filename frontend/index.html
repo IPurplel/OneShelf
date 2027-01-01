@@ -29,6 +29,9 @@
         page.dataset.theme = theme === "light" || theme === "dark" ? theme : "system";
         const dark = page.dataset.theme === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : theme === "dark";
         page.dataset.resolvedTheme = dark ? "dark" : "light";
+        // The words of that language, together with the app. Their addresses are filled in by the build (vite.config.ts).
+        const words = {};
+        if (words[page.lang]) document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", crossOrigin: "", href: words[page.lang] }));
         // The empty page before the styles are here, and the browser's own bar.
         document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", page.dataset.resolvedTheme);
         if (dark) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#22302a");

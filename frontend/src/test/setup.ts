@@ -7,7 +7,11 @@ configure({ asyncUtilTimeout: 5000 });
 // to top on route changes, so stub it for tests.
 window.scrollTo = () => {};
 import { chapters } from "@/features/reader/chapterMemory";
+import { loadWords } from "@/i18n/strings";
 import { setViewport } from "./viewport";
+
+// Tests draw in either language at once; only main.tsx and a change of language have to wait for one.
+await Promise.all([loadWords("en"), loadWords("ar")]);
 
 // jsdom has no object URLs; the reader creates them for book resources, so give it a simple stand-in.
 if (typeof URL.createObjectURL !== "function") {

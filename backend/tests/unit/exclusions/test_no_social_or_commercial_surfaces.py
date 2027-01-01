@@ -46,7 +46,9 @@ def test_no_payment_processor_is_installed():
 
 def test_the_interface_never_offers_one_of_these_in_either_language():
     """A surface reaches a person through its words, so the strings are guarded too (§1, §2.3)."""
-    strings = (BACKEND.parent / "frontend" / "src" / "i18n" / "strings.ts").read_text(encoding="utf-8")
+    languages = sorted((BACKEND.parent / "frontend" / "src" / "i18n" / "words").glob("*.ts"))
+    assert languages, "the interface's words are not where this test looks for them"
+    strings = "\n".join(path.read_text(encoding="utf-8") for path in languages)
     # "Review" here is a person reviewing a plugin or an export before it happens — a safety step, and
     # the opposite of a product review. Social reviews, selling and broadcasting are excluded;
     # the exact private 1-10 rating title is not a social review surface.
@@ -74,7 +76,7 @@ def test_the_interface_never_offers_one_of_these_in_either_language():
 ])
 def test_interface_guard_exempts_only_the_private_rating_pair(tmp_path, monkeypatch, key, value, allowed):
     # Exercise the actual file guard so a broad rating exemption cannot silently weaken it.
-    strings = tmp_path / "frontend" / "src" / "i18n" / "strings.ts"
+    strings = tmp_path / "frontend" / "src" / "i18n" / "words" / "en.ts"
     strings.parent.mkdir(parents=True)
     strings.write_text("export const strings = " + json.dumps({key: value}), encoding="utf-8")
     monkeypatch.setattr(__name__ + ".BACKEND", tmp_path / "backend")

@@ -8,7 +8,7 @@ import { Toasts } from "@/components/Toast";
 import { del, get, mockApi, post } from "@/test/http";
 import { renderLive, renderWithProviders } from "@/test/render";
 import { capabilityWords } from "@/i18n/sourceLabels";
-import { STRINGS } from "@/i18n/strings";
+import { STRINGS } from "@/test/strings";
 import { mostlyIn, plainName, standing, type Source } from "./source";
 import { SourcesScreen } from "./SourcesScreen";
 

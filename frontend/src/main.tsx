@@ -18,13 +18,15 @@ import { registerOfflinePage } from "@/app/pwa";
 import { ThemeProvider } from "@/app/theme";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toasts } from "@/components/Toast";
-import { I18nProvider } from "@/i18n/i18n";
+import { I18nProvider, initialLanguage } from "@/i18n/i18n";
+import { loadWords } from "@/i18n/strings";
 import { moveOldKeys } from "@/lib/storage";
 
 const container = document.getElementById("root");
 if (container === null) throw new Error("missing #root");
 void registerOfflinePage();
 moveOldKeys();
+await loadWords(initialLanguage());      // asked for by index.html already
 
 createRoot(container).render(
   <StrictMode>

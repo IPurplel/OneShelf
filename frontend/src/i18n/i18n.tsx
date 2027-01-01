@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { DIRECTION, LANGUAGES, STRINGS } from "./strings";
+import { DIRECTION, LANGUAGES, loadWords, wordsOf } from "./strings";
 import type { Language, StringKey } from "./strings";
+import { toast } from "@/components/Toast";
 import { apiErrorText } from "./apiErrors";
 
 /** A counted phrase: every `<base>.other` key names one, with `.zero/.one/.two/.few/.many` beside it as needed. */
@@ -16,7 +17,7 @@ type I18n = {
   t: (key: StringKey, values?: Values) => string;
   /**
    * The form of a counted phrase this language needs for `count` (Arabic has six), with `{count}` written
-   * in the language's own digits. Falls back to `<base>.other`, then to English.
+   * in the language's own digits. Falls back to `<base>.other`.
    */
   tn: (base: PluralKey, count: number, values?: Values) => string;
   /** A number in the language's own digits. */
@@ -37,8 +38,8 @@ const fill = (template: string, values?: Values) => !values ? template : Object.
 const I18nContext = createContext<I18n | null>(null);
 const STORAGE_KEY = "oneshelf.language";
 
-function initialLanguage(preferred?: Language): Language {
-  if (preferred) return preferred;
+/** Chosen as the script in index.html chooses it. */
+export function initialLanguage(): Language {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     if (stored && (LANGUAGES as string[]).includes(stored)) return stored as Language;
@@ -49,7 +50,7 @@ function initialLanguage(preferred?: Language): Language {
 }
 
 export function I18nProvider({ children, language: preferred }: { children: ReactNode; language?: Language }) {
-  const [language, setLanguageState] = useState<Language>(() => initialLanguage(preferred));
+  const [language, setLanguageState] = useState<Language>(() => preferred ?? initialLanguage());
   const direction = DIRECTION[language];
 
   // With the words, not a frame after them: index.html has said it for the first page, this is for a change.
@@ -58,33 +59,41 @@ export function I18nProvider({ children, language: preferred }: { children: Reac
     document.documentElement.dir = direction;
   }, [language, direction]);
 
-  const setLanguage = useCallback((next: Language) => {
+  const wanted = useRef(language);
+  const setLanguage = useCallback(async (next: Language) => {
+    wanted.current = next;
+    try {
+      await loadWords(next);
+    } catch {
+      // The words could not be fetched: it stays as it is, and says why in the words it has.
+      wanted.current = language;
+      toast.error(wordsOf(language)["state.offline"]);
+      return;
+    }
+    if (wanted.current !== next) return;      // changed again while these were on their way
     setLanguageState(next);
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // A remembered language is a convenience, never a requirement.
     }
-  }, []);
+  }, [language]);
 
   const value = useMemo<I18n>(() => {
-    const t = (key: StringKey, values?: Values) =>
-      fill((STRINGS[language][key] ?? STRINGS.en[key] ?? key) as string, values);
+    const words = wordsOf(language);
+    const t = (key: StringKey, values?: Values) => fill(words[key] ?? key, values);
     const rules = new Intl.PluralRules(language);
     const numbers = new Intl.NumberFormat(language);
-    const table = STRINGS[language] as Record<string, string>;
-    const english = STRINGS.en as Record<string, string>;
+    const table = words as Record<string, string>;
     const tn = (base: PluralKey, count: number, values?: Values) => {
-      const exact = `${base}.${rules.select(count)}`;
-      const template = table[exact] ?? table[`${base}.other`] ?? english[`${base}.${new Intl.PluralRules("en").select(count)}`]
-        ?? english[`${base}.other`] ?? base;
+      const template = table[`${base}.${rules.select(count)}`] ?? table[`${base}.other`] ?? base;
       return fill(template, { count: numbers.format(count), ...values });
     };
     return {
       language,
       direction,
-      setLanguage,
-      toggleLanguage: () => setLanguage(language === "en" ? "ar" : "en"),
+      setLanguage: (next) => void setLanguage(next),
+      toggleLanguage: () => void setLanguage(language === "en" ? "ar" : "en"),
       t,
       tn,
       number: (value, options) => (options ? new Intl.NumberFormat(language, options) : numbers).format(value),
