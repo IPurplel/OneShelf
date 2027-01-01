@@ -57,7 +57,7 @@ export function NetworksPanel() {
         <>
           {data.network.gateway_warning && <Notice kind="problem">{t("remote.gateway", { address: isolate(data.network.gateway_warning.address) })}</Notice>}
           <p>{t(`settings.advanced.access.${data.access}`)}{trusted.length === 0 && <> {t("settings.advanced.networksOff")}</>}</p>
-          {found.length > 0 && <Notice action={<Button busy={busy} onClick={() => void save([...trusted, ...found].join("\n"))}>{t("settings.advanced.networksAdd")}</Button>}>{t("settings.advanced.networksFound")}</Notice>}
+          {found.length > 0 && <Notice action={<Button variant="primary" busy={busy} onClick={() => void save([...trusted, ...found].join("\n"))}>{t("settings.advanced.networksAdd")}</Button>}>{t("settings.advanced.networksFound")}</Notice>}
           <Advanced label={t("first.access.networks")}>
             <form className="stack" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(written); }}>
               <Field label={t("first.access.networks")} hint={t("first.access.networksHint")} problem={problem}>

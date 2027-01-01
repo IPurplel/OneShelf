@@ -17,7 +17,8 @@
 .panel__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 /* At the end of a page of questions: the main button last, where the dialogs have it. */
 .panel__actions--last { align-items: center; justify-content: flex-end; }
-.panel__actions--last > p { flex: 1 1 220px; color: var(--muted); }
+.panel__actions--last > p { flex: 1 1 100%; color: var(--muted); }
+@media (min-width: 600px) { .panel__actions--last > p { flex-basis: 220px; } }
 
 /* One of a few. A line breaks only where not even the single words fit side by side. */
 .choice { min-inline-size: 0; }

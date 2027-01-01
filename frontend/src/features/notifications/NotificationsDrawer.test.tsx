@@ -75,8 +75,8 @@ describe("Notifications", () => {
     open([{ ...ITEMS.notifications[0]!, seen: true, needs_attention: true }, { ...ITEMS.notifications[1]!, needs_attention: false }], 1);
     renderWithProviders(<NotificationsDrawer onClose={() => {}} />);
     const rows = await screen.findAllByRole("listitem");
-    expect(within(rows[0]!).getByText("Needs you")).toBeInTheDocument();
-    expect(within(rows[1]!).queryByText("Needs you")).toBeNull();
+    expect(within(rows[0]!).getByText("Needs attention")).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText("Needs attention")).toBeNull();
   });
 
   describe("about a password that a manager set", () => {

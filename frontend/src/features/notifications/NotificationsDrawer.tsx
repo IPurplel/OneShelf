@@ -126,7 +126,7 @@ function Note({ item, isNew, onClose, onAct }: { item: Notification; isNew: bool
       <p className="notes__title" dir="auto">{words.title}</p>
       {words.line !== null && <p className="notes__line" dir="auto">{words.line}</p>}
       {words.more && <p className="notes__line" dir="auto">{words.more}</p>}
-      <p className="notes__when">{(item.needs_attention || isHeld(item)) && <span className="notes__needs">{t("notify.needsYou")}</span>}{since(item.updated_at)}{!open && <span className="notes__solved">{t("notify.solved")}</span>}</p>
+      <p className="notes__when">{item.needs_attention && <span className="notes__needs">{t("notify.attention")}</span>}{since(item.updated_at)}{!open && <span className="notes__solved">{t("notify.solved")}</span>}</p>
       {(payload.work_id || retry || tend || isHeld(item)) && (
         <div className="notes__actions">
           {retry && <Button busy={busy} onClick={() => void again()}>{t("downloads.retry")}</Button>}
