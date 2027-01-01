@@ -29,7 +29,8 @@ export function ModalSurface({ title, className, children, onClose, describedBy,
     const dialog = panel.current!;
     const opener = document.activeElement;
     dialog.showModal();
-    (initialFocus?.current ?? dialog).focus();
+    // `autoFocus` came too early for a field in here: what is not open yet cannot hold the focus.
+    (initialFocus?.current ?? dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog).focus();
     return () => {
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();

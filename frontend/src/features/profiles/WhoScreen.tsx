@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { api, retryAfter } from "@/api/client";
 import type { Account } from "@/api/types";
-import { AccountBook } from "@/components/AccountBook";
+import { AccountBook, NewAccountBook } from "@/components/AccountBook";
+import { Brand } from "@/components/Brand";
 import { Button } from "@/components/Button";
 import { PasswordField } from "@/components/Field";
 import { Ledge } from "@/components/Ledge";
@@ -10,9 +11,14 @@ import { Notice } from "@/components/Notice";
 import { Switch } from "@/components/Switch";
 import { useI18n } from "@/i18n/i18n";
 import { useCountdown } from "@/lib/useCountdown";
+import "./profiles.css";
+
+const NewAccount = lazy(() => import("./NewAccount").then((m) => ({ default: m.NewAccount })));
 
 /** "Who is reading?": everybody's book on one shelf. An account without a password opens at once. */
-export function WhoScreen({ accounts, onChosen }: { accounts: readonly Account[]; onChosen: () => void }) {
+export function WhoScreen({ accounts, canCreate, managerPasswordRequired, onChosen }: {
+  accounts: readonly Account[]; canCreate: boolean; managerPasswordRequired: boolean; onChosen: () => void;
+}) {
   const { t, errorText, number } = useI18n();
   const [chosen, setChosen] = useState<Account | null>(accounts.length === 1 ? accounts[0]! : null);
   const [password, setPassword] = useState("");
@@ -20,6 +26,8 @@ export function WhoScreen({ accounts, onChosen }: { accounts: readonly Account[]
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [wait, startWait] = useCountdown();
+  const [joining, setJoining] = useState(false);
+  const nameOf = (account: Account) => account.name || t("account.unnamed");
 
   const enter = async (account: Account) => {
     setBusy(true);
@@ -42,19 +50,39 @@ export function WhoScreen({ accounts, onChosen }: { accounts: readonly Account[]
     if (!account.is_protected) void enter(account);
   };
 
+  if (joining) {
+    return (
+      <main className="who who--form">
+        <p className="brand"><Brand /></p>
+        <Suspense fallback={null}>
+          <NewAccount accounts={accounts} managerPasswordRequired={managerPasswordRequired} onBack={() => setJoining(false)} onMade={onChosen} />
+        </Suspense>
+      </main>
+    );
+  }
   return (
     <main className="who">
+      <p className="brand"><Brand /></p>
       <h1 className="who__title">{t("who.title")}</h1>
       <ul className="who__shelf" role="list">
         {accounts.map((account) => (
           <li key={account.id}>
-            <button type="button" className="who__person" aria-pressed={chosen?.id === account.id} disabled={busy} onClick={() => choose(account)}>
+            <button type="button" className="who__person" title={nameOf(account)} aria-pressed={chosen?.id === account.id} disabled={busy} onClick={() => choose(account)}>
               <AccountBook icon={account.icon} color={account.color} size="standing" chosen={chosen?.id === account.id} locked={account.is_protected} />
               <Ledge read={chosen?.id === account.id ? 1 : 0} />
-              <bdi className="who__name">{account.name}</bdi>
+              <bdi className="who__name">{nameOf(account)}</bdi>
             </button>
           </li>
         ))}
+        {canCreate && (
+          <li>
+            <button type="button" className="who__person" disabled={busy} onClick={() => { setProblem(null); setJoining(true); }}>
+              <NewAccountBook />
+              <Ledge />
+              <span className="who__name who__name--new">{t("account.new.title")}</span>
+            </button>
+          </li>
+        )}
       </ul>
       {problem !== null && !chosen?.is_protected && <Notice kind="problem">{problem}</Notice>}
       {chosen?.is_protected && (
@@ -62,8 +90,8 @@ export function WhoScreen({ accounts, onChosen }: { accounts: readonly Account[]
         <form key={chosen.id} className="who__enter" onSubmit={(event) => { event.preventDefault(); if (!busy && wait === 0) void enter(chosen); }}>
           <div className="who__form">
             {/* Lets a password manager keep one password for each person. */}
-            <input type="text" name="username" autoComplete="username" value={chosen.name} readOnly hidden />
-            <PasswordField label={t("who.passwordOf", { name: chosen.name })} autoComplete="current-password" autoFocus required
+            <input type="text" name="username" autoComplete="username" value={nameOf(chosen)} readOnly hidden />
+            <PasswordField label={t("who.passwordOf", { name: nameOf(chosen) })} autoComplete="current-password" autoFocus required
                            value={password} onChange={setPassword} problem={problem} />
             {/* What was typed stays; only the button waits. */}
             <Button type="submit" variant="primary" busy={busy || wait > 0}>
@@ -74,6 +102,7 @@ export function WhoScreen({ accounts, onChosen }: { accounts: readonly Account[]
           <p className="who__hint">{t("who.forgot")}</p>
         </form>
       )}
+      {!canCreate && chosen === null && <p className="who__hint">{t("account.new.closed")}</p>}
     </main>
   );
 }

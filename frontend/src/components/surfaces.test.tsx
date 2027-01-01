@@ -13,6 +13,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { Dialog } from "./Dialog";
 import { Empty } from "./Empty";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { PasswordField } from "./Field";
 import { Ledge } from "./Ledge";
 import { MenuButton } from "./Menu";
 import { Notice } from "./Notice";
@@ -196,4 +197,11 @@ it("Sheet lets the keys scroll long words, and adds no stop where there is somet
   expect(screen.getByText("long words")).toHaveAttribute("tabindex", "0");
   expect(screen.getByRole("button", { name: "One" }).parentElement).not.toHaveAttribute("tabindex");
   long.mockRestore();
+});
+
+describe("a field that starts the work in a dialog", () => {
+  it("has the focus once the dialog is open", () => {
+    render(<I18nProvider language="en"><Dialog title="Password" onClose={() => {}}><PasswordField label="New password" autoComplete="new-password" autoFocus value="" onChange={() => {}} /></Dialog></I18nProvider>);
+    expect(screen.getByLabelText("New password")).toHaveFocus();
+  });
 });

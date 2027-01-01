@@ -32,7 +32,7 @@ type Input = Omit<ComponentProps<"input">, "onChange" | "value" | "className"> &
 export function TextField({ label, hint, problem, onChange, ...rest }: Words & Input) {
   return (
     <Field label={label} hint={hint} problem={problem}>
-      {(wiring) => <input type="text" dir="auto" placeholder=" " {...rest} {...wiring} className="field" onChange={(event) => onChange(event.target.value)} />}
+      {(wiring) => <input type="text" dir="auto" placeholder=" " data-autofocus={rest.autoFocus || undefined} {...rest} {...wiring} className="field" onChange={(event) => onChange(event.target.value)} />}
     </Field>
   );
 }
@@ -47,7 +47,7 @@ export function PasswordField({ label, hint, problem, onChange, autoComplete, ..
     <Field label={label} hint={hint} problem={problem}>
       {(wiring) => (
         <span className="formfield__box formfield__box--end">
-          <input {...rest} {...wiring} type={shown ? "text" : "password"} className="field" autoComplete={autoComplete}
+          <input data-autofocus={rest.autoFocus || undefined} {...rest} {...wiring} type={shown ? "text" : "password"} className="field" autoComplete={autoComplete}
                  autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => onChange(event.target.value)} />
           <IconButton icon={shown ? "eyeOff" : "eye"} label={t(shown ? "field.hidePassword" : "field.showPassword")}
                       onClick={() => setShown(!shown)} />

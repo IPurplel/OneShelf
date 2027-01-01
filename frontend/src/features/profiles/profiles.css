@@ -1,0 +1,58 @@
+/* Who is reading? */
+.who { min-block-size: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: var(--space-5); padding: var(--space-5) var(--space-4); text-align: center; }
+.who__title { font-size: var(--text-xxl); }
+.who__shelf { display: flex; flex-wrap: wrap; justify-content: center; max-inline-size: 1040px; row-gap: var(--space-5); }
+/* Each person brings their own piece of board, so the shelf is whole however many lines it takes. */
+.who__person { display: grid; grid-template-rows: 206px var(--ledge-size) auto; align-items: end; justify-items: center; inline-size: 168px; min-inline-size: 0; border-radius: var(--radius-cover); text-align: center; }
+.who__person > .ledge { inline-size: 100%; }
+.who__person > .ledge > .ledge__read { inset-inline: 18px; inline-size: auto; }
+.who__name { align-self: start; max-inline-size: min(148px, 100%); margin-block: 10px 4px; font-weight: 500; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.who__enter { display: grid; gap: var(--space-2); inline-size: min(440px, 100%); text-align: start; }
+.who__form { display: flex; align-items: start; gap: 10px; }
+.who__form > .formfield { flex: 1; }
+/* Level with the field, under its label. */
+.who__form > .button { margin-block-start: 30px; }
+.who__form .field, .who__form .button { min-block-size: 52px; }
+.who__hint { color: var(--muted); font-size: var(--text-s); }
+@media (max-width: 599px) {
+  .who__person { grid-template-rows: 150px var(--ledge-size) auto; inline-size: min(112px, calc((100vw - 32px) / 3)); }
+  .who__person > .accountbook { inline-size: min(96px, 100% - 14px); }
+  .who__person > .ledge > .ledge__read { inset-inline: 8px; }
+  .who__name { max-inline-size: calc(100% - 8px); }
+}
+.who > .brand { color: var(--ink); cursor: default; }
+.who__name--new { color: var(--muted); }
+
+/* Making an account, here or in a dialog: the book on its ledge, and beside it what makes it yours. */
+.who--form { align-content: start; gap: var(--space-4); padding-block: max(var(--space-5), 6vh) var(--space-6); }
+.who__new { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); inline-size: min(100%, 720px); text-align: start; }
+.who__new > .who__title, .who__why { text-align: center; }
+.who__why { color: var(--muted); max-inline-size: 60ch; margin-inline: auto; }
+.accountform { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); min-inline-size: 0; }
+.who__new > .accountform { padding: var(--space-5); border-radius: var(--radius-panel); background: var(--surface); }
+.accountform__book { display: grid; justify-items: center; align-content: start; min-inline-size: 0; text-align: center; }
+.accountform__book > .ledge { inline-size: 100%; }
+.accountform__name { max-inline-size: 100%; padding-block-start: 10px; font-weight: 500; overflow-wrap: anywhere; }
+.accountform__fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-inline-size: 0; }
+.accountform__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+@media (min-width: 600px) { .accountform { grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-5); } .accountform__book { padding-block-start: var(--space-5); } }
+@media (max-width: 599px) { .who__title { font-size: var(--text-xl); } .who__new > .accountform { padding: var(--space-4); } }
+
+.picks { display: flex; flex-wrap: wrap; gap: var(--space-2); min-inline-size: 0; }
+.picks > legend { margin-block-end: 6px; font-weight: 500; }
+.picks__one { position: relative; display: grid; place-items: center; inline-size: var(--target); block-size: var(--target); border-radius: var(--radius-control); color: var(--muted); cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); }
+.picks__one > input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.picks__one:has(:checked) { color: var(--pine); background: var(--pine-soft); box-shadow: inset 0 0 0 2px var(--pine); }
+.picks__one:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.picks__one--colour, .picks__one--colour:has(:checked) { background: var(--book); color: #fff; box-shadow: none; }
+[data-resolved-theme="dark"] .picks__one--colour { box-shadow: 0 0 0 1px rgb(255 255 255 / 28%); }
+
+/* Lists of people and of their devices. */
+.people__row { display: flex; align-items: center; gap: var(--space-4); min-block-size: 64px; padding-block: var(--space-2); }
+.people__row + .people__row { border-block-start: 1px solid var(--line); }
+.people__who { flex: 1; display: grid; min-inline-size: 0; }
+.people__name { font-weight: 500; overflow-wrap: anywhere; }
+.people__note { color: var(--muted); font-size: var(--text-s); }
+.lost { display: grid; gap: var(--space-1); padding-inline-start: 20px; list-style: disc; }
+@media (max-width: 599px) { .picks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); } .picks__one { inline-size: 100%; } }
