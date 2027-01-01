@@ -118,7 +118,7 @@ describe("Book Reader (EPUB)", () => {
     renderWithProviders(<BookReader {...ONLY} unitId="u9" format="epub" workId="w1" trackId="t-ar" />, { language: "ar" });
     expect(await screen.findByRole("alert")).toHaveTextContent("لا يحتوي هذا الكتاب على فصول قابلة للقراءة");
     expect(screen.queryByText(/1 of 0|1 من 0/)).toBeNull();
-    expect(screen.getByRole("link", { name: /العودة إلى العمل/i }))
+    expect(screen.getByRole("link", { name: /العودة إلى صفحة التفاصيل/i }))
       .toHaveAttribute("href", "/works/w1?track=t-ar");
     expect(screen.getByRole("button", { name: /أعد المحاولة/i })).toBeInTheDocument();
   });
@@ -133,7 +133,7 @@ describe("Book Reader (EPUB)", () => {
     stubFile(strToU8("not a zip"), "application/epub+zip");
     renderWithProviders(<BookReader {...ONLY} unitId="u9" format="epub" workId="w1" />, { language: "ar" });
     expect(await screen.findByRole("alert")).toHaveTextContent("تعذّر فتح ملف EPUB");
-    expect(screen.getByRole("link", { name: /العودة إلى العمل/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /العودة إلى صفحة التفاصيل/i })).toBeInTheDocument();
   });
 
   it("still opens a valid one-chapter EPUB", async () => {
@@ -246,15 +246,15 @@ describe("Book Reader (EPUB)", () => {
     await screen.findByTitle(/book content/i);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/1 of 2/i));
 
-    await user.click(screen.getByRole("button", { name: /highlight/i }));
-    const panel = await screen.findByRole("dialog", { name: /highlight/i });
+    await user.click(screen.getByRole("button", { name: /^quote$/i }));
+    const panel = await screen.findByRole("dialog", { name: /^quote$/i });
     // The pane holds the chapter as text the app itself extracted — never the document's own markup.
     const passage = await within(panel).findByText(/the quiet begins/i);
     expect(passage.querySelector("script")).toBeNull();
 
     const start = passage.textContent!.indexOf("quiet");
     selectWithin(passage, start, start + "quiet".length);
-    await user.click(within(panel).getByRole("button", { name: /keep this highlight/i }));
+    await user.click(within(panel).getByRole("button", { name: /keep this quote/i }));
 
     const made = calls.find((c) => c.url.endsWith("/highlights") && c.method === "POST");
     expect(made?.body).toMatchObject({ text: "quiet",
@@ -267,12 +267,12 @@ describe("Book Reader (EPUB)", () => {
     const user = userEvent.setup();
     renderWithProviders(<BookReader {...ONLY} unitId="u9" format="epub" workId="w1" />);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("1 of 2"));
-    await user.click(screen.getByRole("button", { name: /highlight/i }));
-    const panel = await screen.findByRole("dialog", { name: /highlight/i });
+    await user.click(screen.getByRole("button", { name: /^quote$/i }));
+    const panel = await screen.findByRole("dialog", { name: /^quote$/i });
     const passage = await within(panel).findByText(/the quiet begins/i);
     const start = passage.textContent!.indexOf("quiet");
     selectWithin(passage, start, start + 5);
-    await user.click(within(panel).getByRole("button", { name: /keep this highlight/i }));
+    await user.click(within(panel).getByRole("button", { name: /keep this quote/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not save.*marks unavailable/i);
     failures.highlights = false;
     await user.click(screen.getByRole("button", { name: /retry saving mark/i }));
@@ -290,9 +290,9 @@ describe("Book Reader (EPUB)", () => {
     await screen.findByTitle(/book content/i);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/1 of 2/i));
 
-    await user.click(screen.getByRole("button", { name: /highlight/i }));
-    const panel = await screen.findByRole("dialog", { name: /highlight/i });
-    await user.click(within(panel).getByRole("button", { name: /keep this highlight/i }));
+    await user.click(screen.getByRole("button", { name: /^quote$/i }));
+    const panel = await screen.findByRole("dialog", { name: /^quote$/i });
+    await user.click(within(panel).getByRole("button", { name: /keep this quote/i }));
 
     expect(within(panel).getByRole("alert")).toHaveTextContent(/select the words/i);
     expect(calls.some((c) => c.url.endsWith("/highlights") && c.method === "POST")).toBe(false);

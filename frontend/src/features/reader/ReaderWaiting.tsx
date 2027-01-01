@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 
-import { Button, LinkButton } from "@/components/Button";
+import { useOnReturn, useReachable } from "@/api/connection";
+import { Button } from "@/components/Button";
 import { Empty } from "@/components/Empty";
 import { useI18n } from "@/i18n/i18n";
+import { BackToWork } from "./BackToWork";
 import { TopBar } from "./ReaderBars";
 
 /** The place of a page that is on its way: as tall as the screen, so nothing moves when the page takes it. */
@@ -37,14 +39,16 @@ export function ReaderSays({ title, unit, back, onLeave, children }: {
 
 type Failure = { back: string; onLeave?: () => void; message: string; retry: () => void };
 
-/** It could not be opened: why, trying again, and the way back to the work. */
+/** It could not be opened: why, trying again, and the way back. Without a connection it tries by itself once there is one. */
 export function Failed({ message, retry, back, onLeave }: Failure) {
   const { t } = useI18n();
+  const reachable = useReachable();
+  useOnReturn(retry);
   return <div role="alert">
-    <Empty title={t("read.failed")} action={<>
+    <Empty title={t(reachable ? "read.failed" : "read.noConnection")} action={<>
       <Button variant="primary" onClick={retry}>{t("reader.retry")}</Button>
-      <LinkButton variant="ghost" to={back} onClick={onLeave}>{t("reader.backToWork")}</LinkButton>
-    </>}>{message === "offline" ? t("state.offline") : message}</Empty>
+      <BackToWork to={back} onLeave={onLeave} />
+    </>}>{!reachable ? t("read.noConnection.help") : message === "offline" ? t("state.offline") : message}</Empty>
   </div>;
 }
 

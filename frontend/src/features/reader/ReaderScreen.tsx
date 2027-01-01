@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
+import { connection, useOnReturn, useReachable } from "@/api/connection";
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
 import type { WorkDetails } from "@/api/types";
@@ -8,13 +9,14 @@ import { useI18n } from "@/i18n/i18n";
 import { personal } from "@/lib/storage";
 import { languageName } from "@/i18n/language";
 import { MOBILE_QUERY, useMediaQuery } from "@/app/useMediaQuery";
-import { Button, IconButton, LinkButton } from "@/components/Button";
+import { Button, IconButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
 import { Menu, type MenuEntry } from "@/components/Menu";
 import { toast } from "@/components/Toast";
 import { useChapterName } from "@/features/work/chapterName";
 import { sourceLabel } from "@/features/work/tracks";
 import { useBulkDownload } from "@/features/work/useBulkDownload";
+import { BackToWork } from "./BackToWork";
 import { ChaptersSheet } from "./ChaptersSheet";
 import { EndOfUnit } from "./EndOfUnit";
 import { neighbours } from "./neighbours";
@@ -64,6 +66,8 @@ const remembered = (unitId: string) => ({
 });
 
 const IDLE_MS = 3000;
+/** A tap this soon after the bars went, where one of them was, was meant for the bar. */
+const LATE_MS = 800;
 const ZOOM_STEP = 1.25;
 const ZOOM_MIN = 1;
 const ZOOM_MAX = 4;
@@ -74,6 +78,7 @@ const HINT_KEY = "reader.hint.centre";
 const ZONES_HINT_KEY = "reader.hint.zones";
 /** The mouse calls the bars from the edges they come from, so that it can rest on the page. */
 const EDGE = 110;
+const atEdge = (y: number) => y < EDGE || y > window.innerHeight - EDGE;
 /** How much of the screen a key scrolls in a strip, where a page can be taller than the screen. */
 const LINE = 0.2, SCREENFUL = 0.85;
 
@@ -179,6 +184,8 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const root = useRef<HTMLDivElement | null>(null);
   /** Going from control to control with Tab, until another key or a press says otherwise. */
   const tabbing = useRef(false);
+  const hand = useHand();
+  const barsWent = useRef(0);
   const stage = useRef<HTMLDivElement | null>(null);
   const touch = useRef<{ x: number; y: number; spread: number | null } | null>(null);
   const { record, flush, stored, settled } = useProgress(id, remembered);
@@ -249,17 +256,20 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
     }
     if (!controlsVisible) return;
     let timer: ReturnType<typeof setTimeout>;
-    const rest = () => {
+    const rest = (wait: number) => {
       timer = setTimeout(() => {
-        // Not from under the key or the mouse that stands on them.
-        if (inUse(root.current, tabbing.current)) { rest(); return; }
+        // Not from under the key, the mouse or the finger that is at them: their time begins after the last touch.
+        if (hand.near() || (tabbing.current && document.activeElement?.closest(".reader__bar"))) { rest(IDLE_MS); return; }
+        const left = hand.lastAt() + IDLE_MS - Date.now();
+        if (left > 0) { rest(left); return; }
+        barsWent.current = Date.now();
         setControlsVisible(false);
         setSummoned(false);
-      }, IDLE_MS);
+      }, wait);
     };
-    rest();
+    rest(IDLE_MS);
     return () => clearTimeout(timer);
-  }, [panel, more, controlsVisible, index, settings.controls, summoned]);
+  }, [panel, more, controlsVisible, index, settings.controls, summoned, hand]);
 
   /**
    * One reader serves every unit, so what belongs to a unit leaves with it.
@@ -366,8 +376,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
 
   // Interaction reveals the controls in Smart; in Minimal it does not, which is the whole point.
   const show = useCallback((event: React.MouseEvent) => {
-    const near = event.clientY < EDGE || event.clientY > window.innerHeight - EDGE;
-    if (near && settings.controls !== "minimal") setControlsVisible(true);
+    if (atEdge(event.clientY) && settings.controls !== "minimal") setControlsVisible(true);
   }, [settings.controls]);
 
   const summon = useCallback(() => {
@@ -428,10 +437,11 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
    */
   const onStageClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (zoom > 1 || onControl(event.target)) return;
+    if (!controlsVisible && atEdge(event.clientY) && Date.now() - barsWent.current < LATE_MS) { summon(); return; }
     const side = settings.mode === "long_strip" ? "middle" : thirdOf(event);
     if (side === "middle") { toggleBars(); return; }
     step((along === "rtl" ? side === "left" : side === "right") ? 1 : -1);
-  }, [zoom, settings.mode, along, step, toggleBars]);
+  }, [zoom, settings.mode, along, step, toggleBars, controlsVisible, summon]);
 
   // The thirds are invisible, so a finger is told about them once, the first time there is a page to turn with them.
   const readable = loaded.size > 0 && failed.size === 0;
@@ -773,7 +783,19 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
     // One estimate for the pages not seen yet, updated only when it is materially wrong.
     if (Math.abs(height - latest.current.pageHeight) > 24) setPageHeight(height);
   }, [id]);
-  const onBroken = useCallback((page: number) => setFailed((set) => new Set(set).add(page)), []);
+  const onBroken = useCallback((page: number) => {
+    setFailed((set) => new Set(set).add(page));
+    // A picture does not say why it failed: if OneShelf itself is away, the page waits for it.
+    connection.failed();
+  }, []);
+  const tryAgain = useCallback((which: Iterable<number>) => {
+    const again = [...which];
+    if (again.length === 0) return;
+    setPageRetries((retries) => new Map([...retries, ...again.map((page) => [page, (retries.get(page) ?? 0) + 1] as const)]));
+    setFailed((set) => new Set([...set].filter((page) => !again.includes(page))));
+  }, []);
+  const reachable = useReachable();
+  useOnReturn(() => tryAgain(failed));
 
   const broken = unit !== null && !unit.downloaded && unit.integrity !== "none";
   const place = Math.min(index + 1, pages.length);
@@ -830,7 +852,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
         </div>}
         {heldPages !== null && pages.length === 0 && <div className="reader__say" role="alert">
           <Empty title={t("reader.emptyPages")}
-                 action={<LinkButton variant="primary" to={workLink(work, track)} onClick={leave}>{t("reader.backToWork")}</LinkButton>} />
+                 action={<BackToWork primary to={workLink(work, track)} onLeave={leave} />} />
         </div>}
         {before > 0 && (
           <div className="reader__spacer" data-spacer="before" data-pages={before} aria-hidden="true"
@@ -840,21 +862,14 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
           skipped.has(page.index) ? (
             <div key={`${id}:${page.index}`} className="reader__skipped" aria-hidden="true" />
           ) : failed.has(page.index) ? (
-            <div key={`${id}:${page.index}`} className="reader__failed" role="group" aria-label={t("reader.pageFailed")}>
-              <h2 className="reader__failedTitle">{t("reader.pageFailed")}</h2>
-              <p>{t("read.page.help")}</p>
-              {repairProblem !== null && <p className="reader__failedAgain" role="alert">{repairProblem}</p>}
+            <div key={`${id}:${page.index}`} className="reader__failed" role="group" aria-label={t(reachable ? "reader.pageFailed" : "read.noConnection")}>
+              <h2 className="reader__failedTitle">{t(reachable ? "reader.pageFailed" : "read.noConnection")}</h2>
+              <p>{t(reachable ? "read.page.help" : "read.noConnection.page")}</p>
+              {reachable && repairProblem !== null && <p className="reader__failedAgain" role="alert">{repairProblem}</p>}
               <div className="reader__failedActions">
-                <Button variant="primary" onClick={() => {
-                  setPageRetries((retries) => new Map(retries).set(page.index, (retries.get(page.index) ?? 0) + 1));
-                  setFailed((set) => {
-                    const copy = new Set(set);
-                    copy.delete(page.index);
-                    return copy;
-                  });
-                }}>{t("reader.retry")}</Button>
+                <Button variant="primary" onClick={() => tryAgain([page.index])}>{t("reader.retry")}</Button>
                 {/* Repair is the same download again, through the normal validated commit (§16.5). */}
-                {canDownload && <Button busy={repairing} disabled={unit?.integrity === "none"}
+                {reachable && canDownload && <Button busy={repairing} disabled={unit?.integrity === "none"}
                         onClick={() => {
                           setRepairing(true);
                           setRepairProblem(null);
@@ -939,11 +954,36 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   );
 }
 
-/** Whether someone is at the bars, with the keys or with the mouse: then they stay. */
-function inUse(reader: HTMLElement | null, tabbing: boolean): boolean {
-  if (reader === null) return false;
-  if (tabbing && document.activeElement?.closest(".reader__bar")) return true;
-  return !coarsePointer() && reader.querySelector(".reader__bar:hover") !== null;
+/** Whether the mouse or a finger is at the bars, and when one last was, or touched the screen anywhere. */
+function useHand() {
+  const at = useRef<number | null>(null);
+  const last = useRef(0);
+  const hand = useMemo(() => ({ near: () => at.current !== null && atEdge(at.current), lastAt: () => last.current }), []);
+  useEffect(() => {
+    const moves = (event: PointerEvent) => {
+      if (hand.near()) last.current = Date.now();
+      at.current = event.clientY;
+    };
+    const touches = (event: PointerEvent) => { at.current = event.clientY; last.current = Date.now(); };
+    const lifts = (event: PointerEvent) => {
+      last.current = Date.now();
+      if (event.pointerType !== "mouse") at.current = null;
+    };
+    const leaves = () => { at.current = null; };
+    window.addEventListener("pointermove", moves);
+    window.addEventListener("pointerdown", touches);
+    window.addEventListener("pointerup", lifts);
+    window.addEventListener("pointercancel", lifts);
+    document.documentElement.addEventListener("pointerleave", leaves);
+    return () => {
+      window.removeEventListener("pointermove", moves);
+      window.removeEventListener("pointerdown", touches);
+      window.removeEventListener("pointerup", lifts);
+      window.removeEventListener("pointercancel", lifts);
+      document.documentElement.removeEventListener("pointerleave", leaves);
+    };
+  }, [hand]);
+  return hand;
 }
 
 /** A phone that cannot show a page over the whole screen is not offered it. */

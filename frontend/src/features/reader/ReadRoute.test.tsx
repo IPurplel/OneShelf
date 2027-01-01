@@ -9,7 +9,7 @@ vi.mock('./BookReader', () => ({ BookReader: ({ format, unitId }: { format: stri
 vi.mock('./ReaderScreen', () => ({ ReaderScreen: () => <p>page reader</p> }));
 afterEach(() => vi.unstubAllGlobals());
 const context = { work_id: 'w', track_id: 'second', formats: ['pdf', 'epub'] };
-const details = { work: { id: 'w' }, follow: { following: false, language: null }, units: [{ id: 'u', formats: ['pdf', 'epub'] }] };
+const details = { work: { id: 'w', content_type: 'book' }, follow: { following: false, language: null }, units: [{ id: 'u', formats: ['pdf', 'epub'] }] };
 it('opens the downloaded PDF requested by its link even when EPUB is listed first', async () => {
   mockApi([get('/api/reader/units/u/context', context), get('/api/works/w', details)]);
   open('/read/u?work=w&track=second&format=pdf');
@@ -95,7 +95,7 @@ describe('a book from a download-only source', () => {
     live();
     expect(await screen.findByRole('button', { name: 'Download to read' })).toBeInTheDocument();
     expect(screen.queryByText('page reader')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to the work' })).toHaveAttribute('href', '/works/w?track=second');
+    expect(screen.getByRole('link', { name: 'Back to the book' })).toHaveAttribute('href', '/works/w?track=second');
   });
   it('does not offer a new download for an archived source edition', async () => {
     const archived = { ...details, tracks: [{ id: 'second', kind: 'source', listing_id: null,
@@ -104,7 +104,7 @@ describe('a book from a download-only source', () => {
     live();
     expect(await screen.findByRole('alert')).toHaveTextContent(/No longer at its source/i);
     expect(screen.queryByRole('button', { name: 'Download to read' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Back to the work' })).toHaveAttribute('href', '/works/w?track=second');
+    expect(screen.getByRole('link', { name: 'Back to the book' })).toHaveAttribute('href', '/works/w?track=second');
   });
   it('downloads on request and opens the Book Reader once the file is there', async () => {
     const contextRoute = get('/api/reader/units/u/context', needsFile);

@@ -85,7 +85,7 @@ describe("Sequential Reader", () => {
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" trackId="t1" />, { language });
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(language === "en" ? /no pages/i : /صفحات/);
-    expect(screen.getByRole("link", { name: language === "en" ? "Back to the work" : "العودة إلى العمل" }))
+    expect(screen.getByRole("link", { name: language === "en" ? "Back to its page" : "العودة إلى صفحة التفاصيل" }))
       .toHaveAttribute("href", "/works/w1?track=t1");
     expect(screen.queryByText(/1\s*\/\s*0/)).toBeNull();
     expect(calls.some((call) => /\/pages\/\d+/.test(call.url))).toBe(false);
@@ -213,6 +213,7 @@ describe("Sequential Reader", () => {
     expect(screen.getByRole("toolbar", { name: /reading controls/i })).toBeVisible();   // a panel is open
 
     await user.keyboard("{Escape}");
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { clientY: 400 })); });   // the mouse leaves the button it pressed
     act(() => { vi.advanceTimersByTime(4000); });
     expect(screen.getByRole("toolbar", { name: /reading controls/i })).toHaveAttribute("data-hidden", "true");
   });

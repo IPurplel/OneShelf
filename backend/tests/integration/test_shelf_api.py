@@ -513,3 +513,16 @@ def test_every_highlight_gathers_on_one_quotes_page(api):
     assert quotes[1]["id"] == first["id"] and quotes[1]["colour"] == "green"
     assert quotes[1]["work_id"] == work["work_id"] and quotes[1]["work_title"] == "The Irregular Chronicle"
     assert quotes[1]["unit_id"] == units[0]["id"] and "cover_url" in quotes[1]
+    assert quotes[1]["unit_title"] == units[0]["title"]
+
+
+def test_a_quote_from_a_book_that_is_one_file_names_the_book_alone(api):
+    client, _, _ = api
+    work = bind(client, "irregular", "The Irregular Chronicle")
+    client.post(f"/api/tracks/{work['track_id']}/catalog/refresh")
+    unit = client.get(f"/api/works/{work['work_id']}", params={"track_id": work["track_id"]}).json()["units"][0]
+    client.app.state.services.conn.execute("DELETE FROM reading_units WHERE track_id = ? AND id <> ?",
+                                           (work["track_id"], unit["id"]))
+    client.post(f"/api/reader/units/{unit['id']}/highlights", json={"locator": {"chapter": 0}, "text": "The quiet begins."})
+    [quote] = client.get("/api/highlights").json()["highlights"]
+    assert quote["unit_title"] is None and quote["work_title"] == "The Irregular Chronicle"

@@ -2,10 +2,11 @@ import { useState } from "react";
 
 import { api } from "@/api/client";
 import { useLive } from "@/app/live";
-import { Button, LinkButton } from "@/components/Button";
+import { Button } from "@/components/Button";
 import { Empty } from "@/components/Empty";
 import { Notice } from "@/components/Notice";
 import { useI18n } from "@/i18n/i18n";
+import { BackToWork } from "./BackToWork";
 import { workLink } from "./links";
 import { ReaderSays } from "./ReaderWaiting";
 
@@ -54,7 +55,7 @@ export function DownloadToRead({ title, unitId, workId, trackId, download, onCha
           : <Button variant="primary" large icon="downloads" busy={starting} onClick={() => void start()}>
               {t(failed ? "reader.download.retry" : "reader.download.action")}
             </Button>}
-        <LinkButton variant="ghost" to={back}>{t("reader.backToWork")}</LinkButton>
+        <BackToWork to={back} />
       </>}>{t("reader.download.body")}</Empty>
     </ReaderSays>
   );

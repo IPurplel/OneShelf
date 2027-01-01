@@ -105,7 +105,7 @@ describe("Book Reader (PDF)", () => {
     const user = userEvent.setup();
     renderWithProviders(<BookReader {...ONLY} unitId="u9" format="pdf" workId="w1" trackId="t1" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("PDF unavailable");
-    expect(screen.getByRole("link", { name: /back to the work/i })).toHaveAttribute("href", "/works/w1?track=t1");
+    expect(screen.getByRole("link", { name: /back to its page/i })).toHaveAttribute("href", "/works/w1?track=t1");
     fail = false;
     await user.click(screen.getByRole("button", { name: /try again/i }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/1 of 2/i));
@@ -159,12 +159,12 @@ describe("Book Reader (PDF)", () => {
     expect(calls.find((c) => c.url.endsWith("/bookmarks") && c.method === "POST")?.body)
       .toMatchObject({ locator: { page: 1 }, label: "Page 1", operation_id: expect.any(String) });
 
-    await user.click(screen.getByRole("button", { name: /^highlight$/i }));
-    const panel = await screen.findByRole("dialog", { name: /highlight/i });
+    await user.click(screen.getByRole("button", { name: /^quote$/i }));
+    const panel = await screen.findByRole("dialog", { name: /^quote$/i });
     const passage = await within(panel).findByText(/the quiet begins/i);
     const start = passage.textContent!.indexOf("quiet");
     selectWithin(passage, start, start + "quiet".length);
-    await user.click(within(panel).getByRole("button", { name: /keep this highlight/i }));
+    await user.click(within(panel).getByRole("button", { name: /keep this quote/i }));
 
     expect(calls.find((c) => c.url.endsWith("/highlights") && c.method === "POST")?.body)
       .toMatchObject({ text: "quiet", locator: { page: 1, start } });

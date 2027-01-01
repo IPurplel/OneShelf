@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /** Whether OneShelf answers. Learned from the requests the interface makes anyway; it asks by itself only while it does not. */
 const ASK_AGAIN_MS = 4000;
@@ -36,4 +36,11 @@ export const connection = {
 
 export function useReachable(): boolean {
   return useSyncExternalStore(connection.subscribe, connection.reachable);
+}
+
+/** What to do, each time, once OneShelf answers again after it did not. */
+export function useOnReturn(act: () => void): void {
+  const latest = useRef(act);
+  useEffect(() => { latest.current = act; });
+  useEffect(() => connection.subscribe(() => { if (connection.reachable()) latest.current(); }), []);
 }
