@@ -94,7 +94,7 @@ export function WhoScreen({ accounts, canCreate, managerPasswordRequired, onChos
             <PasswordField label={t("who.passwordOf", { name: nameOf(chosen) })} autoComplete="current-password" autoFocus required
                            value={password} onChange={setPassword} problem={problem} />
             {/* What was typed stays; only the button waits. */}
-            <Button type="submit" variant="primary" busy={busy || wait > 0}>
+            <Button type="submit" variant="primary" busy={busy} aria-disabled={wait > 0 || undefined}>
               {wait > 0 ? t("who.wait", { time: `${number(Math.floor(wait / 60))}:${number(wait % 60, { minimumIntegerDigits: 2 })}` }) : t("who.enter")}
             </Button>
           </div>

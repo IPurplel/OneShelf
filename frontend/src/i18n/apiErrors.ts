@@ -90,7 +90,7 @@ const SOURCE_FAILURES: Record<string, StringKey> = {
  * server's message, which is already written for a person and often names the exact item.
  */
 const ENGLISH_TOO = new Set(["SOURCE_FAILED", "RATE_LIMITED", "SESSION_REQUIRED", "SOURCE_UNAVAILABLE",
-  "UNIT_NOT_FOUND", "UNDO_EXPIRED", "NOT_A_DIRECTORY", "TAG_EXISTS", "STALE_PROGRESS", "SERVER_ERROR",
+  "UNIT_NOT_FOUND", "UNDO_EXPIRED", "NOT_A_DIRECTORY", "TAG_EXISTS", "STALE_PROGRESS", "SERVER_ERROR", "EXPORT_REFUSED",
   ...Object.keys(ACCOUNT_MESSAGES)]);
 
 /** Why a site could not be looked at. */
@@ -100,10 +100,18 @@ const SITE_FAILURES: Record<string, StringKey> = {
   not_an_address: "error.code.notAnAddress",
 };
 
+/** Why a folder cannot take the copied files. */
+const FOLDER_FAILURES: Record<string, StringKey> = {
+  destination_missing: "error.code.exportFolderMissing",
+  destination_closed: "error.code.exportFolderClosed",
+  destination_full: "error.code.exportFolderFull",
+};
+
 /** One code, several reasons: what the answer adds decides which sentence helps. */
 function precise(error: ApiError): StringKey | undefined {
   if (error.code === "SOURCE_FAILED") return SOURCE_FAILURES[error.category ?? ""];
   if (error.code === "DISCOVERY_FAILED") return SITE_FAILURES[error.category ?? ""];
+  if (error.code === "EXPORT_REFUSED") return FOLDER_FAILURES[error.category ?? ""];
   if (error.code === "WRONG_PASSWORD" && error.detail.locked === true) return "error.code.accountLocked";
   if (error.code === "WRONG_PASSWORD" && error.detail.own_password_required === true) return "error.code.ownPasswordRequired";
   return undefined;

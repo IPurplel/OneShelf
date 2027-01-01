@@ -1,2 +1,9 @@
-.export__review { grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); }
-@media (max-width: 599px) { .export__review { grid-template-columns: minmax(0, 1fr); } .export__review dd { margin-block-end: var(--space-3); } }
+.export__review { display: grid; gap: var(--space-3); }
+.export__units { display: grid; gap: var(--space-2); min-inline-size: 0; }
+.export__tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--muted); }
+.export__list { max-block-size: 264px; overflow-y: auto; padding-inline: var(--space-3); border-radius: var(--radius-control); background: var(--sunken); }
+.export__list > label { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-3); align-items: center; min-block-size: var(--target); cursor: pointer; }
+.export__list input { inline-size: 20px; block-size: 20px; accent-color: var(--pine); }
+.export__errors { display: grid; gap: var(--space-2); max-block-size: 240px; overflow-y: auto; }
+.export__errors > li { display: grid; }
+.export__errors span { color: var(--muted); font-size: var(--text-s); }
