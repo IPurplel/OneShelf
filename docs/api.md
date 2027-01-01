@@ -112,9 +112,11 @@ too: whoever keeps guessing can keep somebody from signing in for as long as the
 
 ## Downloads and reading (§16–19, §26–27)
 
-Files and the download list belong to the household and the list names nobody. Each batch says `mine` (this account
-asked for it) and `may_change` (theirs, or a manager asks): without it pausing, cancelling, retrying and reordering
-answer `403 MANAGER_REQUIRED`. A file is fetched once; whoever asks for it later gets the work on their shelf at once.
+Files belong to the household; the download list is each person's own, what their follows fetched included. A manager
+sees and controls everybody's: `mine` says whether this account asked for a batch, `may_change` is true for every batch
+one sees. Somebody else's batch, job or job file answers `404` exactly like one that does not exist. A work's page and
+the Reader say whether a chapter is on its way or here, whoever asked. A file is fetched once; whoever asks for it
+later gets the work on their shelf at once.
 In `/api/downloads/settings`, `auto_download` is each person's own; the other fields are the household's and for
 managers. Place, marks, quotes and reader settings are each person's own.
 

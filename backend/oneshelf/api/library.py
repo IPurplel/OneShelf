@@ -194,29 +194,35 @@ async def set_download_settings(request: Request, body: DownloadSettingsBody,
 
 
 def _batch(s, batch_id: str, who: CurrentProfile) -> dict:
-    """A batch as this person sees it. The list is the household's and names nobody: `mine` says which ones they
-    asked for, and `may_change` which ones they can cancel, retry or reorder."""
+    """A batch as this person sees it. `mine` says whether they asked for it themselves, `may_change` whether they
+    can cancel, retry or reorder it. Only a manager sees any that are not theirs."""
     mine = s.downloads.asked_by(batch_id) == who.id
     return {**s.downloads.batch(batch_id), "mine": mine, "may_change": mine or who.is_manager}
 
 
-def _not_theirs(s, batch_id: str | None, who: CurrentProfile) -> JSONResponse | None:
-    """Why this person may not change this batch, or None when they may: their own, or any for a manager."""
+def _may_see(s, batch_id: str, who: CurrentProfile) -> bool:
+    """What somebody downloads says what they read, so a batch is its asker's and the managers'. For anybody else it
+    answers like one that does not exist."""
     try:
-        mine = batch_id is not None and s.downloads.asked_by(batch_id) == who.id
-    except ValueError as exc:
-        return error(404, "BATCH_NOT_FOUND", str(exc))
-    if mine or who.is_manager:
-        return None
-    return error(403, "MANAGER_REQUIRED", "Somebody else asked for this download. Only they, or someone who manages"
-                                          " this OneShelf, can change it.")
+        return s.downloads.asked_by(batch_id) == who.id or who.is_manager
+    except ValueError:
+        return False
+
+
+def _no_such_batch() -> JSONResponse:
+    return error(404, "BATCH_NOT_FOUND", "There is no such download batch.")
+
+
+def _no_such_job() -> JSONResponse:
+    return error(404, "JOB_NOT_FOUND", "There is no such download.")
 
 
 @router.get("/downloads")
 async def list_batches(request: Request, limit: int = Query(default=20, ge=1, le=200),
                        who: CurrentProfile = Depends(require_profile)):
     s = services(request)
-    rows = s.conn.execute("SELECT id FROM download_batches ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    rows = s.conn.execute("SELECT id FROM download_batches WHERE profile_id = ? OR ? ORDER BY created_at DESC LIMIT ?",
+                          (who.id, who.is_manager, limit)).fetchall()
     problems = s.downloads.problems([r[0] for r in rows])
     return {"batches": [{**_batch(s, r[0], who), "problems": problems[r[0]]} for r in rows]}
 
@@ -262,9 +268,9 @@ async def batch_detail(request: Request, batch_id: str, offset: int = Query(defa
                        who: CurrentProfile = Depends(require_profile)):
     """One batch, its jobs named by Work and unit, and whether each finished unit can be opened (UI-003)."""
     s = services(request)
+    if not _may_see(s, batch_id, who):
+        return _no_such_batch()
     batch = s.conn.execute("SELECT selection_json FROM download_batches WHERE id = ?", (batch_id,)).fetchone()
-    if batch is None:
-        return error(404, "BATCH_NOT_FOUND", "There is no such download batch.")
     total = s.conn.execute("SELECT count(*) FROM download_jobs WHERE batch_id = ?", (batch_id,)).fetchone()[0]
     rows = s.conn.execute(
         "SELECT j.id, j.reading_unit_id, j.state, j.method, j.attempts, j.error_category, j.last_error,"
@@ -315,9 +321,8 @@ class ReorderBody(BaseModel):
 async def reorder(request: Request, batch_id: str, body: ReorderBody,
                   who: CurrentProfile = Depends(require_profile)):
     s = services(request)
-    refused = _not_theirs(s, batch_id, who)
-    if refused is not None:
-        return refused
+    if not _may_see(s, batch_id, who):
+        return _no_such_batch()
     s.downloads.reorder(batch_id, body.job_ids)
     return await batch_detail(request, batch_id, offset=0, limit=500, who=who)
 
@@ -326,9 +331,8 @@ async def reorder(request: Request, batch_id: str, body: ReorderBody,
 async def batch_action(request: Request, batch_id: str, action: str,
                        who: CurrentProfile = Depends(require_profile)):
     s = services(request)
-    refused = _not_theirs(s, batch_id, who)
-    if refused is not None:
-        return refused
+    if not _may_see(s, batch_id, who):
+        return _no_such_batch()
     if action == "pause":
         s.downloads.pause(batch_id)
     elif action == "resume":
@@ -352,11 +356,8 @@ async def job_action(request: Request, job_id: str, action: str, body: JobAction
                      who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     asked = s.downloads.job(job_id)
-    if asked is None:
-        return error(404, "JOB_NOT_FOUND", "There is no such download.")
-    refused = _not_theirs(s, asked["batch_id"], who)
-    if refused is not None:
-        return refused
+    if asked is None or not _may_see(s, asked["batch_id"], who):
+        return _no_such_job()
     body = body or JobActionBody()
     try:
         if action == "retry":
@@ -378,11 +379,12 @@ async def clear_history(request: Request, before: str | None = None):
 
 
 @router.get("/downloads/jobs/{job_id}/file")
-async def download_job_file(request: Request, job_id: str):
+async def download_job_file(request: Request, job_id: str, who: CurrentProfile = Depends(require_profile)):
     """Download the finished job's file to the user's device."""
     s = services(request)
     job = s.downloads.job(job_id)
-    if job is None or job["state"] != "COMPLETED" or not job["asset_id"]:
+    if (job is None or not _may_see(s, job["batch_id"], who) or job["state"] != "COMPLETED"
+            or not job["asset_id"]):
         return error(404, "FILE_NOT_AVAILABLE", "This job has no downloadable file.")
     asset = s.conn.execute("SELECT * FROM assets WHERE id = ?", (job["asset_id"],)).fetchone()
     if asset is None:

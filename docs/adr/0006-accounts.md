@@ -11,8 +11,8 @@ stays excluded.
 **Still no cloud account.** An account is a row in this library's own database. Nothing is registered anywhere,
 nothing is sent anywhere, and there are no tenants, organisations or subscriptions.
 
-**One library, personal places in it.** Works, chapters, files, sources, catalogues, downloads and storage are
-the household's and exist once. What a person makes of them is theirs: shelf, progress, bookmarks, highlights,
+**One library, personal places in it.** Works, chapters, files, sources, catalogues, downloaded files and storage
+are the household's and exist once. What a person makes of them is theirs: shelf, progress, bookmarks, highlights,
 notes, tags, collections, follows, reading days, goals, reading settings, release notices and which notices they
 have seen. Correcting a title or a chapter number corrects it for everybody, because it describes the work.
 
@@ -33,6 +33,11 @@ name and no password until someone gives it one, so an update changes nothing fo
 
 **Managers.** Storage, sources, backups, diagnostics, deleting files and other accounts are for managers.
 Reading, searching and asking for a download are for everybody.
+
+**The download list is for who asked.** What somebody downloads says what they read, so everybody sees the batches
+they asked for, those of their follows included, and a manager, who looks after storage and sources, sees all of
+them. Anybody else's answers like one that does not exist. The file is still everybody's: a work's page says that a
+chapter is on its way or here, whoever asked, and the live events that keep it fresh name no work and nobody.
 
 **One number is told on purpose.** Files are deleted for the whole house, so before that a manager learns how many
 other people have the work (`others_with_it`), never who. In a small house that can give somebody away; deleting what

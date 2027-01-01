@@ -32,7 +32,7 @@ TABLE_OWNERSHIP: dict[str, TableOwner] = {
     **dict.fromkeys(("shelf_entries", "reading_state", "reading_bookmarks", "reading_highlights", "reading_activity",
                      "work_notes", "tags", "collections", "follows", "profile_settings", "notification_seen"), _PERSONAL),
     "notifications": _MIXED,                 # NULL: a problem of the whole house, such as a full disk
-    "download_batches": _MIXED,              # who asked; everybody may see that it is being downloaded
+    "download_batches": _MIXED,              # who asked, and only they and the managers see it; NULL once that account is gone
     "work_tags": TableOwner("through", "tags", "tag_id"),
     "collection_works": TableOwner("through", "collections", "collection_id"),
     "follow_baselines": TableOwner("through", "follows", "follow_id"),
@@ -212,7 +212,7 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/downloads/{batch_id}/reorder"): _M,
     ("POST", "/api/downloads/{batch_id}/{action}"): _M,
     ("POST", "/api/downloads/jobs/{job_id}/{action}"): _M,
-    ("GET", "/api/downloads/jobs/{job_id}/file"): _S,
+    ("GET", "/api/downloads/jobs/{job_id}/file"): _M,
     ("DELETE", "/api/downloads/history"): _MANAGER,
     ("DELETE", "/api/works/{work_id}/files"): _MANAGER,
     ("DELETE", "/api/units/{unit_id}/files"): _MANAGER,
