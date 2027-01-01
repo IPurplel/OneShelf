@@ -1,5 +1,6 @@
 import { memo } from "react";
 
+import { Icon } from "@/components/Icon";
 import { useCardLine, WorkCard } from "@/components/WorkCard";
 import type { MenuEntry } from "@/components/Menu";
 import { readerLink } from "@/features/reader/links";
@@ -37,7 +38,9 @@ export const ShelfCard = memo(function ShelfCard({ entry, view, when, size, chos
     : t("shelf.line.unread");
   // A cover has room for one of the two.
   const room = size && kept ? isolate(bytes(entry.total_bytes)) : null;
-  const line = room === null ? where : view === "list" ? t("card.and", { first: where, second: room }) : room;
+  const words = room === null ? where : view === "list" ? t("card.and", { first: where, second: room }) : room;
+  // It stands first whatever the order is: so it says why.
+  const line = entry.is_pinned ? <><Icon name="pin" size={14} /><span className="visually-hidden">{t("shelf.only.pinned")}</span> {words}</> : words;
 
   const act = (kind: Act["kind"]) => () => onAct({ kind, entry });
   const seen: MenuEntry[] = fresh > 0 ? [{ label: t("home.seen"), icon: "check", onSelect: act("seen") }] : [];

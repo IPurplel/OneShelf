@@ -1,5 +1,6 @@
 """Discover: browse a source's own lists one page at a time, and two honest surprises."""
 import asyncio
+import json
 import threading
 
 import aiohttp
@@ -98,6 +99,17 @@ def test_works_already_on_the_shelf_say_so(api):
     chronicle = next(i for i in page["items"] if i["title"] == "The Irregular Chronicle")
     assert chronicle["on_shelf"] is True and chronicle["work_id"] == bound["work_id"]
     assert all(not i["on_shelf"] for i in page["items"] if i is not chronicle)
+
+    # Searched for, it is the same work: on the shelf, and as far read as it is.
+    opened = client.post("/api/listings/open", json={"source_id": TS, "listing_key": "irregular", "title": "The Irregular Chronicle",
+                                                     "language": "en", "content_type": "manga"}).json()
+    unit = client.get(f"/api/works/{opened['work_id']}").json()["units"][0]
+    assert client.post(f"/api/reader/units/{unit['id']}/mark-read").status_code == 200
+    body = client.get("/api/search", params={"q": "Irregular Chronicle"}).text
+    found = [r for line in body.splitlines() if line.startswith("data: ") for r in json.loads(line[6:])["results"]]
+    mine = [r for r in found if r["work_id"] == bound["work_id"]]
+    assert mine and all(r["on_shelf"] and 0 < r["read_fraction"] < 1 for r in mine)
+    assert all(not r["on_shelf"] and r["read_fraction"] == 0 for r in found if r["work_id"] != bound["work_id"])
 
 
 def test_a_feed_that_fails_says_so_plainly(api):

@@ -18,6 +18,7 @@ from oneshelf.catalog.trust import TrustRejected
 from oneshelf.plugins.manager import PluginUnavailable
 from oneshelf.plugins.labels import CATEGORIES
 from oneshelf.plugins.runtime import AuthRequired, CapabilityError, RateLimited
+from oneshelf.library.places import readings_of
 from oneshelf.net.governor import Priority
 from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.search.grouping import LiveListing, persist_listing
@@ -75,8 +76,16 @@ def _result(result, can_preview: Callable[[str], bool], can_download: Callable[[
             "provenance": [_provenance(p, can_download) for p in result.provenance]}
 
 
-def _update(update, can_preview: Callable[[str], bool], can_download: Callable[[str], bool] = _no_download) -> dict:
-    return {"stage": update.stage, "results": [_result(r, can_preview, can_download) for r in update.results],
+def _marked(s, results, can_preview: Callable[[str], bool], can_download: Callable[[str], bool], who: CurrentProfile) -> list[dict]:
+    """Results that say which of them this person has on their shelf already, and how far they have read those."""
+    shelf = s.discover.shelf_ids(profile_id=who.id)
+    readings = readings_of(s.conn, [r.work_id for r in results if r.work_id in shelf], profile_id=who.id)
+    return [{**_result(r, can_preview, can_download), "on_shelf": r.work_id in shelf,
+             "read_fraction": readings[r.work_id].fraction if r.work_id in shelf else 0.0} for r in results]
+
+
+def _update(s, update, can_preview: Callable[[str], bool], can_download: Callable[[str], bool], who: CurrentProfile) -> dict:
+    return {"stage": update.stage, "results": _marked(s, update.results, can_preview, can_download, who),
             "source_status": update.source_status, "sources_total": update.sources_total,
             "sources_available": update.sources_available,
             "sources_done": update.sources_done, "sources_failed": update.sources_failed}
@@ -110,7 +119,7 @@ async def search(request: Request, q: str, refresh: bool = False,
         async with aclosing(service.search(q, profile_id=who.id, refresh=refresh, categories=categories,
                                            languages=set(language or ()))) as updates:
             async for update in updates:
-                yield _sse(_update(update, can_preview, can_download))
+                yield _sse(_update(s, update, can_preview, can_download, who))
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
@@ -134,7 +143,7 @@ async def retry_source(request: Request, body: RetryBody, who: CurrentProfile = 
     async for update in service.retry_source(body.query, body.source_id, profile_id=who.id,
                                              categories=categories, languages=set(body.languages)):
         last = update
-    return _update(last, _cover_previewer(s.plugins), _download_checker(s.source_service))
+    return _update(s, last, _cover_previewer(s.plugins), _download_checker(s.source_service), who)
 
 
 class UrlBody(BaseModel):

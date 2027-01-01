@@ -93,7 +93,7 @@ export function SourceBrowser({ sources }: { sources: readonly DiscoverSource[] 
       {busy && items.length === 0 && <WorkGridSkeleton view={view} />}
       {items.length > 0 && (
         <WorkGrid view={view} label={list}>
-          {items.map((item) => <ResultCard key={keyOf(item)} result={item} note={item.on_shelf ? t("search.onShelf") : undefined} />)}
+          {items.map((item) => <ResultCard key={keyOf(item)} result={item} />)}
         </WorkGrid>
       )}
       {problem !== null && <Notice kind="problem" action={<Button onClick={() => void load(page + 1)}>{t("reader.retry")}</Button>}>{problem}</Notice>}

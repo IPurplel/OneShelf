@@ -207,7 +207,7 @@ describe("your own account", () => {
     open();
     await user.click(await screen.findByRole("button", { name: "Delete account" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Delete your account?" }));
-    expect((await dialog.findAllByRole("listitem")).map((each) => each.textContent)).toEqual(["31 works on the shelf, and the place in each", "1 quote", "2 shelves of their own"]);
+    expect((await dialog.findAllByRole("listitem")).map((each) => each.textContent)).toEqual(["31 works on the shelf, and the place in each", "1 quote", "2 collections"]);
     expect(dialog.getByText("Downloaded files stay in the library.")).toBeInTheDocument();
     await user.type(dialog.getByLabelText("Your password now"), "right-1");
     await user.click(dialog.getByRole("button", { name: "Delete account" }));

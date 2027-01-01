@@ -31,10 +31,10 @@ describe("My shelves", () => {
                            post("/api/collections", { id: "c2", name: "Novels" })]);
     const user = userEvent.setup();
     renderWithProviders(<MyShelves />);
-    await user.click(await screen.findByRole("button", { name: "New shelf" }));
-    await user.type(screen.getByRole("textbox", { name: "Shelf name" }), "{Enter}");
+    await user.click(await screen.findByRole("button", { name: "New collection" }));
+    await user.type(screen.getByRole("textbox", { name: "Collection name" }), "{Enter}");
     expect(screen.getByRole("alert")).toHaveTextContent("Give it a name first");
-    await user.type(screen.getByRole("textbox", { name: /shelf name/i }), "Novels{Enter}");
+    await user.type(screen.getByRole("textbox", { name: /collection name/i }), "Novels{Enter}");
     expect(calls.find((c) => c.url === "/api/collections" && c.method === "POST")?.body).toEqual({ name: "Novels" });
   });
 });
@@ -52,7 +52,7 @@ describe("A shelf of your own", () => {
     render();
     expect(await screen.findByRole("heading", { level: 1, name: "Summer" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "More for The Stranger" }));
-    await user.click(screen.getByRole("menuitem", { name: /take off/i }));
+    await user.click(screen.getByRole("menuitem", { name: /take out/i }));
     expect(calls.some((c) => c.url === "/api/collections/c1/works/w1" && c.method === "DELETE")).toBe(true);
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     expect(calls.some((c) => c.url === "/api/collections/c1/works/w1" && c.method === "POST")).toBe(true);
@@ -63,10 +63,10 @@ describe("A shelf of your own", () => {
     const user = userEvent.setup();
     render();
     await user.click(await screen.findByRole("button", { name: "More for Summer" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Delete shelf" }));
-    const question = await screen.findByRole("dialog", { name: "Delete the shelf “Summer”?" });
+    await user.click(await screen.findByRole("menuitem", { name: "Delete collection" }));
+    const question = await screen.findByRole("dialog", { name: "Delete the collection “Summer”?" });
     expect(question).toHaveTextContent("Its works stay in your library");
-    await user.click(within(question).getByRole("button", { name: "Delete shelf" }));
+    await user.click(within(question).getByRole("button", { name: "Delete collection" }));
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
     expect(await screen.findByRole("heading", { name: "Back on the shelf" })).toBeInTheDocument();
   });
@@ -79,7 +79,7 @@ describe("A shelf of your own", () => {
     render();
     await user.click(await screen.findByRole("button", { name: "More for Summer" }));
     await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
-    const field = screen.getByRole("textbox", { name: /shelf name/i });
+    const field = screen.getByRole("textbox", { name: /collection name/i });
     await user.clear(field);
     await user.type(field, "Summer 2026{Enter}");
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ name: "Summer 2026" });

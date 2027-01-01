@@ -14,6 +14,9 @@ export type ResultWork = {
   availability: Record<string, number>;
   provenance: Provenance[];
   cover_url?: string | null;
+  /** On the shelf of who asks, and how far they have read it. */
+  on_shelf?: boolean;
+  read_fraction?: number;
 };
 
 /** The chapter somebody is at: the one they have open, else the next one. Pages only for what is read in pages. */

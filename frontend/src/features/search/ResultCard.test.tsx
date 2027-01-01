@@ -87,6 +87,19 @@ describe("Opening a search result", () => {
     expect(await screen.findByRole("link", { name: /one piece/i })).toHaveAttribute("href", "/works/w1");
   });
 
+  it("says which results are on your shelf already, and their ledge how far you are", async () => {
+    mockApi([]);
+    renderApp({ route: "/search" });
+    await searchFor([result({ work_id: "w1", on_shelf: true, read_fraction: 0.54 }),
+                     result({ title: "Two Piece", work_id: "w2", on_shelf: true, read_fraction: 0 }), result({ title: "Three Piece" })]);
+    const line = (name: string) => screen.getByRole("button", { name }).closest("article")!.querySelector(".workcard__line")!.textContent;
+    await screen.findByRole("button", { name: "One Piece" });
+    expect(line("One Piece")).toBe("On your shelf");
+    expect(screen.getByRole("button", { name: "One Piece" }).closest("article")!.querySelector(".ledge__read")).toHaveStyle({ "--read": "0.54" });
+    expect(line("Two Piece")).toBe("On your shelf");
+    expect(line("Three Piece")).not.toContain("On your shelf");
+  });
+
   it("makes a result without a Work a real button, and opens exactly its listing", async () => {
     const calls = mockApi([post("/api/listings/open", opened), get("/api/works/w9", DETAILS)]);
     renderApp({ route: "/search" });
