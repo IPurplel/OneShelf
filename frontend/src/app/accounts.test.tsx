@@ -328,9 +328,9 @@ describe("the mark of the account in the bar", () => {
 describe("finishing the set-up of OneShelf", () => {
   it.each([["asks a manager", "first", 1], ["asks nobody else, who would be refused", OMAR.id, 0]] as const)("%s", async (_what, current, times) => {
     answers["GET /api/profiles"] = () => ({ body: { ...PROFILES, current } });
-    answers["GET /api/home"] = () => ({ body: { hero: null, continue_reading: [], trending: [], latest: [], recently_added: [] } });
+    answers["GET /api/home?feeds=false"] = () => ({ body: { hero: null, continue_reading: [], new_chapters: [], trending: [], latest: [], recently_added: [] } });
     render(<TestProviders><AccountProvider><App /></AccountProvider></TestProviders>);
-    await waitFor(() => expect(calls.some(({ url }) => url.startsWith("/api/goals"))).toBe(true));   // home stands
+    await screen.findByRole("heading", { name: "What would you like to read?" });   // home stands
     expect(sent("GET /api/first-run")).toHaveLength(times);
   });
 });

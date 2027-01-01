@@ -7,8 +7,10 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from oneshelf.api.sources import error, managers_only, positions_saved, services
+from oneshelf.follow.service import fresh_works
 from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.profiles.settings import ProfileSettings
+from oneshelf.search.presentation import work_covers
 
 router = APIRouter(prefix="/api")
 
@@ -132,14 +134,17 @@ class FollowBody(BaseModel):
 async def list_follows(request: Request, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
     rows = s.conn.execute(
-        "SELECT f.work_id, f.language, w.display_title AS work_title"
+        "SELECT f.work_id, f.language, w.display_title AS work_title, w.content_type"
         " FROM follows f JOIN works w ON w.id = f.work_id"
         " WHERE f.profile_id = ? ORDER BY f.created_at DESC, f.language", (who.id,)).fetchall()
     names = {plugin.id: plugin.name for plugin in s.plugins.list()}
+    covers = work_covers(s.conn, list({r["work_id"] for r in rows}), profile_id=who.id)
+    newest = {work.work_id: work.newest_at for work in fresh_works(s.conn, profile_id=who.id)}
     follows = []
     for r in rows:
         status = asdict(s.follows.status(r["work_id"], profile_id=who.id, language=r["language"]))
-        follows.append({**status, "work_title": r["work_title"],
+        follows.append({**status, "work_title": r["work_title"], "content_type": r["content_type"],
+                        "cover_url": covers.get(r["work_id"]), "newest_release_at": newest.get(r["work_id"]),
                         "source_name": names.get(status["source_id"], status["source_id"])})
     return {"follows": follows}
 

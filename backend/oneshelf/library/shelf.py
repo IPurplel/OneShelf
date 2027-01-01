@@ -7,11 +7,13 @@ and reading progress. Completed stays Completed when new releases appear (§5.6)
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from oneshelf.db.connection import transaction
 from oneshelf.search.presentation import work_covers
 from oneshelf.domain.clock import utcnow_iso
+from oneshelf.follow.service import fresh_works
+from oneshelf.library.places import Place, readings_of
 from oneshelf.search.index import search_local
 from oneshelf.storage.paths import PathSafetyError, delete_managed_file
 from oneshelf.storage.roots import get_root
@@ -46,6 +48,10 @@ class ShelfEntry:
     total_bytes: int = 0
     content_type: str | None = None
     downloaded_units: int = 0
+    place: Place | None = None
+    new_chapters: int = 0
+    newest_chapter_at: str | None = None
+    tag_ids: list[str] = field(default_factory=list)
 
 
 def put_on_shelf(conn: sqlite3.Connection, work_id: str, profile_id: str, now: str) -> None:
@@ -88,21 +94,13 @@ class ShelfService:
                 if ev["detected_at"] > completed[ev["work_id"]]:
                     releases_map[ev["work_id"]] = releases_map.get(ev["work_id"], 0) + 1
 
-        # One walk over the units and one over the files: each covers every unit of every Work shown.
-        last_read_map: dict[str, str | None] = {}
-        fraction_map: dict[str, float] = {}
+        readings = readings_of(self.conn, work_ids, profile_id=profile_id)
+        fresh = {work.work_id: work for work in fresh_works(self.conn, profile_id=profile_id)}
+        tags: dict[str, list[str]] = {}
         for row in self.conn.execute(
-                f"SELECT t.work_id,"
-                f" max(CASE WHEN rs.read_state != 'unread' THEN rs.updated_at END) AS last_read,"
-                f" count(CASE WHEN rs.read_state = 'read' THEN 1 END) AS read_count,"
-                f" count(*) AS total"
-                f" FROM reading_units u"
-                f" JOIN source_tracks t ON t.id = u.track_id"
-                f" LEFT JOIN reading_state rs ON rs.reading_unit_id = u.id AND rs.profile_id = ?"
-                f" WHERE t.work_id IN ({ph})"
-                f" GROUP BY t.work_id", [profile_id, *work_ids]).fetchall():
-            last_read_map[row["work_id"]] = row["last_read"]
-            fraction_map[row["work_id"]] = row["read_count"] / row["total"]
+                "SELECT wt.work_id, wt.tag_id FROM tags t JOIN work_tags wt ON wt.tag_id = t.id"
+                " WHERE t.profile_id = ? ORDER BY t.name COLLATE NOCASE", (profile_id,)).fetchall():
+            tags.setdefault(row["work_id"], []).append(row["tag_id"])
 
         bytes_map: dict[str, int] = {}
         downloaded_map: dict[str, int] = {}
@@ -123,8 +121,12 @@ class ShelfService:
             r["work_id"], r["display_title"], r["added_at"],
             bool(r["is_favorite"]), bool(r["is_pinned"]), r["completed_at"],
             releases_map.get(r["work_id"], 0), covers.get(r["work_id"]),
-            last_read_map.get(r["work_id"]), fraction_map.get(r["work_id"], 0.0),
+            readings[r["work_id"]].last_read_at, readings[r["work_id"]].fraction,
             bytes_map.get(r["work_id"], 0), _content_type(r), downloaded_map.get(r["work_id"], 0),
+            readings[r["work_id"]].place,
+            fresh[r["work_id"]].count if r["work_id"] in fresh else 0,
+            fresh[r["work_id"]].newest_at if r["work_id"] in fresh else None,
+            tags.get(r["work_id"], []),
         ) for r in rows]
 
     def view(self, name: str = "all", *, profile_id: str) -> list[ShelfEntry]:

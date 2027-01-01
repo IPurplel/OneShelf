@@ -40,5 +40,6 @@ def test_the_whole_shelf_says_what_each_work_says_alone(db, tmp_path):
     entries = {entry.work_id: entry for entry in shelf.view(profile_id=FIRST)}
     assert entries == {work: shelf.get(work, profile_id=FIRST) for work in ("empty", "untouched", "mixed", "unread-again")}
     mixed = entries["mixed"]
-    assert (mixed.read_fraction, mixed.total_bytes, mixed.last_read_at) == (0.25, 300, "2026-01-02T00:00:00Z")
+    # One of four chapters read and half of another: the same share home shows for this Work.
+    assert (mixed.read_fraction, mixed.total_bytes, mixed.last_read_at) == (0.375, 300, "2026-01-02T00:00:00Z")
     assert entries["unread-again"].last_read_at is None

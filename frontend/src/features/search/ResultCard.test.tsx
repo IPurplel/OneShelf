@@ -72,7 +72,7 @@ describe("Opening a search result", () => {
       get("/api/works/w1", { ...DETAILS, work: { ...DETAILS.work, id: "w1" } })]);
     renderApp({ route: "/search" });
     const user = await searchFor([result({ work_id: "w1", soft: false })]);
-    await user.click(await screen.findByRole("button", { name: /one piece/i }));
+    await user.click(await screen.findByRole("button", { name: "One Piece" }));
     expect(calls.find(c => c.url === "/api/listings/open")?.body).toMatchObject({
       source_id: P_AR.source_id, listing_key: P_AR.listing_key, work_id: "w1",
     });
@@ -91,7 +91,7 @@ describe("Opening a search result", () => {
     const calls = mockApi([post("/api/listings/open", opened), get("/api/works/w9", DETAILS)]);
     renderApp({ route: "/search" });
     const user = await searchFor([result({})]);
-    const button = await screen.findByRole("button", { name: /one piece/i });
+    const button = await screen.findByRole("button", { name: "One Piece" });
     await user.click(button);
     const body = calls.find((c) => c.url === "/api/listings/open")?.body;
     expect(body).toEqual({ source_id: "oneshelf.3asq", listing_key: "one-piece", title: "ون بيس",
@@ -116,7 +116,7 @@ describe("Opening a search result", () => {
     ]);
     renderApp({ route: "/search" });
     const user = await searchFor([result({})]);
-    await user.click(await screen.findByRole("button", { name: /one piece/i }));
+    await user.click(await screen.findByRole("button", { name: "One Piece" }));
     expect(await screen.findByRole("heading", { level: 1, name: "One Piece" })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent(/stopped before sending every chapter/i);
     expect(calls.filter(c => c.url === "/api/tracks/t9/catalog/refresh")).toHaveLength(1);
@@ -128,7 +128,7 @@ describe("Opening a search result", () => {
     const calls = mockApi([post("/api/listings/open", opened), get("/api/works/w9", DETAILS)]);
     renderApp({ route: "/search" });
     const user = await searchFor([result({})]);
-    (await screen.findByRole("button", { name: /one piece/i })).focus();
+    (await screen.findByRole("button", { name: "One Piece" })).focus();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { level: 1, name: "One Piece" })).toBeInTheDocument();
     expect(calls.filter((c) => c.url === "/api/listings/open")).toHaveLength(1);
@@ -140,10 +140,10 @@ describe("Opening a search result", () => {
                              { id: "oneshelf.3asq", name: "3asq (Al-Aasheq)" }, { id: "oneshelf.mangadex", name: "MangaDex" }] })]);
     renderApp({ route: "/search" });
     const user = await searchFor([result({ availability: { ar: 1, en: 1 }, provenance: [P_AR, P_EN] })]);
-    await user.click(await screen.findByRole("button", { name: /one piece/i }));
+    await user.click(await screen.findByRole("button", { name: "One Piece" }));
     expect(calls.some((c) => c.url === "/api/listings/open")).toBe(false);          // nothing bound yet
     const chooser = await screen.findByRole("dialog", { name: /one piece/i });
-    const options = within(chooser).getAllByRole("button", { name: / · / });
+    const options = within(chooser).getAllByRole("button", { name: /Arabic|English/ });
     expect(options.map((o) => o.textContent)).toEqual([expect.stringMatching(/3asq.*Arabic/), expect.stringMatching(/MangaDex.*English/)]);
     await user.click(within(chooser).getByRole("button", { name: /mangadex/i }));
     const opens = calls.filter((c) => c.url === "/api/listings/open");
@@ -157,7 +157,7 @@ describe("Opening a search result", () => {
     renderApp({ route: "/search" });
     const user = await searchFor([result({ availability: { en: 1, ar: 1 },
       provenance: [P_EN, { ...P_EN, language: "ar" }] })]);
-    await user.click(await screen.findByRole("button", { name: /one piece/i }));
+    await user.click(await screen.findByRole("button", { name: "One Piece" }));
     expect(calls.some((c) => c.url === "/api/listings/open")).toBe(false);
     const chooser = await screen.findByRole("dialog", { name: /one piece/i });
     expect(within(chooser).getByRole("button", { name: /English/i })).toBeInTheDocument();
@@ -167,13 +167,14 @@ describe("Opening a search result", () => {
     });
   });
 
-  it("downloads a result in one tap, without opening it", async () => {
+  it("downloads a result from its menu, without opening it", async () => {
     // A found novel could only be kept by opening it and finding its chapters (asked for 2026-11-09).
     const calls = mockApi([post("/api/listings/download",
       { listing_id: "l9", work_id: "w9", track_id: "t9", queued: 3, batch_ids: ["b1"] })]);
     renderApp({ route: "/search" });
     const user = await searchFor([result({ provenance: [{ ...P_AR, downloadable: true }] })]);
-    await user.click(await screen.findByRole("button", { name: /download “one piece”/i }));
+    await user.click(await screen.findByRole("button", { name: "More for One Piece" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Download" }));
     expect(calls.find((c) => c.url === "/api/listings/download")?.body).toMatchObject({
       source_id: P_AR.source_id, listing_key: P_AR.listing_key, language: "ar",
     });
@@ -181,12 +182,12 @@ describe("Opening a search result", () => {
     expect(await screen.findByText(/3 .*downloads/i)).toBeInTheDocument();
   });
 
-  it("offers no download button for a source that can only be read online", async () => {
+  it("offers no download for a source that can only be read online", async () => {
     mockApi([]);
     renderApp({ route: "/search" });
     await searchFor([result({ provenance: [{ ...P_AR, downloadable: false }] })]);
-    await screen.findByRole("button", { name: /one piece/i });
-    expect(screen.queryByRole("button", { name: /download “one piece”/i })).toBeNull();
+    await screen.findByRole("button", { name: "One Piece" });
+    expect(screen.queryByRole("button", { name: /^more for/i })).toBeNull();
   });
 
   it("asks which source to download from when several can", async () => {
@@ -197,8 +198,9 @@ describe("Opening a search result", () => {
     renderApp({ route: "/search" });
     const user = await searchFor([result({ availability: { ar: 1, en: 1 },
       provenance: [{ ...P_AR, downloadable: true }, { ...P_EN, downloadable: true }] })]);
-    await user.click(await screen.findByRole("button", { name: /download “one piece”/i }));
-    const chooser = await screen.findByRole("dialog", { name: /download “one piece”/i });
+    await user.click(await screen.findByRole("button", { name: "More for One Piece" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Download" }));
+    const chooser = await screen.findByRole("dialog", { name: /^download .*one piece/i });
     await user.click(within(chooser).getByRole("button", { name: /mangadex/i }));
     expect(calls.filter((c) => c.url === "/api/listings/download")).toHaveLength(1);
     expect(calls.find((c) => c.url === "/api/listings/download")?.body).toMatchObject({ source_id: "oneshelf.mangadex" });
@@ -210,7 +212,7 @@ describe("Opening a search result", () => {
     mockApi([get("/api/sources", { sources: [{ id: "oneshelf.mangadex", name: "MangaDex" }] })]);
     renderApp({ route: "/search" });
     const user = await searchFor([result({ provenance: [a, b], availability: { en: 2 } })]);
-    await user.click(await screen.findByRole("button", { name: /one piece/i }));
+    await user.click(await screen.findByRole("button", { name: "One Piece" }));
     const chooser = await screen.findByRole("dialog", { name: /one piece/i });
     expect(within(chooser).getByRole("button", { name: /modern prometheus/i })).toBeInTheDocument();
     expect(within(chooser).getByRole("button", { name: /1831 edition/i })).toBeInTheDocument();
@@ -222,7 +224,7 @@ describe("Opening a search result", () => {
     mockApi([get("/api/sources", { sources: [] })]);
     renderApp({ route: "/search" });
     const user = await searchFor([result({ provenance: [a, b], availability: { en: 2 } })]);
-    await user.click(await screen.findByRole("button", { name: /one piece/i }));
+    await user.click(await screen.findByRole("button", { name: "One Piece" }));
     const chooser = await screen.findByRole("dialog", { name: /one piece/i });
     expect(within(chooser).getByRole("button", { name: /#84$/ })).toBeInTheDocument();
     expect(within(chooser).getByRole("button", { name: /#41445$/ })).toBeInTheDocument();
@@ -232,9 +234,9 @@ describe("Opening a search result", () => {
     mockApi([post("/api/listings/open", { error: { code: "SOURCE_UNAVAILABLE", message: "The source is disabled." } }, 409)]);
     renderApp({ route: "/search" });
     const user = await searchFor([result({})]);
-    await user.click(await screen.findByRole("button", { name: /one piece/i }));
+    await user.click(await screen.findByRole("button", { name: "One Piece" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/disabled or not installed/i);
-    expect(screen.getByRole("button", { name: /one piece/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "One Piece" })).toBeInTheDocument();
   });
 });
 

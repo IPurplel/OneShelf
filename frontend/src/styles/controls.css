@@ -72,10 +72,13 @@
   background: var(--sunken); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 48px; }
 .tabs--vertical { flex-direction: column; inline-size: 100%; }
 .tabs__tab {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
   min-block-size: 40px; padding: 4px 18px; border-radius: 9px;
   color: var(--muted); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--quick), color var(--quick);
 }
+/* The bar's own edge answers too, which makes it 48 px for a finger. */
+.tabs__tab::after { content: ""; position: absolute; inset-block: -4px; inset-inline: 0; }
+.tabs--vertical .tabs__tab::after { content: none; }
 .tabs--vertical .tabs__tab { justify-content: flex-start; white-space: normal; text-align: start; min-block-size: var(--target); }
 .tabs__tab:focus-visible { outline-offset: -3px; border-radius: 9px; }
 .tabs__tab[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 600; }

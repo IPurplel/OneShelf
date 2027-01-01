@@ -148,7 +148,7 @@ describe("addresses", () => {
   it("opens new chapters as a view of the shelf for /following", async () => {
     mockApi([get("/api/follows", { follows: [] })]);
     renderApp({ route: "/following" });
-    expect(await screen.findByText("You are not following anything yet.")).toBeInTheDocument();
+    expect(await screen.findByText("You are not following anything yet")).toBeInTheDocument();
     expect(within(await primary()).getByRole("link", { name: "Shelf" })).toHaveAttribute("aria-current", "page");
   });
 
