@@ -110,7 +110,7 @@ export function ShelfScreen() {
         <Tabs id="shelf" label={t("shelf.views")} value={tab} onChange={openTab}
               tabs={TABS.map((id) => ({ id, label: t(`shelf.tab.${id}`), count: id === "shelves" || bare ? undefined : counts?.[id] }))} />
         {!bare && <div className="shelf__find">
-          <SearchField label={t("shelf.search")} value={find} onChange={(next) => { if (!finding) setFoundTab("all"); setFind(next); }} />
+          <SearchField label={t("shelf.search")} placeholder={t("nav.search")} value={find} onChange={(next) => { if (!finding) setFoundTab("all"); setFind(next); }} />
           {tab !== "shelves" && (
             <Button icon="sliders" onClick={() => setSheet("filter")} aria-pressed={narrowed > 0 || undefined}>
               <span>{t("shelf.filter")}</span>

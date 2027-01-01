@@ -183,6 +183,7 @@ async def sign_in_options(request: Request):
 
 @router.post("/sign-in")
 async def sign_in(request: Request, body: SignInBody):
+    """A household can share one passkey, so whoever comes in chooses their account: the last one's is closed."""
     if (refused := require_auth_rate_limit(request)) is not None:
         return refused
     s = services(request)
@@ -196,6 +197,8 @@ async def sign_in(request: Request, body: SignInBody):
     response = Response(content=json.dumps({"session_id": issued.session_id, "expires_at": issued.expires_at}),
                         media_type="application/json", headers={"Cache-Control": "no-store"})
     response.set_cookie(COOKIE_NAME, issued.token, **cookie_attributes(secure=is_https(request)))
+    s.profile_sessions.end(request.cookies.get(PROFILE_COOKIE_NAME))
+    response.delete_cookie(PROFILE_COOKIE_NAME, path="/")
     return response
 
 

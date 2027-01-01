@@ -25,11 +25,7 @@ type Opened = { listing_id: string; work_id: string; track_id: string; details: 
  * Work with that source's track selected. When several sources offered it, they choose which; OneShelf never
  * picks a source or language for them because it happened to be listed first.
  */
-export function ResultCard({ result, note }: {
-  result: ResultWork;
-  /** Says more than what it is: that it is on the shelf already, say. */
-  note?: string;
-}) {
+export function ResultCard({ result }: { result: ResultWork }) {
   const { t, tn, errorText } = useI18n();
   const cardLine = useCardLine();
   const navigate = useNavigate();
@@ -98,14 +94,17 @@ export function ResultCard({ result, note }: {
     else if (listings.length > 1) setChoosing("open");
   };
 
-  if (listings.length === 0) return <WorkCard work={result} line={note} />;
+  // What is on the shelf already says so; its ledge shows how far it is read, as on the shelf.
+  const work = { ...result, fraction: result.read_fraction };
+  const note = result.on_shelf ? t("search.onShelf") : null;
+  if (listings.length === 0) return <WorkCard work={work} line={note} />;
 
   const sources = new Set(listings.map((p) => p.source_id)).size;
   const what = cardLine(result);
   const menu: MenuEntry[] = keepable.length === 0 ? [] : [{ label: t("search.download"), icon: "downloads", disabled: downloading, onSelect: onDownload }];
   return (
     <div className="resultcard">
-      <WorkCard work={{ ...result, work_id: null }} onOpen={onOpen} busy={busy} problem={problem} menu={menu}
+      <WorkCard work={{ ...work, work_id: null }} onOpen={onOpen} busy={busy} problem={problem} menu={menu}
                 line={note ?? (sources > 1 ? t("card.and", { first: what, second: tn("work.sources", sources) }) : what)}
                 status={downloading ? t("search.download.preparing")
                   : queued === null ? null : queued > 0 ? tn("search.download.queued", queued)

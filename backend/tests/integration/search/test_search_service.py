@@ -220,7 +220,7 @@ def test_cached_results_are_reused_and_invalidated_by_plugin_version(db, cache):
     asyncio.run(collect(service, "cached work"))
     assert len(sources.calls) == 1
     final = asyncio.run(collect(service, "cached work"))[-1]
-    assert len(sources.calls) == 1 and final.source_status["mangadex"]["state"] == "cached"
+    assert len(sources.calls) == 1 and final.source_status["mangadex"] == {"state": "done", "complete": True}
     assert {r.title for r in final.results} == {"Cached Work"}
     sources.behaviours = {"mangadex": listing_result("Fresh Work", source="mangadex")}
     sources.searchable_sources = lambda: [("mangadex", "2.0.0")]
@@ -240,7 +240,7 @@ def test_search_reads_only_each_sources_first_page_and_keeps_that_answer(db, cac
     assert sources.windows == [(0, 1)]
     assert final.source_status["papers"]["state"] == "done" and {r.title for r in final.results} == {"Paper One"}
     again = asyncio.run(collect(service, "paper"))[-1]
-    assert len(sources.calls) == 1 and again.source_status["papers"]["state"] == "cached"
+    assert len(sources.calls) == 1 and again.source_status["papers"] == final.source_status["papers"]
 
 
 def test_cached_and_live_copies_of_one_listing_stay_one_record(db, cache):
@@ -337,7 +337,7 @@ def test_per_source_cache_is_reused_between_scopes(db, cache):
     service = SearchService(db, sources, cache)
     asyncio.run(collect(service, "shared", categories={"Manga"}, languages={"EN"}))
     second = asyncio.run(collect(service, "shared", categories={"Manga"}, languages={"AR"}))[-1]
-    assert second.source_status["multi"]["state"] == "cached"
+    assert second.source_status["multi"]["state"] == "done"
     assert len(sources.calls) == 1
 
 

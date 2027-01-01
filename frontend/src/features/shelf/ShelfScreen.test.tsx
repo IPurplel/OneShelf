@@ -58,7 +58,7 @@ describe("the works", () => {
     open();
     const shelf = await screen.findByRole("list", { name: "All" });
     const lines = within(shelf).getAllByRole("listitem").map((item) => item.querySelector(".workcard__line")!.textContent);
-    expect(lines).toEqual(["Chapter 17", "Not started", "Finished", "Not started"]);
+    expect(lines).toEqual(["Chapter 17", "Pinned Not started", "Finished", "Not started"]);
     expect(within(shelf).getByText("3 new")).toBeInTheDocument();
     expect(within(shelf).getByRole("link", { name: "The Irregular Chronicle" })).toHaveAttribute("href", "/works/w1");
   });
@@ -88,7 +88,7 @@ describe("the tabs", () => {
     const user = userEvent.setup();
     const calls = open();
     await screen.findByRole("tab", { name: "All 4" });
-    expect(screen.getAllByRole("tab").map((one) => one.textContent)).toEqual(["All4", "Reading1", "New chapters1", "Not started2", "Finished1", "My shelves"]);
+    expect(screen.getAllByRole("tab").map((one) => one.textContent)).toEqual(["All4", "Reading1", "New chapters1", "Not started2", "Finished1", "My collections"]);
     const before = calls.length;
     await user.click(tab(/^Reading/));
     expect(titles()).toEqual(["The Irregular Chronicle"]);

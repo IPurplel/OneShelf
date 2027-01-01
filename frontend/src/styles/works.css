@@ -32,7 +32,10 @@
 /* Cut off below, not at the sides, where a letter may reach a little further than its box. */
 .workcard__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-y: clip; overflow-wrap: anywhere;
   font-size: var(--text-m); font-weight: 500; line-height: 21px; }
+/* Chromium puts the dots of a title that runs against the page outside its box, over the next one: without them, then. */
+[dir="rtl"] :is(.workcard__title, .worklead__title):dir(ltr), [dir="ltr"] :is(.workcard__title, .worklead__title):dir(rtl) { overflow-x: clip; }
 .workcard__line { display: block; margin-block-start: 1px; color: var(--muted); font-size: var(--text-s); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workcard__line > svg { display: inline-block; vertical-align: -2px; }
 .workcard__line--wrap { white-space: normal; overflow: visible; }
 .workcard__line--problem { color: var(--danger); }
 /* The whole card is the link, and the link's name is the title. */
@@ -137,7 +140,10 @@
 .worklead { position: relative; grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: 216px minmax(0, 1fr); column-gap: 26px; }
 .worklead__text { grid-row: 1; align-self: end; display: grid; justify-items: start; gap: var(--space-3); padding-block-end: 26px; min-inline-size: 0; }
 .worklead__title { max-inline-size: 100%; font-size: var(--text-xxl); line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow-y: clip; }
+/* The cover leads to the work like every other cover: the link lies over all of it, and the buttons over the link. */
 .worklead__title a { text-decoration: none; }
+.worklead__title a::after { content: ""; position: absolute; inset: 0; }
+.worklead__text > :not(h3, p) { position: relative; z-index: 1; }
 .worklead__line { max-inline-size: 100%; color: var(--muted); text-wrap: balance; }
 @media (max-width: 899px) {
   .workrow__scroll { --past: var(--page-pad); }

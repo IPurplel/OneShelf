@@ -47,7 +47,7 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 | `GET /api/health` | Liveness: status, schema version, how this client was classified. |
 | `GET /api/ready` | Readiness: migrations applied, startup recovery finished, storage locations seen. Used by the container healthcheck. |
 | `GET /api/diagnostics/traffic` | Requests sent to each source and host since start, what they answered (`ok`, `throttled`, `refused`…), time spent queueing, requests shed, and each host's current backoff penalty and circuit. Counters only: no URL, header or body. |
-| `GET /api/events` | Server-sent events. One stream for progress and domain changes: downloads, catalogue refreshes, shelf, follows, notifications, health. Clients render from these rather than polling. |
+| `GET /api/events` | Server-sent events. One stream for progress and domain changes: downloads, catalogue refreshes, shelf, follows, notifications, health. Clients render from these rather than polling. An event that names a work goes only to the account it is about; what the household has to hear names none (`shelf.changed` with `files_deleted`, `download.job`). |
 
 ## Accounts (ADR 0006)
 
@@ -77,7 +77,9 @@ and read with, but every route for managers, every change to another account and
 `409 MANAGER_PASSWORD_REQUIRED` until it has set its own password.
 
 `422 INVALID_PROFILE` and `422 INVALID_PASSWORD` say what to change. Five wrong passwords are free, then the account
-waits 30 seconds, doubling up to 15 minutes, also across a restart; each device has a budget of its own besides.
+waits 30 seconds, doubling up to 15 minutes, also across a restart; each device has a budget of its own besides. Each
+wait is 15 minutes at most, but every further wrong guess starts another, and the right password is refused meanwhile
+too: whoever keeps guessing can keep somebody from signing in for as long as they go on. Browsers already signed in stay.
 `429 TOO_MANY_ATTEMPTS` carries `retry_after` in seconds and the `Retry-After` header.
 
 ## Sources and sessions (§9–13)
@@ -98,13 +100,13 @@ waits 30 seconds, doubling up to 15 minutes, also across a restart; each device 
 
 | Route | Purpose |
 |---|---|
-| `GET /api/search?q=…[&category=Manga&language=AR]` | Local-first search as SSE: `local` → `partial` → `complete`. Repeat either scope parameter to select several values. Only matching installed searchable sources run; an adapter with no category matches only unscoped category searches, while `Multi` matches any language. Updates include scoped `sources_total` and unscoped `sources_available`. Never blocks on a slow source. |
+| `GET /api/search?q=…[&category=Manga&language=AR]` | Local-first search as SSE: `local` → `partial` → `complete`. Repeat either scope parameter to select several values. Only matching installed searchable sources run; an adapter with no category matches only unscoped category searches, while `Multi` matches any language. Updates include scoped `sources_total` and unscoped `sources_available`, and for each source `pending`, `done` (with `complete`) or `failed`; an answer that was kept also reads `done`, since anything else would say that somebody searched for it before. Never blocks on a slow source. |
 | `POST /api/search/retry` `{query, source_id, categories?, languages?}` · `POST /api/resolve-url` · `GET /api/home` | Retry one source within the same scope, open a source URL directly, the Home surface. |
-| `POST /api/listings/bind` | Bind a source listing to a Work (creating one when needed). |
-| `POST /api/listings/open` | Open one search result: bind it and bring its details and catalogue. With `defer: true` it returns at once; details follow in the background with a `work.changed` event and the Work page asks for its catalogue. |
+| `POST /api/listings/bind` | Bind a source listing to a Work (creating one when needed): `{listing_id, work_id, track_id}`. A listing that is in a Work already stays there, whatever `work_id` was sent, unless a manager asks; `work_id` in the answer says where it is. The same holds for `open` and `download` below. |
+| `POST /api/listings/open` | Open one search result: bind it and bring its details and catalogue. With `defer: true` it returns at once; details follow in the background with a `work.changed` event, to whoever opened it and nobody else, and the Work page asks for its catalogue. |
 | `POST /api/listings/download` | Keep a search result in one tap: bind it, bring its catalogue if the library has none, and queue every available unit not already downloaded. Returns `queued` and `batch_ids`; `409 DOWNLOAD_UNSUPPORTED` for a read-only source, `409 NO_STORAGE_LOCATION` before a storage location exists. Search results mark such listings `downloadable`. |
 | `GET /api/tracks/{id}/catalog` · `POST /api/tracks/{id}/catalog/refresh` · `/trust` | Catalogue state, a refresh, and "Trust This Catalog" for a suspicious one. A refresh always asks the source; with `{"first": true}` (the Work page's own first look) it may use the page the source sent within the last minute. |
-| `POST /api/mappings/{merge,split,unlink,never-match}` | Durable user decisions about identity; they always win over source refreshes. Merging, splitting and unlinking move everybody's reading positions, so they are for managers. |
+| `POST /api/mappings/{merge,split,unlink,never-match}` | Durable user decisions about identity; they always win over source refreshes. They move everybody's reading positions or take a source away from everybody, so they are for managers. |
 | `GET /api/discover/sources` | Sources that can be browsed, with the lists each offers (`latest`, `trending`). See ADR 0004. |
 | `GET /api/discover/list?source=…&kind=latest\|trending&page=1..50` | One page of a source's own list, grouped into Works like search results, each with `on_shelf`. Returns `has_more` and `cached`. `422 INVALID_FEED`, `404 SOURCE_UNAVAILABLE`, `429 RATE_LIMITED`, `502 SOURCE_FAILED` (with `category`). |
 | `GET /api/covers?source=…&url=…` · `?source=…&listing_key=…[&language=…]` `[&w=240\|480\|1080]` `[&now=1]` | A cover, through the source's own network policy, and kept on this device after the first time. `w` asks for a display width (WebP, never enlarged); without it the source's own file (over 4 MB, a picture 1080 wide; over 16 MB or 40 megapixels, `413`). `now=1` is for a work's own page: the cover takes its turn beside that page's other requests, not after its chapter list. Answers `ETag` / `304`. `422 INVALID_URL`, `422 INVALID_SIZE`, `403`/`502 COVER_UNAVAILABLE`, `413 COVER_TOO_LARGE`, `415 NOT_AN_IMAGE`, `429 RATE_LIMITED`, `503 SOURCE_BUSY` with `Retry-After` while the source is under pressure. |
@@ -113,9 +115,11 @@ waits 30 seconds, doubling up to 15 minutes, also across a restart; each device 
 
 ## Downloads and reading (§16–19, §26–27)
 
-Files and the download list belong to the household and the list names nobody. Each batch says `mine` (this account
-asked for it) and `may_change` (theirs, or a manager asks): without it pausing, cancelling, retrying and reordering
-answer `403 MANAGER_REQUIRED`. A file is fetched once; whoever asks for it later gets the work on their shelf at once.
+Files belong to the household; the download list is each person's own, what their follows fetched included. A manager
+sees and controls everybody's: `mine` says whether this account asked for a batch, `may_change` is true for every batch
+one sees. Somebody else's batch, job or job file answers `404` exactly like one that does not exist. A work's page and
+the Reader say whether a chapter is on its way or here, whoever asked. A file is fetched once; whoever asks for it
+later gets the work on their shelf at once.
 In `/api/downloads/settings`, `auto_download` is each person's own; the other fields are the household's and for
 managers. Place, marks, quotes and reader settings are each person's own.
 
@@ -132,7 +136,8 @@ managers. Place, marks, quotes and reader settings are each person's own.
 
 All of this is each person's own. An id of something that is somebody else's answers exactly like an id that does not
 exist. Deleting files is for managers, also as `delete_files` of a shelf route; `removal-summary` tells them in
-`others_with_it` how many other people have the work, never who, and everybody else gets `null` there.
+`others_with_it` how many other people have the work, never who. It is `null` for everybody else, and while no file is
+downloaded.
 
 | Route | Purpose |
 |---|---|
@@ -149,7 +154,7 @@ exist. Deleting files is for managers, also as `delete_files` of a shelf route; 
 | `GET /api/storage` · `POST /api/storage/roots` · `/{root}/default` · `/{root}/remap` · `/{root}/migrate` · `POST /api/storage/migrations/{id}/discard-old-copy` · `POST /api/storage/scan` | Locations with space and reserve, resumable migration, mount remap, reconciliation. Old storage is never deleted automatically. `422 ROOT_REJECTED` adds `category`: `folder_missing`, `folder_overlaps` (inside or around a location there is), `folder_used` (holds another library) or `folder_closed` (no writing there). |
 | `POST /api/import/uploads?filename=` · `POST /api/import` | Review an upload (format, pages, association suggestions), then import by Copy or Move. |
 | `GET|POST /api/backups` · `POST /api/backups/verify` | Library and Full backups, retention, due state, same-disk warning. The list gives the file name only, and `folder`, where the copies are made: null in a container, whose path for it is not the one on the computer. Verifying and restoring take `{backup_id}`, the `id` from the list, or `{path}`, the full path of an archive that is in no list (one brought from another machine): `404 BACKUP_NOT_FOUND`, `422 BACKUP_FILE_GONE` when the recorded file is not there, `422 BACKUP_PATH_INCOMPLETE` for a name without its folder. |
-| `POST /api/restore/preflight` · `POST /api/restore` | Compatibility, plugins and permissions first; then Merge or Replace with a Safety Snapshot. The answer's `accounts` says what passwords that do not travel leave to do: `locked` (`[{id, name}]`, closed until a manager sets a password), `manager_password_required` (a manager is open next to other accounts and has to set one first) and `message` (the same in words, or `null`). |
+| `POST /api/restore/preflight` · `POST /api/restore` | Compatibility, plugins and permissions first; then Merge or Replace with a Safety Snapshot. The answer's `accounts` says what passwords that do not travel leave to do: `locked` (`[{id, name}]`: every account the restore added, closed until a manager sets a password, also if it had none; empty for a person alone), `manager_password_required` (a manager is open next to other accounts and has to set one first) and `message` (the same in words, or `null`). |
 | `POST /api/export/preview` · `POST /api/export` · `GET /api/export/{job}` · `POST /api/export/{job}/retry-failed` · `DELETE /api/export/history` | A resumable one-way copy of one or several works; history cleanup never deletes exported files. `422 EXPORT_REFUSED` adds `category` when it is about the folder: `destination_missing`, `destination_closed` (no writing there) or `destination_full`. |
 
 ## Remote access and first run (§28–29)

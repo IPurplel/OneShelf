@@ -11,8 +11,8 @@ stays excluded.
 **Still no cloud account.** An account is a row in this library's own database. Nothing is registered anywhere,
 nothing is sent anywhere, and there are no tenants, organisations or subscriptions.
 
-**One library, personal places in it.** Works, chapters, files, sources, catalogues, downloads and storage are
-the household's and exist once. What a person makes of them is theirs: shelf, progress, bookmarks, highlights,
+**One library, personal places in it.** Works, chapters, files, sources, catalogues, downloaded files and storage
+are the household's and exist once. What a person makes of them is theirs: shelf, progress, bookmarks, highlights,
 notes, tags, collections, follows, reading days, goals, reading settings, release notices and which notices they
 have seen. Correcting a title or a chapter number corrects it for everybody, because it describes the work.
 
@@ -34,6 +34,15 @@ name and no password until someone gives it one, so an update changes nothing fo
 **Managers.** Storage, sources, backups, diagnostics, deleting files and other accounts are for managers.
 Reading, searching and asking for a download are for everybody.
 
+**The download list is for who asked.** What somebody downloads says what they read, so everybody sees the batches
+they asked for, those of their follows included, and a manager, who looks after storage and sources, sees all of
+them. Anybody else's answers like one that does not exist. The file is still everybody's: a work's page says that a
+chapter is on its way or here, whoever asked, and the live events that keep it fresh name no work and nobody.
+
+**One number is told on purpose.** Files are deleted for the whole house, so before that a manager learns how many
+other people have the work (`others_with_it`), never who. In a small house that can give somebody away; deleting what
+somebody is reading without a word would be worse. It is told only to who may delete, and only while there is a file.
+
 **What a password does, and does not.** It keeps the people of a house out of each other's places inside OneShelf.
 It does not encrypt the database: whoever can open the files on the disk, or a backup, can read them.
 
@@ -42,5 +51,7 @@ that says who did it and each time the account was opened since. It cannot be pu
 of its own. This leaves a trace, it does not prevent: a manager who is inside can also set that password, and then
 the one the owner was told no longer works.
 
-**Backups carry the accounts, never their passwords or sessions.** After a restore an account that had a password
-stays locked until a manager sets a new one. A backup made before accounts restores into the first account.
+**Backups carry the accounts, never their passwords or sessions.** An account that a restore
+adds stays locked until a manager sets a password for it, also when it had none in the backup: it may have got one, or
+have been deleted, since. Only a person alone in the library goes on without one. An account that is still here keeps
+its own password. A backup made before accounts restores into the first account.
