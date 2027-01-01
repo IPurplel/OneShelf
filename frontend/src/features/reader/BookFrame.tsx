@@ -62,7 +62,7 @@ export function frameDocument(body: string, direction: "ltr" | "rtl", look: Book
       p, ul, ol, dl, pre, figure, blockquote, table, hr, h1, h2, h3, h4, h5, h6 { margin-block: 18px; }
       img { max-width: 100%; height: auto; }
       h1, h2, h3 { line-height: 1.3; }
-      mark { background: color-mix(in srgb, #f2b632 40%, var(--page)); color: inherit; }
+      mark { background: color-mix(in srgb, #f2b632 32%, var(--page)); color: inherit; }
       #${PLACE} { scroll-margin-block-start: 30vh; }
       button[popovertarget] { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; position: relative; }
       button[popovertarget]::after { content: ""; position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; min-width: 44px; width: 100%; height: 44px; }

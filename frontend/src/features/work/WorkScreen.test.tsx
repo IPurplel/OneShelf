@@ -773,7 +773,7 @@ describe("The page itself", () => {
     show({ language: "ar" });
     expect(await screen.findByRole("heading", { level: 1, name: "The Irregular Chronicle" })).toHaveAttribute("title", "The Irregular Chronicle");
     expect(screen.getByText(/ بالعربية من /)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "المزيد عن هذا العمل" }));
+    await user.click(screen.getByRole("button", { name: "تفاصيل أكثر" }));
     const sheet = screen.getByRole("dialog");
     for (const words of ["المؤلف", "النوع", "Irregulars", "不規則"]) expect(within(sheet).getByText(words)).toBeInTheDocument();
   });

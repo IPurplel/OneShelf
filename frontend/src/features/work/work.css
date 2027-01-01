@@ -124,10 +124,10 @@
   .layout__main:has(> .work) { padding-block-start: var(--space-3); }
   .work { grid-template-columns: 92px minmax(0, 1fr); gap: var(--space-3) var(--space-4); }
   .work__side, .work__main { display: contents; }
-  .work__back { grid-column: 1 / -1; display: grid; margin-block-end: calc(-1 * var(--space-2)); }
-  .work__cover { grid-area: 1 / 1; inline-size: 100%; min-inline-size: 0; }
+  .work__back { grid-area: 1 / 1 / auto / -1; display: grid; margin-block-end: calc(-1 * var(--space-2)); }
+  .work__cover { grid-area: 2 / 1; inline-size: 100%; min-inline-size: 0; }
   .work__cover > .ledge { margin-inline: -4px; }
-  .work__head { grid-area: 1 / 2; align-self: center; }
+  .work__head { grid-area: 2 / 2; align-self: center; }
   .work__title { font-size: var(--text-xl); }
   .work__do, .work__words, .work__chapters { grid-column: 1 / -1; }
   .work__tiles { grid-template-columns: repeat(4, auto); }

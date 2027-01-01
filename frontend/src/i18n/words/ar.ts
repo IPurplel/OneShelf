@@ -1666,7 +1666,7 @@ export default {
   "work.chosen.deleteTitle.many": "أتحذف ملفات {count} فصلًا؟",
   "work.chosen.deleteTitle.other": "أتحذف ملفات {count} فصل؟",
   "work.chosen.deleteBody": "هذه الملفات مشتركة بين الجميع هنا. تبقى الفصول في القائمة مع موضع قراءتك، ويمكن تنزيلها من جديد.",
-  "work.about.title": "المزيد عن هذا العمل",
+  "work.about.title": "تفاصيل أكثر",
   "work.about.name": "العنوان",
   "work.about.original": "العنوان الأصلي",
   "work.about.sources": "المصادر واللغات",
