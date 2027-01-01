@@ -605,8 +605,8 @@ def test_the_state_of_remote_access_is_reduced_for_everyone_but_managers(browser
 # -- the command on the host ---------------------------------------------------------------------------
 
 @pytest.fixture
-def host(config, monkeypatch, capsys):
-    monkeypatch.setenv("ONESHELF_DATA_DIR", config.data_dir)
+def host(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ONESHELF_DATA_DIR", str(tmp_path / "data"))
 
     def command(*arguments):
         code = run(["profile", *arguments])
