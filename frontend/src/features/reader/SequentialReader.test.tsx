@@ -1126,7 +1126,6 @@ describe("Reader chrome", () => {
       Object.defineProperty(down, "pointerType", { value: "touch" });
       fireEvent(stage, down);
       fireEvent.click(stage, { clientX, clientY: 300 });
-      act(() => { vi.advanceTimersByTime(300); });
     };
     tap(280);
     expect(screen.getByRole("toolbar", { name: /reading progress/i })).toHaveTextContent("2 / 3");
@@ -1137,6 +1136,16 @@ describe("Reader chrome", () => {
     expect(screen.getByRole("toolbar", { name: /reading controls/i })).toHaveAttribute("data-hidden", "true");
     tap(150);
     expect(screen.getByRole("toolbar", { name: /reading controls/i })).toHaveAttribute("data-hidden", "false");
+
+    // Two quick taps on a side are two pages; in the middle they zoom, and leave the bars as they were.
+    tap(280); tap(280);
+    fireEvent.doubleClick(stage, { clientX: 280, clientY: 300 });
+    expect(screen.getByRole("toolbar", { name: /reading progress/i })).toHaveTextContent("3 / 3");
+    expect(stage).toHaveAttribute("data-zoom", "1");
+    tap(150); tap(150);
+    fireEvent.doubleClick(stage, { clientX: 150, clientY: 300 });
+    expect(screen.getByRole("toolbar", { name: /reading controls/i })).toHaveAttribute("data-hidden", "false");
+    expect(Number(stage.getAttribute("data-zoom"))).toBeGreaterThan(1);
   });
 
   it("tells a finger about the sides once there is a page to turn, and not over a message", async () => {

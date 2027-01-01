@@ -76,8 +76,6 @@ const ZONES_HINT_KEY = "reader.hint.zones";
 const EDGE = 110;
 /** How much of the screen a key scrolls in a strip, where a page can be taller than the screen. */
 const LINE = 0.2, SCREENFUL = 0.85;
-/** A second tap this soon is a double tap (zoom), so a single tap waits this long before acting. */
-const TAP_SETTLE_MS = 240;
 
 function hintSeen(key = HINT_KEY): boolean {
   return personal.get(key) === "seen";
@@ -97,6 +95,16 @@ function coarsePointer(): boolean {
 function typingInto(target: EventTarget | null): boolean {
   return target instanceof HTMLElement
     && (target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName));
+}
+
+/** A press on something in the page that has its own answer, such as Try again. */
+const onControl = (target: EventTarget) => (target as HTMLElement).closest("button, a, input, label, select, textarea") !== null;
+
+/** Which of the page's thirds was pressed. */
+function thirdOf(event: React.MouseEvent<HTMLElement>): "left" | "middle" | "right" {
+  const { left, width } = event.currentTarget.getBoundingClientRect();
+  const x = width > 0 ? (event.clientX - left) / width : 0.5;
+  return x < 1 / 3 ? "left" : x > 2 / 3 ? "right" : "middle";
 }
 
 /** Space on a button presses the button. */
@@ -167,7 +175,6 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
   const [zonesHint, setZonesHint] = useState(false);
   const narrow = useMediaQuery(MOBILE_QUERY);
   const pointerKind = useRef<string>("mouse");
-  const pendingTap = useRef<ReturnType<typeof setTimeout> | null>(null);
   const indexRef = useRef(0);
   const root = useRef<HTMLDivElement | null>(null);
   /** Going from control to control with Tab, until another key or a press says otherwise. */
@@ -416,30 +423,16 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
 
   /**
    * The page's thirds are its buttons, for a finger and a mouse alike: the outer thirds turn the page the way the
-   * book reads, the middle shows or hides the bars (§26.5). A second tap close behind is a double tap, which
-   * zooms, so a single tap waits a moment before it acts.
+   * book reads, the middle shows or hides the bars (§26.5). Each answers at once. So a second tap on a side is
+   * one more page, and only in the middle, where two taps undo each other, does a double tap zoom.
    */
   const onStageClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (zoom > 1) return;
-    if ((event.target as HTMLElement).closest("button, a, input, label, select, textarea")) return;
-    if (pendingTap.current !== null) {
-      clearTimeout(pendingTap.current);
-      pendingTap.current = null;
-      return;
-    }
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0.5;
-    const side = x < 1 / 3 ? "left" : x > 2 / 3 ? "right" : "middle";
-    pendingTap.current = setTimeout(() => {
-      pendingTap.current = null;
-      setZonesHint(false);
-      if (side === "middle" || settings.mode === "long_strip") { toggleBars(); return; }
-      const forward = along === "rtl" ? side === "left" : side === "right";
-      step(forward ? 1 : -1);
-    }, TAP_SETTLE_MS);
+    if (zoom > 1 || onControl(event.target)) return;
+    setZonesHint(false);
+    const side = settings.mode === "long_strip" ? "middle" : thirdOf(event);
+    if (side === "middle") { toggleBars(); return; }
+    step((along === "rtl" ? side === "left" : side === "right") ? 1 : -1);
   }, [zoom, settings.mode, along, step, toggleBars]);
-
-  useEffect(() => () => { if (pendingTap.current !== null) clearTimeout(pendingTap.current); }, []);
 
   // The thirds are invisible, so a finger is told about them once, the first time there is a page to turn with them.
   const readable = loaded.size > 0 && failed.size === 0;
@@ -463,6 +456,12 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
     setZoom(1);
     setPan({ x: 0, y: 0 });
   }, []);
+
+  const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (onControl(event.target)) return;
+    if (zoom > 1) resetZoom();
+    else if (settings.mode === "long_strip" || thirdOf(event) === "middle") changeZoom(ZOOM_STEP * 1.6);
+  };
 
   /** Full screen is the reader's own (§26.5), bars and sheets and all: of a part of the page they would stay behind. */
   const toggleFullscreen = useCallback(() => {
@@ -813,7 +812,7 @@ export function ReaderScreen({ unitId, workId, trackId, details: givenDetails, o
            ref={stage} onPointerDown={(event) => { interacted.current = true; pointerKind.current = event.pointerType || "mouse"; }}
            onClick={onStageClick}
            onMouseMove={onMouseMove} onDragStart={(event) => event.preventDefault()}
-           onWheel={onWheel} onScroll={onScroll} onDoubleClick={() => (zoom > 1 ? resetZoom() : changeZoom(ZOOM_STEP * 1.6))}
+           onWheel={onWheel} onScroll={onScroll} onDoubleClick={onDoubleClick}
            onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}
            style={{ "--reader-zoom": zoom, "--reader-pan-x": `${pan.x}px`,
                     "--reader-pan-y": `${pan.y}px`,
