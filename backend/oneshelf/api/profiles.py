@@ -15,7 +15,7 @@ from fastapi.routing import APIRoute
 from oneshelf.api.auth import access, is_https
 from oneshelf.api.rate_limit import seconds_to_wait
 from oneshelf.auth.sessions import cookie_attributes
-from oneshelf.notifications.service import IMPORTANT
+from oneshelf.notifications.service import NotificationService
 from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.profiles.service import (LIMIT, Profile, ProfileError, ProfileService, manager_required, not_found,
                                        require_manager, too_many_attempts)
@@ -56,6 +56,10 @@ def accounts(request: Request) -> ProfileService:
 
 def sessions(request: Request) -> ProfileSessions:
     return request.app.state.services.profile_sessions
+
+
+def _notices(request: Request) -> NotificationService:
+    return request.app.state.services.notifications
 
 
 def _current(request: Request) -> CurrentProfile | None:
@@ -177,6 +181,7 @@ async def select_profile(request: Request, profile_id: str):
     if password:
         _count_attempt(request)
     profile = await accounts(request).open(profile_id, password)
+    _notices(request).account_opened(profile.id)
     return _sign_in(request, answer(_profile(profile)), profile.id, remember=remember)
 
 
@@ -234,12 +239,9 @@ async def set_password(request: Request, profile_id: str,
                                                    new_password=body.get("new_password"))
     response = answer(_profile(profile))
     if actor.id == profile_id:
+        _notices(request).own_password_set(profile_id)
         return _sign_in(request, response, profile_id, remember=session is not None and session.remembered)
-    # A new password the owner of the account did not choose is something they must be able to see.
-    manager = accounts(request).get(actor.id)
-    request.app.state.services.notifications.notify(
-        IMPORTANT, profile_id=profile_id, dedupe_key="account-password", title="A new password was set for you",
-        summary=f"{manager.name} set a new password for your account.", data={"by": manager.name})
+    _notices(request).password_set_by(accounts(request).get(actor.id).name, profile_id=profile_id)
     return response
 
 

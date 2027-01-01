@@ -23,6 +23,10 @@ ATTENTION_PREFIXES = ("source-auth:", "storage-low:", "download-failed:", "catal
                       "source-bootstrap:")
 NEVER_NOTIFY = {"retry_succeeded", "health_probe", "cache_cleanup", "page_repaired", "temporary_timeout",
                 "download_progress", "backup_success"}
+ACCOUNT_PASSWORD = "account-password"
+# A notice its reader cannot put away: whoever could is not yet known to be the person it is for.
+HELD = "coalesce(json_extract(payload_json, '$.data.held'), 0)"
+OPENINGS_KEPT = 20
 
 
 @dataclass(frozen=True)
@@ -161,7 +165,7 @@ class NotificationService:
         with transaction(self.conn):
             cursor = self.conn.execute(
                 "INSERT INTO notification_seen (profile_id, notification_id, seen_at)"
-                " SELECT ?, id, ? FROM notifications WHERE profile_id = ? OR profile_id IS NULL"
+                f" SELECT ?, id, ? FROM notifications WHERE (profile_id = ? OR profile_id IS NULL) AND NOT {HELD}"
                 " ON CONFLICT (profile_id, notification_id) DO NOTHING", (profile_id, self._now(), profile_id))
         return cursor.rowcount
 
@@ -169,7 +173,7 @@ class NotificationService:
         """Empty this person's list of what they have seen. The household's notice goes once nobody's list has it."""
         with transaction(self.conn):
             removed = self.conn.execute(
-                "DELETE FROM notifications WHERE profile_id = ? AND id IN"
+                f"DELETE FROM notifications WHERE profile_id = ? AND NOT {HELD} AND id IN"
                 " (SELECT notification_id FROM notification_seen WHERE profile_id = ?)",
                 (profile_id, profile_id)).rowcount
             removed += self.conn.execute(
@@ -183,18 +187,61 @@ class NotificationService:
 
     def cleanup(self, *, profile_id: str) -> int:
         """Bounded history: 30 days or 500 entries, whichever comes first (§30.15, §42), for this person's notices
-        and for the household's. Nobody else's are touched."""
+        and for the household's. Nobody else's are touched, and a notice that is held stays."""
         cutoff = (self.clock() - DEFAULTS.notifications.history_max_age).isoformat()
         removed = 0
         with transaction(self.conn):
             for owner in (profile_id, None):
-                removed += self.conn.execute("DELETE FROM notifications WHERE profile_id IS ? AND updated_at < ?",
+                removed += self.conn.execute(f"DELETE FROM notifications WHERE profile_id IS ? AND NOT {HELD} AND updated_at < ?",
                                              (owner, cutoff)).rowcount
                 removed += self.conn.execute(
-                    "DELETE FROM notifications WHERE profile_id IS ? AND id NOT IN (SELECT id FROM notifications"
+                    f"DELETE FROM notifications WHERE profile_id IS ? AND NOT {HELD} AND id NOT IN (SELECT id FROM notifications"
                     " WHERE profile_id IS ? ORDER BY updated_at DESC LIMIT ?)",
                     (owner, owner, DEFAULTS.notifications.history_max_entries)).rowcount
         return removed
+
+    # -- a password somebody else set --------------------------------------------------------------
+
+    def _password_notice(self, profile_id: str) -> tuple[str, dict] | None:
+        """The notice about a manager's password and what it says, while the account has none of its own."""
+        row = self.conn.execute("SELECT id, payload_json FROM notifications WHERE profile_id = ? AND dedupe_key = ?"
+                                f" AND {HELD}", (profile_id, ACCOUNT_PASSWORD)).fetchone()
+        return None if row is None else (row["id"], json.loads(row["payload_json"]))
+
+    def _rewrite_password_notice(self, profile_id: str, **changes) -> None:
+        found = self._password_notice(profile_id)
+        if found is None:
+            return
+        notice_id, payload = found
+        payload["data"].update(changes)
+        with transaction(self.conn):
+            self.conn.execute("UPDATE notifications SET payload_json = ?, updated_at = ? WHERE profile_id = ? AND id = ?",
+                              (json.dumps(payload), self._now(), profile_id, notice_id))
+        self._changed({"dedupe_key": ACCOUNT_PASSWORD, "class": IMPORTANT}, profile_id)
+
+    def password_set_by(self, manager: str, *, profile_id: str) -> None:
+        """A password the owner of the account did not choose is something they must be able to see. Whoever set it
+        can also enter with it, so the notice is held until the account has a password of its own, and keeps saying
+        when the account was opened, also when a manager sets yet another password."""
+        found = self._password_notice(profile_id)
+        opened = found[1]["data"]["opened_at"] if found else []
+        with transaction(self.conn):
+            self.conn.execute("DELETE FROM notification_seen WHERE profile_id = ? AND notification_id IN"
+                              " (SELECT id FROM notifications WHERE profile_id = ? AND dedupe_key = ?)",
+                              (profile_id, profile_id, ACCOUNT_PASSWORD))
+        self.notify(IMPORTANT, profile_id=profile_id, dedupe_key=ACCOUNT_PASSWORD,
+                    title="A new password was set for you", summary=f"{manager} set a new password for your account.",
+                    data={"by": manager, "held": True, "opened_at": opened})
+
+    def account_opened(self, profile_id: str) -> None:
+        found = self._password_notice(profile_id)
+        if found is not None:
+            opened = [*found[1]["data"]["opened_at"], self._now()][-OPENINGS_KEPT:]
+            self._rewrite_password_notice(profile_id, opened_at=opened)
+
+    def own_password_set(self, profile_id: str) -> None:
+        """The notice stays, and can now be put away like any other."""
+        self._rewrite_password_notice(profile_id, held=False)
 
     # -- typed helpers -----------------------------------------------------------------------------
 

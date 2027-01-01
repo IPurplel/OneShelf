@@ -13,7 +13,6 @@ def _id_of(client):
     return client.get("/api/profiles").json()["current"]
 
 
-@pytest.mark.xfail(strict=True, reason="the notice can be seen and cleared by whoever set the password")
 def test_a_manager_who_set_a_password_cannot_take_the_notice_about_it_away(browser, parent, child):
     child_id = _id_of(child)
     assert parent.put(f"/api/profiles/{child_id}/password",
