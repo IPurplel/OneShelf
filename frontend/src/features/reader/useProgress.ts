@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ApiError, api } from "@/api/client";
 import { connection } from "@/api/connection";
-import { forgetUnsaved, keepUnsaved, opened, unheard } from "./unsaved";
+import { forgetUnsaved, keepUnsaved, opened, stillCounts, unheard, unsaved } from "./unsaved";
 
 export type ProgressState = { read_state: string; fraction: number | null; locator: unknown; revision: number };
 type Position = { fraction: number; locator: unknown };
@@ -22,7 +22,12 @@ function progressSession(unitId: string, memory?: Memory) {
   let pending: Position | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let initial: Promise<ProgressState> | null = null;
-  const recalled = memory?.recall() ?? null;
+  const remembered = memory?.recall() ?? null;
+  /** Read here before and never heard by the library. It is shown in place of an older one, and sent by this session. */
+  const left = unsaved(unitId);
+  const showsLeft = left !== null && (remembered === null || stillCounts(left, remembered));
+  const recalled: ProgressState | null = showsLeft
+    ? { read_state: "partial", fraction: left.fraction, locator: left.locator, revision: left.revision ?? -1 } : remembered;
   const clearTimer = () => { if (timer !== null) clearTimeout(timer); timer = null; };
 
   const send = async () => {
@@ -62,8 +67,9 @@ function progressSession(unitId: string, memory?: Memory) {
     void send();
   };
   const load = (): Promise<ProgressState> => initial ??= api.get<ProgressState>(path).then((state) => {
-      if (recalled !== null && state.revision > recalled.revision
-          && JSON.stringify(state.locator) !== JSON.stringify(recalled.locator)) {
+      const leftCounts = left !== null && stillCounts(left, state);
+      if (!leftCounts && recalled !== null && (showsLeft || (state.revision > recalled.revision
+          && JSON.stringify(state.locator) !== JSON.stringify(recalled.locator)))) {
         // Moved on somewhere else since: a page turned here before that was known was turned from the old position.
         // (The same place with a higher revision is what was remembered here, saved in the meantime.)
         pending = null;
@@ -72,21 +78,32 @@ function progressSession(unitId: string, memory?: Memory) {
       }
       revision = state.revision;
       ready = true;
-      if (pending === null) memory?.remember(state);
+      if (pending === null) {
+        // Looked up again: the session before this one may have failed to save only after this one began.
+        const kept = unsaved(unitId);
+        if (kept !== null && stillCounts(kept, state)) {
+          pending = { fraction: kept.fraction, locator: kept.locator };
+          due = true;
+          state = { ...state, read_state: "partial", ...pending };
+        } else if (kept !== null) forgetUnsaved(unitId);
+        memory?.remember(state);
+      }
       void send();
       return state;
     }).catch((error) => { initial = null; throw error; });
   const flush = () => {
     clearTimer();
     due = true;
-    if (!ready && pending !== null) void load().catch((error) => {
-      if (pending !== null && unheard(error)) keepUnsaved(unitId, { ...pending, revision: recalled?.revision ?? null });
+    if (!ready && (pending !== null || unsaved(unitId) !== null)) void load().catch((error) => {
+      if (pending !== null && unheard(error)) keepUnsaved(unitId, { ...pending, revision: showsLeft ? left.revision : recalled?.revision ?? null });
     });
     else void send();
   };
   return {
     load,
     recalled,
+    /** Known from this visit, so shown at once. A place that was only left unsaved waits for the library's answer. */
+    atOnce: remembered !== null,
     record: (fraction: number, locator: unknown) => {
       pending = { fraction, locator };
       // Not saved yet, so it carries the revision it was read against: a newer one from elsewhere still wins.
@@ -100,7 +117,8 @@ function progressSession(unitId: string, memory?: Memory) {
 }
 
 /**
- * Debounced, serialized saves; opening/resuming a reader never writes a position.
+ * Debounced, serialized saves; opening/resuming a reader never writes a position, except one read here before that
+ * could not be saved then.
  *
  * With a memory, `stored` is what it recalls until the library answers, and `settled` says whether to go on
  * waiting for a position. A write always carries the revision the library answered with, never a recalled one.
@@ -132,5 +150,6 @@ export function useProgress(unitId: string, memoryOf?: (unitId: string) => Memor
   const record = useCallback((fraction: number, locator: unknown) => session.record(fraction, locator), [session]);
   const answered = loaded?.session === session ? loaded : null;
   return { record, flush: session.flush, setRevision: session.setRevision,
-           stored: answered?.state ?? session.recalled, settled: answered !== null || session.recalled !== null };
+           stored: answered?.state ?? (answered !== null || session.atOnce ? session.recalled : null),
+           settled: answered !== null || session.atOnce };
 }
