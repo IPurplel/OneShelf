@@ -1521,4 +1521,6 @@ export default {
   "pdf.noText": "This page has no text to highlight.",
   "pdf.fitWidth": "Full width",
   "pdf.fitPage": "Whole page",
+  "field.empty": "This is still empty.",
+  "field.tooShort": "This is too short.",
 } as const;

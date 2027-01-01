@@ -1796,4 +1796,6 @@ export default {
   "pdf.noText": "لا يوجد نص في هذه الصفحة لتظليله.",
   "pdf.fitWidth": "بعرض الشاشة",
   "pdf.fitPage": "الصفحة كاملة",
+  "field.empty": "هذا الحقل فارغ.",
+  "field.tooShort": "هذه أقصر من المطلوب.",
 } as const;
