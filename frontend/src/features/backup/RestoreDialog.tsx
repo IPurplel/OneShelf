@@ -38,10 +38,10 @@ export function RestoreDialog({ backup, onClose, onDone }: { backup: Backup; onC
 
   useEffect(() => {
     let live = true;
-    api.post<Preflight>("/api/restore/preflight", { path: backup.path })
+    api.post<Preflight>("/api/restore/preflight", { backup_id: backup.id })
       .then((answer) => { if (live) setFound(answer); }, (failure) => { if (live) setProblem(errorText(failure)); });
     return () => { live = false; };
-  }, [backup.path]);
+  }, [backup.id]);
 
   const asking = found?.plugins.filter((plugin) => plugin.installed && plugin.new_permissions.length > 0) ?? [];
   const absent = found?.plugins.filter((plugin) => !plugin.installed) ?? [];
@@ -52,7 +52,7 @@ export function RestoreDialog({ backup, onClose, onDone }: { backup: Backup; onC
     setProblem(null);
     try {
       const { accounts } = await api.post<{ accounts?: AccountsAnswer }>("/api/restore", {
-        path: backup.path, mode, ...(asking.length > 0 && { approve_new_permissions: true }),
+        backup_id: backup.id, mode, ...(asking.length > 0 && { approve_new_permissions: true }),
       });
       await refresh();
       toast.success(t("backup.restored"));

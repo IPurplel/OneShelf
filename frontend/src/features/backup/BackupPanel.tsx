@@ -11,7 +11,7 @@ import { bytes, isolate } from "@/lib/format";
 import { AccountsAfter, type AccountsAnswer } from "./AccountsAfter";
 import { RestoreDialog } from "./RestoreDialog";
 
-export type Backup = { id: string; path: string; kind: "library" | "full"; created_at: string; verified_at: string | null; size_bytes: number; present: boolean };
+export type Backup = { id: string; kind: "library" | "full"; created_at: string; verified_at: string | null; size_bytes: number; present: boolean };
 type Backups = { backups: Backup[]; due: boolean; location_warning: { same_device_as_library: boolean } | null };
 
 /** Copies of the library: what there is, making one, and bringing one back. */
@@ -50,7 +50,7 @@ export function BackupPanel() {
     <Panel title={t("backup.title")}>
       {data === null ? <Waiting error={error} retry={reload} /> : data.backups.length === 0 ? <p className="panel__help">{t("backup.none")}</p> : (
         <ul className="rows">{data.backups.map((backup) => (
-          <li key={backup.path} className="rows__row">
+          <li key={backup.id} className="rows__row">
             <div className="rows__words">
               <p className="rows__name">{date(backup.created_at, { dateStyle: "long", timeStyle: "short" })}</p>
               <p className="rows__note">{t(`backup.kind.${backup.kind}`)}{backup.present && <> ({isolate(bytes(backup.size_bytes))})</>}</p>

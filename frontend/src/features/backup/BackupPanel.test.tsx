@@ -11,10 +11,10 @@ import { get, mockApi, post, put } from "@/test/http";
 
 const BACKUPS = {
   backups: [
-    { id: "b1", path: "/backups/library-2026-09-18.osbackup", kind: "library", checksum: "a".repeat(64),
+    { id: "b1", path: "library-2026-09-18.osbackup", kind: "library", checksum: "a".repeat(64),
       created_at: "2026-09-18T03:00:00+00:00", verified_at: "2026-09-18T03:01:00+00:00", counts: {},
       size_bytes: 24_000_000, present: true },
-    { id: "b2", path: "/backups/library-2026-09-11.osbackup", kind: "library", checksum: "b".repeat(64),
+    { id: "b2", path: "library-2026-09-11.osbackup", kind: "library", checksum: "b".repeat(64),
       created_at: "2026-09-11T03:00:00+00:00", verified_at: null, counts: {},
       size_bytes: 0, present: false },
   ],
@@ -156,7 +156,7 @@ describe("Backup", () => {
 
     await user.click(within(rows[0]!).getByRole("button", { name: /restore/i }));
     const dialog = await screen.findByRole("dialog", { name: /restore/i });
-    expect(calls.some((c) => c.url === "/api/restore/preflight")).toBe(true);
+    expect(calls.find((c) => c.url === "/api/restore/preflight")?.body).toEqual({ backup_id: "b1" });
 
     // Step 2: what the archive holds, and what it expects of your sources.
     expect((await within(dialog).findByText("Works")).nextSibling).toHaveTextContent("12");
@@ -172,7 +172,7 @@ describe("Backup", () => {
 
     await user.click(within(dialog).getByRole("button", { name: /^restore$/i }));
     const restore = calls.find((c) => c.url === "/api/restore");
-    expect((restore!.body as { mode: string }).mode).toBe("replace");
+    expect(restore!.body).toEqual({ backup_id: "b1", mode: "replace" });
   });
 
   it("refuses an incompatible archive with the reason", async () => {

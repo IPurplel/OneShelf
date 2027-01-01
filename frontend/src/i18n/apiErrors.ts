@@ -27,6 +27,8 @@ const ACCOUNT_MESSAGES: Record<string, StringKey> = {
 const MESSAGES: Record<string, StringKey> = {
   ...ACCOUNT_MESSAGES,
   BACKUP_FAILED: "error.backupFailed",
+  BACKUP_NOT_FOUND: "error.code.backupNotFound",
+  BACKUP_FILE_GONE: "error.code.backupFileGone",
   BACKUP_UNREADABLE: "error.backupUnreadable",
   RESTORE_REFUSED: "error.restoreRefused",
   ROOT_REJECTED: "error.storageRejected",

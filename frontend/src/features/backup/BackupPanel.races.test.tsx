@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render";
 import { BackupPanel } from "./BackupPanel";
 
-const backups = ["A", "B"].map((id) => ({ id, path: `/backups/${id}.zip`, kind: "library",
+const backups = ["A", "B"].map((id) => ({ id, path: `${id}.zip`, kind: "library",
   created_at: "2026-10-07T00:00:00Z", verified_at: null, size_bytes: 1000, present: true }));
 const preflight = (works: number) => ({ ok: true, compatible: true, kind: "library", schema_version: 16,
   counts: { works }, plugins: [], space_needed: 100, issues: [] });
@@ -24,9 +24,9 @@ it("keeps B's preflight after a closed A request resolves late", async () => {
   vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
     if (url === "/api/backups") return Promise.resolve(json({ backups, due: false, location_warning: null }));
     if (url === "/api/restore/preflight") {
-      const path = JSON.parse(String(init?.body)).path as string;
-      calls.push(path);
-      return path.endsWith("A.zip") ? a.promise : Promise.resolve(json(preflight(222)));
+      const id = JSON.parse(String(init?.body)).backup_id as string;
+      calls.push(id);
+      return id === "A" ? a.promise : Promise.resolve(json(preflight(222)));
     }
     if (url === "/api/restore") return Promise.resolve(json({}));
     return Promise.resolve(json({}));
@@ -42,7 +42,7 @@ it("keeps B's preflight after a closed A request resolves late", async () => {
   await act(async () => a.resolve(json(preflight(111))));
   expect(within(dialog).getByText("222")).toBeInTheDocument();
   expect(within(dialog).queryByText("111")).toBeNull();
-  expect(calls).toEqual(["/backups/A.zip", "/backups/B.zip"]);
+  expect(calls).toEqual(["A", "B"]);
 });
 
 it("ignores a late A error while B is open", async () => {
@@ -50,7 +50,7 @@ it("ignores a late A error while B is open", async () => {
   vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
     if (url === "/api/backups") return Promise.resolve(json({ backups, due: false, location_warning: null }));
     if (url === "/api/restore/preflight")
-      return JSON.parse(String(init?.body)).path.endsWith("A.zip") ? a.promise : Promise.resolve(json(preflight(222)));
+      return JSON.parse(String(init?.body)).path === "A" ? a.promise : Promise.resolve(json(preflight(222)));
     return Promise.resolve(json({}));
   }));
   const user = userEvent.setup();

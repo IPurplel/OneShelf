@@ -124,6 +124,12 @@ class PathBody(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
 
 
+class BackupChoice(BaseModel):
+    """Which archive: the id of one in the list, or the full path of one no list knows, carried here from elsewhere."""
+    backup_id: str | None = Field(default=None, min_length=1, max_length=64)
+    path: str | None = Field(default=None, min_length=1, max_length=4096)
+
+
 @router.post("/storage/roots/{root_id}/default")
 async def make_default(request: Request, root_id: str):
     try:
@@ -343,38 +349,60 @@ async def create_backup(request: Request, body: BackupBody, background: bool = F
     return await _answer(request, "backup", background, job)
 
 
+def _archive(request: Request, choice: BackupChoice) -> str | JSONResponse:
+    """The place of the chosen archive, or the answer that says why there is none."""
+    if choice.backup_id is not None and choice.path is None:
+        record = next((r for r in services(request).backups.list_backups() if r.id == choice.backup_id), None)
+        if record is None:
+            return error(404, "BACKUP_NOT_FOUND", "There is no such backup in the list any more.")
+        if not Path(record.path).is_file():
+            return error(422, "BACKUP_FILE_GONE", "The file of this backup is no longer where it was written."
+                                                  " If it is on a disk that is not connected, connect it and try again.")
+        return record.path
+    # A name alone would be looked for wherever the server happened to be started.
+    if choice.backup_id is not None or choice.path is None or not Path(choice.path).is_absolute():
+        return error(422, "BACKUP_PATH_INCOMPLETE",
+                     "Name the backup by its backup_id from the list, or by the full path of its file.")
+    return choice.path
+
+
 @router.post("/backups/verify")
-async def verify_backup(request: Request, body: PathBody):
+async def verify_backup(request: Request, body: BackupChoice):
+    if isinstance(path := _archive(request, body), JSONResponse):
+        return path
     backups = services(request).backups
-    result = await in_worker(backups.conn, lambda conn: rebound(backups, conn).verify(body.path))
+    result = await in_worker(backups.conn, lambda conn: rebound(backups, conn).verify(path))
     return {"ok": result.ok, "reason": result.reason}
 
 
 @router.post("/restore/preflight")
-async def restore_preflight(request: Request, body: PathBody):
+async def restore_preflight(request: Request, body: BackupChoice):
+    if isinstance(path := _archive(request, body), JSONResponse):
+        return path
     try:
         restore_service = services(request).restore
         preflight = await in_worker(restore_service.conn,
-                                    lambda conn: rebound(restore_service, conn).preflight(body.path))
+                                    lambda conn: rebound(restore_service, conn).preflight(path))
     except RestoreError as exc:
         return error(422, "BACKUP_UNREADABLE", str(exc))
     return {**asdict(preflight), "plugins": [asdict(p) for p in preflight.plugins]}
 
 
-class RestoreBody(BaseModel):
-    path: str = Field(min_length=1, max_length=4096)
+class RestoreBody(BackupChoice):
     mode: Literal["merge", "replace"] = "merge"
     approve_new_permissions: bool = False
 
 
 @router.post("/restore")
 async def restore(request: Request, body: RestoreBody, background: bool = False):
+    if isinstance(path := _archive(request, body), JSONResponse):
+        return path
     restore_service = services(request).restore
 
     async def job():
         try:
             report = await in_worker(restore_service.conn, lambda conn: rebound(restore_service, conn).restore(
-                body.path, mode=body.mode, approve_new_permissions=body.approve_new_permissions))
+                path, mode=body.mode, approve_new_permissions=body.approve_new_permissions))
         except RestoreBlocked as exc:
             return _failure(409, "PERMISSION_REVIEW_REQUIRED", str(exc))
         except RestoreError as exc:

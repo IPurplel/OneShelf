@@ -158,6 +158,58 @@ def test_backup_restore_round_trip(api):
     assert client.get("/api/shelf").json()["entries"][0]["work_id"] == outcome["work_id"]
 
 
+def test_a_backup_is_restored_with_what_the_list_gave(api):
+    """The list names no folder, so what it gives has to be enough by itself."""
+    client, tmp_path, _ = api
+    _, outcome = import_cbz(client, tmp_path)
+    client.post("/api/backups", json={"kind": "library"})
+    listed = client.get("/api/backups").json()["backups"][0]
+    assert listed["path"] == Path(listed["path"]).name
+    which = {"backup_id": listed["id"]}
+    assert client.post("/api/backups/verify", json=which).json() == {"ok": True, "reason": None}
+    assert client.post("/api/restore/preflight", json=which).json()["counts"]["works"] == 1
+    for mode in ("merge", "replace"):
+        client.delete(f"/api/shelf/{outcome['work_id']}")
+        assert client.get("/api/shelf").json()["entries"] == []
+        restored = client.post("/api/restore", json={**which, "mode": mode})
+        assert restored.status_code == 200 and restored.json()["accounts"]["locked"] == []
+        assert [entry["work_id"] for entry in client.get("/api/shelf").json()["entries"]] == [outcome["work_id"]]
+
+
+def test_two_backups_of_one_name_are_told_apart(api):
+    client, tmp_path, _ = api
+    conn = client.app.state.services.conn
+    import_cbz(client, tmp_path, title="First Work", name="first.cbz")
+    one = client.post("/api/backups", json={"kind": "library", "location": str(tmp_path / "one")}).json()
+    import_cbz(client, tmp_path, title="Second Work", name="second.cbz")
+    two = client.post("/api/backups", json={"kind": "library", "location": str(tmp_path / "two")}).json()
+    moved = Path(two["path"]).rename(tmp_path / "two" / Path(one["path"]).name)
+    conn.execute("UPDATE backup_records SET location = ? WHERE id = ?", (str(moved), two["id"]))
+    conn.commit()
+    listed = {entry["id"]: entry["path"] for entry in client.get("/api/backups").json()["backups"]}
+    assert listed[one["id"]] == listed[two["id"]]
+    for record, works in ((one, 1), (two, 2)):
+        assert client.post("/api/restore/preflight", json={"backup_id": record["id"]}).json()["counts"]["works"] == works
+
+
+@pytest.mark.parametrize("route", ["/api/backups/verify", "/api/restore/preflight", "/api/restore"])
+def test_a_backup_that_cannot_be_opened_says_why(api, route, monkeypatch):
+    client, tmp_path, _ = api
+    created = client.post("/api/backups", json={"kind": "library"}).json()
+    monkeypatch.chdir(Path(created["path"]).parent)     # where a bare name would be found by accident
+
+    def refused(**which):
+        answer = client.post(route, json=which)
+        return answer.status_code, answer.json()["error"]["code"]
+
+    assert refused(path=Path(created["path"]).name) == (422, "BACKUP_PATH_INCOMPLETE")
+    assert refused() == (422, "BACKUP_PATH_INCOMPLETE")
+    assert refused(path=created["path"], backup_id=created["id"]) == (422, "BACKUP_PATH_INCOMPLETE")
+    assert refused(backup_id="nobody") == (404, "BACKUP_NOT_FOUND")
+    Path(created["path"]).unlink()
+    assert refused(backup_id=created["id"]) == (422, "BACKUP_FILE_GONE")
+
+
 def test_export_preview_and_run(api):
     client, tmp_path, _ = api
     _, outcome = import_cbz(client, tmp_path)

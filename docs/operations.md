@@ -164,7 +164,16 @@ curl http://127.0.0.1:8420/api/backups           # list, due, same-disk warning
    stays closed until a manager sets a new one. A library from before accounts goes to the first account.
 
 **Moving to a new machine.** Start OneShelf there and restore before naming the first account: whoever was the first
-account in the archive is then the first here.
+account in the archive is then the first here. The interface offers only backups made on that machine, so copy the
+archive into a folder the server can read (in a container: one that is mounted into it) and name it by its full path
+as the server sees it. Look first, then restore:
+
+```bash
+curl -X POST http://127.0.0.1:8420/api/restore/preflight -H 'Content-Type: application/json' \
+  -d '{"path":"/data/backups/oneshelf-library-….osbackup"}'
+curl -X POST http://127.0.0.1:8420/api/restore -H 'Content-Type: application/json' \
+  -d '{"path":"/data/backups/oneshelf-library-….osbackup","mode":"replace"}'
+```
 
 - If you were alone and had no password, you go on as before, with nothing to do.
 - If others have accounts too, the answer of the restore (`accounts`) says what is left. Open the manager's account,

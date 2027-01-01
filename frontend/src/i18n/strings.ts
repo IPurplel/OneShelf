@@ -376,6 +376,8 @@ export const STRINGS = {
     "storage.scan.fine": "Nothing new is missing or damaged.",
     "remote.reset.heading": "Lost a device?",
     "remote.reset.help": "Remove its passkey above. If you are not sure who still has one, start over.",
+    "error.code.backupNotFound": "This copy is not in the list any more.",
+    "error.code.backupFileGone": "The file of this copy is no longer where it was written. If it is on a disk that is not connected, connect it and try again.",
     // ACCOUNTS end.
     "app.name": "OneShelf",
     "nav.primary": "Primary",
@@ -1696,6 +1698,8 @@ export const STRINGS = {
     "storage.scan.fine": "لا شيء جديد مفقود أو تالف.",
     "remote.reset.heading": "فقدت جهازًا؟",
     "remote.reset.help": "أزل مفتاحه من القائمة أعلاه. وإن لم تكن متأكدًا ممن لا يزال لديه مفتاح، فابدأ من جديد.",
+    "error.code.backupNotFound": "لم تعد هذه النسخة في القائمة.",
+    "error.code.backupFileGone": "لم يعد ملف هذه النسخة في مكانه. إن كان على قرص غير متصل، فوصّله وحاول مرة أخرى.",
     // ACCOUNTS end.
     "app.name": "ون شيلف",
     "nav.primary": "الرئيسي",
