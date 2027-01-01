@@ -165,10 +165,20 @@ def test_trust_this_catalog_accepts_only_complete_snapshots(db, trust, track):
 def test_previous_trusted_catalog_is_retained_and_history_is_bounded(db, trust, track):
     for count in (5, 6, 7, 8):
         trust.refresh(track, complete(units(count)), plugin_version="1.0.0")
-    trusted = db.execute("SELECT trust, unit_count FROM catalog_snapshots WHERE track_id = ? AND trust IN"
-                         " ('trusted_current','trusted_previous') ORDER BY fetched_at", (track,)).fetchall()
-    assert [(r["trust"], r["unit_count"]) for r in trusted] == [("trusted_previous", 7), ("trusted_current", 8)]
+    assert trust.trusted_catalog(track).unit_count == 8 and trust.previous_catalog(track).unit_count == 7
     assert db.execute("SELECT count(*) FROM catalog_snapshots WHERE track_id = ?", (track,)).fetchone()[0] <= 6
+
+
+def test_snapshots_taken_in_one_clock_tick_keep_their_order(db, trust, track, monkeypatch):
+    # Windows' clock gave 17 distinct times in 20,000 reads (measured 2026-11-09): refreshes that share a
+    # timestamp must still be told apart by the order they were taken in, or pruning may keep an older one.
+    from oneshelf.catalog import trust as trust_module
+    monkeypatch.setattr(trust_module, "utcnow_iso", lambda: "2026-11-09T19:25:14.830915+00:00")
+    for count in (3, 4, 5, 6, 7, 8, 9):
+        trust.refresh(track, complete(units(count)), plugin_version="1.0.0")
+    assert trust.trusted_catalog(track).unit_count == 9 and trust.previous_catalog(track).unit_count == 8
+    kept = {r[0] for r in db.execute("SELECT unit_count FROM catalog_snapshots WHERE track_id = ?", (track,))}
+    assert {8, 9} <= kept and 3 not in kept
 
 
 def test_local_content_survives_a_catalog_collapse(db, trust, track):
@@ -183,3 +193,42 @@ def test_local_content_survives_a_catalog_collapse(db, trust, track):
     trust.refresh(track, complete(units(2)), plugin_version="1.0.0")
     assert db.execute("SELECT count(*) FROM assets WHERE integrity = 'ok'").fetchone()[0] == 1
     assert db.execute("SELECT missing_since IS NOT NULL FROM reading_units WHERE id = ?", (unit_id,)).fetchone()[0] == 1
+
+
+def test_a_long_catalogue_refreshes_in_linear_time(db, trust, track):
+    """PERFORMANCE_STUDY §3.2: the unchanged check was quadratic (1.5 s for 6,000 units, holding the write lock)."""
+    import time
+
+    trust.refresh(track, complete(units(6000)), plugin_version="1.0.0")
+    started = time.perf_counter()
+    outcome = trust.refresh(track, complete(units(6000)), plugin_version="1.0.0")
+    assert outcome.state == "unchanged"
+    assert time.perf_counter() - started < 0.8
+
+
+def test_losing_units_from_a_catalogue_larger_than_sqlites_variable_limit(db, trust, track):
+    trust.refresh(track, complete(units(33000)), plugin_version="1.0.0")
+    outcome = trust.refresh(track, complete(units(32990)), plugin_version="1.0.0")
+    assert outcome.state == "trusted" and outcome.lost == 10
+    gone = db.execute("SELECT count(*) FROM reading_units WHERE track_id = ? AND availability = 'unavailable'",
+                      (track,)).fetchone()[0]
+    assert gone == 10
+
+
+@pytest.mark.parametrize("before", [1, 3, 300])
+def test_an_empty_answer_never_replaces_a_known_list_by_itself(db, trust, track, before):
+    """A maintenance page or a bot check answers 200 with nothing on it, and goes on doing so for hours."""
+    trust.refresh(track, complete(units(before)), plugin_version="1.0.0")
+    for _ in range(3):
+        outcome = trust.refresh(track, complete([]), plugin_version="1.0.0")
+        assert outcome.state == "suspicious" and outcome.lost == before
+    assert trust.trusted_catalog(track).unit_count == before
+    assert all(r["missing_since"] is None for r in unit_rows(db, track))
+    assert trust.refresh(track, complete(units(before)), plugin_version="1.0.0").state == "unchanged"
+
+
+def test_an_empty_list_can_still_be_trusted_by_the_person(db, trust, track):
+    trust.refresh(track, complete(units(3)), plugin_version="1.0.0")
+    outcome = trust.refresh(track, complete([]), plugin_version="1.0.0")
+    trust.trust_catalog(track, outcome.snapshot_id)
+    assert trust.trusted_catalog(track).unit_count == 0

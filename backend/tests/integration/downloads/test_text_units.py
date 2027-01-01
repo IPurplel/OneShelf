@@ -142,3 +142,20 @@ def test_image_pages_are_refused_for_a_text_unit(environment):
                 await reader_for(env).pages(env.unit_id("nov-1"))
 
     run(scenario())
+
+
+def test_the_next_text_unit_is_ready_before_it_is_opened(environment):
+    async def scenario():
+        async with environment() as env:
+            await env.add_work("novel", "A Quiet Novel", content_type="novel")
+            reader = reader_for(env)
+            await reader.text(env.unit_id("nov-1"))
+            reader.read_ahead.follow(env.unit_id("nov-1"))
+            await reader.read_ahead.settled()
+            asked = len(env.server.scenario.request_log)
+            unit, _ = await reader.text(env.unit_id("nov-2"))
+            again = len(env.server.scenario.request_log) - asked
+            await reader.text(env.unit_id("nov-3"))              # one ahead, not the whole book
+            return unit.sections[0].title, again, len(env.server.scenario.request_log) - asked
+
+    assert run(scenario()) == ("Chapter 2", 0, 1)

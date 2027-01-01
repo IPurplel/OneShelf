@@ -1,65 +1,58 @@
+# Pages captured 2026-12-31 and cut down to the parts the recipes read. Each keeps the site's hidden trap link
+# (/honeypot): no case lists it as a fixture, so a recipe that followed it would fail here.
 cases:
 - capability: search
-  inputs: {query: frankenstein}
+  inputs: {query: dracula}
   fixtures:
-  - url: https://standardebooks.org/feeds/opds/all?query=frankenstein
-    file: fixtures/search.xml
+  - url: https://standardebooks.org/ebooks?query=dracula&per-page=48
+    file: fixtures/search-dracula.html
   expect:
     min_items: 1
-    fields_present: [listing_key, title, creator, language]
-    first: {listing_key: mary-shelley/frankenstein, title: Frankenstein, language: en-GB}
-# An OPDS query can have more than one page; follow the feed-level next link and include both pages.
+    complete: true
+    fields_present: [listing_key, title, creator, cover_url, url]
+    first: {listing_key: bram-stoker/dracula, title: Dracula, creator: Bram Stoker,
+            url: 'https://standardebooks.org/ebooks/bram-stoker/dracula'}
+# Two pages: the pager's own "Next" is followed, and the last page, where it has no address, ends the list.
 - capability: search
   inputs: {query: love}
   fixtures:
-  - url: https://standardebooks.org/feeds/opds/all?query=love
-    file: fixtures/search-paged-1.xml
-  - url: https://standardebooks.org/feeds/opds/all?query=love&page=2&per-page=12
-    file: fixtures/search-paged-2.xml
+  - url: https://standardebooks.org/ebooks?query=love&per-page=48
+    file: fixtures/search-love-1.html
+  - url: https://standardebooks.org/ebooks?page=2&per-page=48&query=love
+    file: fixtures/search-love-2.html
   expect:
-    min_items: 2
+    min_items: 4
     complete: true
-    fields_present: [listing_key, title, language]
-    first: {listing_key: james-branch-cabell/the-line-of-love, language: en-US}
-# The key's book comes first in the feed.
-- capability: work
-  inputs: {listing_key: arthur-conan-doyle/the-adventures-of-sherlock-holmes}
-  fixtures:
-  - url: https://standardebooks.org/feeds/opds/all?query=arthur-conan-doyle%2Fthe-adventures-of-sherlock-holmes
-    file: fixtures/sherlock.xml
-  expect:
-    fields_present: [title, creator, description, cover_url, language]
-    first: {title: The Adventures of Sherlock Holmes, creator: Arthur Conan Doyle,
-            language: en-GB,
-            cover_url: 'https://standardebooks.org/ebooks/arthur-conan-doyle/the-adventures-of-sherlock-holmes/downloads/cover.jpg'}
-# The key's book comes last, after three other books the query also matched: still only that book.
+    fields_present: [listing_key, title, creator]
+    first: {listing_key: james-branch-cabell/the-line-of-love, title: The Line of Love}
 - capability: work
   inputs: {listing_key: arthur-conan-doyle/his-last-bow}
   fixtures:
-  - url: https://standardebooks.org/feeds/opds/all?query=arthur-conan-doyle%2Fhis-last-bow
-    file: fixtures/sherlock-his-last-bow.xml
+  - url: https://standardebooks.org/ebooks/arthur-conan-doyle/his-last-bow
+    file: fixtures/his-last-bow.html
   expect:
-    fields_present: [title, creator]
-    first: {title: His Last Bow}
+    fields_present: [title, creator, description, cover_url, language]
+    first: {title: His Last Bow, creator: Arthur Conan Doyle, language: en-GB}
 - capability: catalog
   inputs: {listing_key: arthur-conan-doyle/his-last-bow}
   fixtures:
-  - url: https://standardebooks.org/feeds/opds/all?query=arthur-conan-doyle%2Fhis-last-bow
-    file: fixtures/sherlock-his-last-bow.xml
+  - url: https://standardebooks.org/ebooks/arthur-conan-doyle/his-last-bow
+    file: fixtures/his-last-bow.html
   expect:
     min_items: 1
     complete: true
     fields_present: [unit_key, title, url, release_date]
     first: {unit_key: arthur-conan-doyle/his-last-bow, title: His Last Bow, unit_type: one_shot,
             url: 'https://standardebooks.org/ebooks/arthur-conan-doyle/his-last-bow'}
+# This proves which links the page gives, not that they deliver the file: see downloads.yaml.
 - capability: downloads
   inputs: {unit_key: arthur-conan-doyle/his-last-bow}
   fixtures:
-  - url: https://standardebooks.org/feeds/opds/all?query=arthur-conan-doyle%2Fhis-last-bow
-    file: fixtures/sherlock-his-last-bow.xml
+  - url: https://standardebooks.org/ebooks/arthur-conan-doyle/his-last-bow
+    file: fixtures/his-last-bow.html
   expect:
     min_items: 2
     complete: true
     fields_present: [url, format]
     first: {format: epub, variant: null,
-            url: 'https://standardebooks.org/ebooks/arthur-conan-doyle/his-last-bow/downloads/arthur-conan-doyle_his-last-bow.epub?source=feed'}
+            url: 'https://standardebooks.org/ebooks/arthur-conan-doyle/his-last-bow/downloads/arthur-conan-doyle_his-last-bow.epub'}

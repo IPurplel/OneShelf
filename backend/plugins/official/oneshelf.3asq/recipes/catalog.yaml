@@ -23,8 +23,12 @@ extract:
     release_date: {css: "span.chapter-release-date i::text", transforms: [trim]}
 # The endpoint now answers fifty chapters at a time (?t=1, ?t=2, ... newest first), and a page past the end
 # lists none ("ليس للمانجا أي فصول بعد"); taken as one response, a long series showed only its latest fifty.
+# The pager says which page is the last one, so no request is spent on the empty page after it. A page of fifty
+# with no pager is not believed to be the last: the next one is asked for, as before.
 pagination:
   mode: page_number
   start: 1
+  step: 50
   max_pages: 100
-  stop_when: empty_items
+  stop_when: no_next
+  next: {xpath: "//div[contains(@class, 'pagination')]//span[contains(concat(' ', @class, ' '), ' current ')]/following-sibling::span//a/@data-page"}

@@ -6,12 +6,13 @@ import json
 import math
 import sqlite3
 import zipfile
+from collections.abc import Callable, Coroutine
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -19,17 +20,18 @@ from oneshelf.diagnostics.redact import redact_text
 from oneshelf.library.copies import PRESENT, copy_state, local_copy
 from oneshelf.downloads.engine import KEEPABLE_FORMATS, NoStorageLocation
 from oneshelf.net.governor import Priority
-from oneshelf.api.sources import error, services, source_failed
+from oneshelf.api.sources import error, positions_saved, services, source_failed
 from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.plugins.manager import PluginUnavailable
-from oneshelf.plugins.runtime import AuthRequired, CapabilityError, PageTemporarilyRefused, RateLimited
+from oneshelf.plugins.runtime import AuthRequired, CapabilityError, PageTemporarilyRefused, RateLimited, TrafficDeferred
 from oneshelf.reader.alternatives import alternatives
+from oneshelf.reader.read_ahead import NEXT_PAGES
 from oneshelf.reader.service import DownloadRequired, MarkOperationConflict, SourceUnavailable, StaleProgress
 
 router = APIRouter(prefix="/api")
 
 
-def _temporary_reader_error(exc: PageTemporarilyRefused) -> JSONResponse:
+def _temporary_reader_error(exc: PageTemporarilyRefused | TrafficDeferred) -> JSONResponse:
     return JSONResponse({"error": {"code": "SOURCE_TEMPORARILY_UNAVAILABLE", "message": str(exc)}},
                         status_code=503, headers={"Retry-After": str(max(1, math.ceil(exc.retry_after))),
                                                   "Cache-Control": "no-store"})
@@ -41,11 +43,16 @@ _READER_SECURITY = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 CONTENT_HEADERS = {**_READER_SECURITY, "Cache-Control": "no-store"}
-_CACHE_BY_ORIGIN = {
-    "local": "private, max-age=604800, immutable",
-    "cache": "private, max-age=86400",
-    "online": "private, max-age=3600",
-}
+# A page is used from the browser's own cache at once, and for a week: within the hour without a word, after it
+# while the browser asks in the background whether it is still the same (its ETag). So going back to a chapter
+# costs no wait and no bytes, and a chapter that was downloaded again or replaced does not stay wrong for days.
+_PAGE_CACHE = "private, max-age=3600, stale-while-revalidate=604800"
+
+
+def _known_etags(request: Request) -> frozenset[str]:
+    """The strong form of each etag in If-None-Match: what the browser already has of this page."""
+    sent = request.headers.get("if-none-match", "")
+    return frozenset(tag for part in sent.split(",") if (tag := part.strip().removeprefix("W/").strip('"')))
 
 
 class EnqueueBody(BaseModel):
@@ -361,7 +368,9 @@ DOWNLOAD_REQUIRED = "This book has to be downloaded before it can be read."
 async def reader_pages(request: Request, unit_id: str):
     s = services(request)
     try:
-        pages = await s.reader.pages(unit_id)
+        pages = await _while_wanted(request, s.reader.pages(unit_id), asked=lambda: s.reader.on_its_way(unit_id, None))
+        if pages is None:
+            return Response(status_code=204, headers=CONTENT_HEADERS)
     except DownloadRequired:
         return error(409, "DOWNLOAD_REQUIRED", DOWNLOAD_REQUIRED)
     except SourceUnavailable as exc:
@@ -381,27 +390,47 @@ async def reader_pages(request: Request, unit_id: str):
     return {"reading_unit_id": unit_id, "pages": [asdict(p) for p in pages]}
 
 
+async def _while_wanted(request: Request, answering: Coroutine, *, asked: Callable[[], bool] | None = None):
+    """The answer, or None when the browser has gone: what it asked for then gives up its place in the source's
+    queue, so the chapter someone left never goes before the one they opened. With `asked` saying that the source
+    is answering already, it is left to finish: it is kept for the next time, and asking twice costs more."""
+    task = asyncio.create_task(answering)
+    try:
+        while not task.done():
+            if await request.is_disconnected():
+                if asked is not None and asked():
+                    _finishing.add(task)
+                    task.add_done_callback(_finished)
+                return None
+            await asyncio.wait({task}, timeout=0.05)
+        return await task
+    finally:
+        if not task.done() and task not in _finishing:
+            task.cancel()
+            await asyncio.wait({task})
+
+
+_finishing: set[asyncio.Task] = set()
+
+
+def _finished(task: asyncio.Task) -> None:
+    _finishing.discard(task)
+    if not task.cancelled():
+        task.exception()             # nobody is there to be told
+
+
 @router.get("/reader/units/{unit_id}/pages/{index}")
 async def reader_page(request: Request, unit_id: str, index: int, prefetch: bool = False):
     s = services(request)
+    known = _known_etags(request)
     try:
-        if prefetch:
-            page_task = asyncio.create_task(s.reader.page(unit_id, index, prefetch=True))
-            try:
-                while not page_task.done():
-                    if await request.is_disconnected():
-                        return Response(status_code=204, headers=CONTENT_HEADERS)
-                    await asyncio.wait({page_task}, timeout=0.05)
-                page = await page_task
-            finally:
-                if not page_task.done():
-                    page_task.cancel()
-                    try:
-                        await page_task
-                    except asyncio.CancelledError:
-                        pass
-        else:
-            page = await s.reader.page(unit_id, index, prefetch=False)
+        page = await _while_wanted(request, s.reader.page(unit_id, index, prefetch=prefetch, known=known))
+        if page is None:
+            return Response(status_code=204, headers=CONTENT_HEADERS)
+    except TrafficDeferred as exc:
+        # A prefetch held back because the source's host is under pressure: the page loop waits and tries
+        # again later (pagePreloads.ts honours Retry-After on a 503), instead of adding to the pressure.
+        return _temporary_reader_error(exc)
     except DownloadRequired:
         return error(409, "DOWNLOAD_REQUIRED", DOWNLOAD_REQUIRED)
     except SourceUnavailable as exc:
@@ -418,9 +447,12 @@ async def reader_page(request: Request, unit_id: str, index: int, prefetch: bool
         return _temporary_reader_error(exc)
     except CapabilityError as exc:
         return source_failed(exc)
-    cache = _CACHE_BY_ORIGIN.get(page.origin, "no-store")
-    return Response(page.data, media_type="application/octet-stream",
-                    headers={**_READER_SECURITY, "Cache-Control": cache, "X-OneShelf-Origin": page.origin})
+    headers = {**_READER_SECURITY, "Cache-Control": _PAGE_CACHE, "X-OneShelf-Origin": page.origin}
+    if page.etag is not None:
+        headers["ETag"] = f'"{page.etag}"'
+    if page.unchanged:
+        return Response(status_code=304, headers=headers)
+    return Response(page.data, media_type="application/octet-stream", headers=headers)
 
 
 MEDIA_TYPES = {"pdf": "application/pdf", "epub": "application/epub+zip", "cbz": "application/vnd.comicbook+zip",
@@ -548,7 +580,7 @@ async def unit_alternatives(request: Request, unit_id: str):
         return error(404, "UNIT_NOT_FOUND", str(exc))
 
 
-@router.get("/reader/units/{unit_id}/progress")
+@router.get("/reader/units/{unit_id}/progress", dependencies=[Depends(positions_saved)])
 async def read_progress(request: Request, unit_id: str):
     """A tab must be able to read the revision it has to carry, or every later write is stale (§26.23)."""
     try:
@@ -560,8 +592,8 @@ async def read_progress(request: Request, unit_id: str):
 @router.post("/reader/units/{unit_id}/progress")
 async def set_progress(request: Request, unit_id: str, body: ProgressBody):
     try:
-        state = services(request).reader.set_progress(unit_id, locator=body.locator, fraction=body.fraction,
-                                                      revision=body.revision)
+        state = await services(request).reader.save_progress(unit_id, locator=body.locator, fraction=body.fraction,
+                                                             revision=body.revision)
     except StaleProgress as exc:
         return error(409, "STALE_PROGRESS", str(exc))
     except ValueError as exc:
@@ -582,6 +614,24 @@ async def engagement(request: Request, unit_id: str, body: EngagementBody):
     except ValueError as exc:
         return error(404, "UNIT_NOT_FOUND", str(exc))
     return {"reading_unit_id": unit_id, "queued": queued}
+
+
+class ReadAheadBody(BaseModel):
+    page: int | None = Field(default=None, ge=1, le=100_000)
+    limit: int | None = Field(default=None, ge=1, le=50)
+    # How many first pages of the next unit are made ready before the deep part of this one.
+    next_pages: int = Field(default=NEXT_PAGES, ge=0, le=3)
+
+
+@router.post("/reader/units/{unit_id}/read-ahead", status_code=202)
+async def read_ahead(request: Request, unit_id: str, body: ReadAheadBody):
+    """§26.18: have the pages from here on ready, in the background and never more than the setting allows."""
+    try:
+        services(request).reader.read_ahead.follow(unit_id, page=body.page, limit=body.limit,
+                                                   next_pages=body.next_pages)
+    except ValueError as exc:
+        return error(404, "UNIT_NOT_FOUND", str(exc))
+    return {"reading_unit_id": unit_id}
 
 
 @router.post("/reader/works/{work_id}/leave")
@@ -633,6 +683,23 @@ async def add_highlight(request: Request, unit_id: str, body: HighlightBody):
         return error(409, "MARK_OPERATION_CONFLICT", str(exc))
     except ValueError as exc:
         return error(404, "UNIT_NOT_FOUND", str(exc))
+
+
+@router.get("/highlights")
+async def all_highlights(request: Request):
+    """Every highlight in every book, newest first, with the book it came from: the Quotes page."""
+    from oneshelf.search.presentation import work_covers
+
+    conn = services(request).conn
+    rows = conn.execute(
+        "SELECT h.id, h.text, h.colour, h.created_at, h.reading_unit_id, coalesce(u.display_title, u.raw_title) AS unit_title,"
+        " w.id AS work_id, w.display_title AS work_title FROM reading_highlights h"
+        " JOIN reading_units u ON u.id = h.reading_unit_id JOIN source_tracks t ON t.id = u.track_id"
+        " JOIN works w ON w.id = t.work_id ORDER BY h.created_at DESC, h.rowid DESC").fetchall()
+    covers = work_covers(conn, list(dict.fromkeys(r["work_id"] for r in rows)))
+    return {"highlights": [{"id": r["id"], "text": r["text"], "colour": r["colour"], "created_at": r["created_at"],
+                            "unit_id": r["reading_unit_id"], "unit_title": r["unit_title"], "work_id": r["work_id"],
+                            "work_title": r["work_title"], "cover_url": covers.get(r["work_id"])} for r in rows]}
 
 
 @router.delete("/reader/bookmarks/{mark_id}")

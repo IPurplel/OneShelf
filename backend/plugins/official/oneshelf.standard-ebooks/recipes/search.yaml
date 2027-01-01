@@ -1,23 +1,28 @@
-# OPDS supplies a feed-level next link and each entry's own language tag.
+# The site's own search page. Its OPDS feeds became a Patrons Circle benefit (401 since December 2026) and are
+# not used. The page gives no language: that is on the book's own page, which `work` reads.
 capability: search
 inputs: [query]
 request:
-  url: "{base_url}/feeds/opds/all?query={query}"
+  url: "{base_url}/ebooks?query={query}&per-page=48"
 response:
   format: html
 extract:
-  items: {css: "entry"}
+  items: {css: "ol.ebooks-list > li[typeof='schema:Book']"}
   fields:
     listing_key:
-      css: "id::text"
-      transforms: [{regex_extract: {pattern: 'standardebooks\.org/ebooks/(.+)$', group: 1}}]
+      css: "::attr(about)"
+      transforms: [{regex_extract: {pattern: '^/ebooks/([^/?#]+/[^?#]+)$', group: 1}}]
       required: true
-    title: {css: "title::text", transforms: [trim], required: true}
-    creator: {css: "author name::text", transforms: [trim]}
-    language: {xpath: "*[name()='dc:language']/text()", transforms: [trim]}
-    description: {css: "summary::text", transforms: [trim]}
-    cover_url: {css: "link[rel='http://opds-spec.org/image']::attr(href)"}
+    title: {css: "a[property='schema:url'] > span[property='schema:name']::text", transforms: [trim], required: true}
+    creator: {css: "p.author span[property='schema:name']::text", transforms: [trim]}
+    cover_url: {css: "img[property='schema:image']::attr(src)", transforms: [normalize_url]}
+    url: {css: "::attr(about)", transforms: [normalize_url]}
+# Only the pager's own "Next", and only when it leads to another page of this search. Every page of the site
+# also carries a hidden link that bans whoever follows it (robots.txt disallows it), so no other link is ever
+# followed. On the last page "Next" has neither an address nor rel="next".
 pagination:
   mode: next_link
   max_pages: 10
-  next: {xpath: "//feed/link[@rel='next']/@href"}
+  next:
+    css: "main nav.pagination > a[rel='next']::attr(href)"
+    transforms: [{regex_extract: {pattern: '^/ebooks\?.*$'}}]

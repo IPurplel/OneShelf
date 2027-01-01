@@ -153,6 +153,17 @@
 .reader__stage[data-direction="vertical"] { flex-direction: column; }
 
 .reader__page { display: block; max-inline-size: 100%; }
+/* A page with no background of its own (Noor Book's SVG pages arrive transparent) lies on paper: only the
+   margins take the reader's background, so black text never disappears into a black reader. */
+img.reader__page { background: #fff; }
+/* Inverted: light text on black, for reading in the dark. Hue is turned back so colours keep their hue. */
+.reader__stage[data-page-colors="inverted"] img.reader__page { filter: invert(1) hue-rotate(180deg); }
+/* Night light (the reader's choice, never the clock's): warmer and dimmer, with less blue in the light. */
+.reader__stage[data-night="on"] img.reader__page { filter: sepia(0.35) saturate(0.85) brightness(0.82); }
+.reader__stage[data-night="on"][data-page-colors="inverted"] img.reader__page {
+  filter: invert(1) hue-rotate(180deg) sepia(0.35) saturate(0.85) brightness(0.9); }
+.reader__endCountdown { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0;
+                        color: var(--reader-chrome-muted, #c9c6bd); font-variant-numeric: tabular-nums; }
 /* Smart fit is one rule for every page, so it cannot oscillate from page to page (§26.9). */
 .reader__stage[data-fit="smart"] .reader__page { inline-size: min(100%, 900px); block-size: auto; }
 .reader__stage[data-mode="single"][data-fit="smart"] .reader__page,
@@ -184,6 +195,27 @@
   background: linear-gradient(105deg, rgba(28, 27, 24, 0.05) 30%, rgba(28, 27, 24, 0.1) 50%,
               rgba(28, 27, 24, 0.05) 70%);
 }
+
+/* A page still on its way keeps a page's place, in every mode and before its chapter's list is known, so nothing
+   moves when it comes; that it is coming is said only when the wait can be felt. What has arrived of the picture is
+   drawn where the whole of it will be. */
+.reader__waiting { display: grid; place-items: center; }
+.reader__waiting > * { grid-area: 1 / 1; }
+.reader__stage:not([data-mode="long_strip"]) > .reader__waiting { min-block-size: calc(100vh - 112px); }
+.reader__stage > .reader__waiting, .reader__stage[data-mode="double"][data-fit="smart"] > .reader__waiting {
+  inline-size: min(100%, 900px); }
+/* One page at a time keeps one frame, as large as the stage, before and after its picture is here: only the picture
+   appears. The placeholder is painted in its middle. */
+.reader__stage[data-mode="single"][data-fit="smart"] > .reader__frame {
+  display: grid; place-items: center; inline-size: 100%; min-block-size: calc(100vh - 112px); }
+.reader__stage[data-mode="single"][data-fit="smart"] > .reader__page--skeleton {
+  background-size: min(100%, 900px) 100%; background-position: center; background-repeat: no-repeat; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) { place-items: start center; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting:not([role="status"]) .reader__waitingNote { margin-block-start: 35vh; }
+.reader__stage[data-mode="long_strip"] > .reader__waiting[role="status"] { min-block-size: calc(100vh - 112px); }
+.reader__waitingNote { color: var(--reader-chrome-muted); animation: reader-waiting-note 200ms 500ms both; }
+.reader--white .reader__waitingNote { color: inherit; }
+@keyframes reader-waiting-note { from { opacity: 0; } to { opacity: 1; } }
 
 /* §26.16: which source this is, said quietly — it sits beside the unit, not above it. */
 .reader__source {

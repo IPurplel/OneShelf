@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Link, useSearchParams } from "react-router-dom";
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 
 import { api } from "@/api/client";
 import type { SearchUpdate } from "@/api/types";
@@ -9,6 +9,7 @@ import { useResource } from "@/api/useApi";
 import { ResultCard } from "./ResultCard";
 import { Icon } from "@/components/Icon";
 import { useI18n } from "@/i18n/i18n";
+import type { StringKey } from "@/i18n/strings";
 import { TRANSITION_EASE, useReducedMotion } from "@/lib/motion";
 import { CATEGORIES, categoryLabel, languageLabel, parseScopes } from "./scopes";
 
@@ -17,6 +18,12 @@ type InstalledSource = { id: string; name: string; state: string; capabilities?:
 // Shown only until the installed sources are known (or if they cannot be read).
 const FALLBACK_CATEGORIES = ["Manga", "Books", "Journal", "Academic books", "Children's books", "Manuscripts"];
 const FALLBACK_LANGUAGES = ["AR"];
+
+/** Why a source gave nothing, by the engine's category: a site that refuses is not a site that is down. */
+const FAILURE_REASONS: Record<string, StringKey> = {
+  transport: "search.reason.transport", timeout: "search.reason.timeout", server_error: "search.reason.server",
+  access_refused: "search.reason.refused", rate_limit: "search.reason.rate", auth_failure: "search.reason.auth",
+};
 
 /**
  * The quick scopes offered are the categories and languages of the sources that can actually search,
@@ -154,8 +161,15 @@ export function SearchScreen() {
     }
   };
 
-  const failedSources = Object.entries(update?.source_status ?? {})
-    .filter(([, status]) => status.state === "failed").map(([id]) => id);
+  const failures = Object.entries(update?.source_status ?? {})
+    .flatMap(([id, status]) => status.state === "failed" ? [{ id, category: status.category }] : []);
+  const failedSources = failures.map(({ id }) => id);
+  // One line per reason, however many sources share it.
+  const reasons = new Map<StringKey, string[]>();
+  for (const { id, category } of failures) {
+    const reason = FAILURE_REASONS[category ?? ""] ?? "search.reason.changed";
+    reasons.set(reason, [...reasons.get(reason) ?? [], sourceName(id)]);
+  }
 
   return (
     <section className="screen">
@@ -228,6 +242,13 @@ export function SearchScreen() {
           : <>{t("search.noSources")} <Link to="/sources">{t("search.addSource")}</Link></>}</p>
       )}
 
+      {reasons.size > 0 && (
+        <ul className="search__reasons">
+          {[...reasons].map(([reason, names]) =>
+            <li key={reason}>{t(reason, { source: names.join(language === "ar" ? "، " : ", ") })}</li>)}
+        </ul>
+      )}
+
       {failedSources.length > 0 && (
         <div className="search__retries">
           {failedSources.map((sourceId) => (
@@ -261,14 +282,18 @@ function SearchResults({ results, layout }: { results: SearchUpdate["results"]; 
   return (
     <div className="search__results" data-layout={layout}>
       {results.map((result, i) => (
-        <motion.div
+        <m.div
           key={result.work_id ?? `${result.title}:${result.provenance[0]?.listing_key ?? ""}`}
+          // Each source that answers re-orders the results by how plainly they match; `layout` lets a card
+          // glide to its new place instead of jumping there, so the eye can follow what moved.
+          layout={reduced ? false : "position"}
           initial={reduced ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ ...TRANSITION_EASE, delay: Math.min(i * 0.04, 0.3) }}
+          transition={{ ...TRANSITION_EASE, delay: Math.min(i * 0.03, 0.15),
+                        layout: { duration: 0.24, ease: [0.77, 0, 0.175, 1] } }}
         >
           <ResultCard result={result} size={layout === "list" ? "detailed" : "standard"} />
-        </motion.div>
+        </m.div>
       ))}
     </div>
   );

@@ -7,5 +7,16 @@ url_patterns:
     capability: reader
     id_group: 1
 rate_limit:
+  # The site's own pages: 20 a minute over time. Two may follow one another, as when a reader's browser opens a
+  # series: the page, then the episode list the page itself asks for.
   requests_per_minute: 20
   concurrency: 1
+  burst: 2
+  # Images and covers are files on us-a.tapas.io, storage behind Akamai, cacheable for a year. Checked 2027-01-01
+  # with one free episode of 51 images, once: 17 at 30 a minute, 17 at 60, 17 at 90, at most two at a time. All
+  # answered 200 with no rate-limit header; the last step really reached 81 a minute, and an image took 1.5 s
+  # there against 1.1 s at the start. Two thirds of 81 is 54; 50 is declared.
+  # tapas.io's robots.txt (same day) allows these pages and names no Crawl-delay; us-a.tapas.io has none.
+  resources:
+    requests_per_minute: 50
+    concurrency: 2

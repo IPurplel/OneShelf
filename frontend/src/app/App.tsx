@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Outlet, Route, Routes, useLocation } from "react-router-dom";
-import { MotionConfig, motion } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
+import * as m from "motion/react-m";
 
 import { useI18n } from "@/i18n/i18n";
 import { TRANSITION_EASE } from "@/lib/motion";
@@ -15,6 +16,9 @@ import { LoadingState } from "@/components/LoadingState";
 import { DESTINATIONS, destinationForPath } from "./navigation";
 import { routes } from "./routes";
 
+/** The chapters of the reader are one screen: going on to the next one neither fades it out nor builds it again. */
+const screenOf = (pathname: string) => (pathname.startsWith("/read/") ? "/read" : pathname);
+
 function Layout() {
   const { t } = useI18n();
   const [panel, setPanel] = useState<null | "notifications" | "attention" | "more">(null);
@@ -27,6 +31,7 @@ function Layout() {
   // A new screen starts at its top, with focus on it, as a page load would (WCAG 2.4.3). The first screen
   // is a real page load: focus stays at the document start, so the skip link is still the first stop.
   const firstScreen = useRef(true);
+  const screen = screenOf(location.pathname);
   useEffect(() => {
     if (firstScreen.current) {
       firstScreen.current = false;
@@ -34,7 +39,7 @@ function Layout() {
     }
     window.scrollTo({ top: 0 });
     mainRef.current?.focus({ preventScroll: true });
-  }, [location.pathname]);
+  }, [screen]);
 
   return (
     <div className="layout">
@@ -47,16 +52,17 @@ function Layout() {
       <div className="layout__body">
         <Header onOpenNotifications={() => setPanel("notifications")} onOpenAttention={() => setPanel("attention")} />
         <main id="main" ref={mainRef} className="layout__main" tabIndex={-1}>
-          <motion.div
-            key={location.pathname}
-            initial={{ opacity: 0 }}
+          <m.div
+            key={screen}
+            // A page to read is not faded in: it is what was asked for, and it is often here already.
+            initial={screen === "/read" ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={TRANSITION_EASE}
           >
             <Suspense fallback={<LoadingState />}>
               <Outlet />
             </Suspense>
-          </motion.div>
+          </m.div>
         </main>
       </div>
       {mobile && <BottomNav moreOpen={panel === "more"} onOpenMore={() => setPanel("more")} />}
@@ -88,10 +94,15 @@ function Layout() {
   );
 }
 
+const loadMotionFeatures = () => import("@/lib/motionFeatures").then((module) => module.default);
+
 export function App() {
   return (
     // One switch for every animation: a reader who asked for less motion gets none of the decorative kind.
+    // The engine arrives after the first paint; `strict` refuses a full `motion` component that would bring it
+    // back into the first download.
     <MotionConfig reducedMotion="user">
+    <LazyMotion features={loadMotionFeatures} strict>
     <Routes>
       <Route element={<Layout />}>
         {routes.map((route) => (
@@ -99,6 +110,7 @@ export function App() {
         ))}
       </Route>
     </Routes>
+    </LazyMotion>
     </MotionConfig>
   );
 }

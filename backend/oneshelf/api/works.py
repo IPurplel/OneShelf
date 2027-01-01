@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
+from oneshelf.api.sources import positions_saved
 from oneshelf.library import overrides
 from oneshelf.search.presentation import work_cover
 
@@ -143,7 +145,7 @@ def _continue_unit(units: list[dict]) -> str | None:
     return unread[0]["id"] if unread else (units[-1]["id"] if units else None)
 
 
-@router.get("/works/{work_id}")
+@router.get("/works/{work_id}", dependencies=[Depends(positions_saved)])
 async def work_details(request: Request, work_id: str, track_id: str | None = None):
     conn = services(request).conn
     work = conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()
@@ -167,7 +169,8 @@ async def work_details(request: Request, work_id: str, track_id: str | None = No
                           (work_id, selected["language"])).fetchone() if selected else None
     aliases = [r[0] for r in conn.execute("SELECT title FROM work_aliases WHERE work_id = ?", (work_id,))]
 
-    return {
+    # Already plain values: encoded once, directly, because a work can have a thousand units.
+    return JSONResponse({
         "work": {
             "id": work["id"],
             "title": work["display_title"],
@@ -192,6 +195,7 @@ async def work_details(request: Request, work_id: str, track_id: str | None = No
             "track_id": follow["track_id"] if follow else None,
             "language": follow["language"] if follow else None,
             "last_successful_at": follow["last_successful_at"] if follow else None,
+            "auto_download": bool(follow["auto_download"]) if follow else False,
         },
         "tracks": tracks,
         "selected_track_id": selected["id"] if selected else None,
@@ -199,7 +203,7 @@ async def work_details(request: Request, work_id: str, track_id: str | None = No
         "cover_url": work_cover(conn, work_id, selected["id"] if selected else None),
         "units": units,
         "continue_unit_id": _continue_unit(units),
-    }
+    })
 
 
 class WorkPatch(BaseModel):

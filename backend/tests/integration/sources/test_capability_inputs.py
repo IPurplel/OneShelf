@@ -1,5 +1,6 @@
 """Master §4, §41.3: a multi-language source needs the track's language; others must not be disturbed."""
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -48,3 +49,15 @@ def test_inputs_a_recipe_does_not_declare_are_dropped_rather_than_failing(db, tm
 def test_declared_inputs_are_passed_through(db, tmp_path, manager):
     result = run(capability(db, tmp_path, manager, "search", {"query": "chronicle", "language": "en"}))
     assert [item.title for item in result.items] == ["The Irregular Chronicle"]
+
+
+@pytest.mark.parametrize("resources, places", [(None, 1), (SimpleNamespace(concurrency=2), 2)])
+def test_a_sources_places_for_images_are_those_of_the_budget_its_images_use(resources, places):
+    limits = SimpleNamespace(concurrency=1, resources=resources)
+    plugins = SimpleNamespace(load_active=lambda source: SimpleNamespace(source=SimpleNamespace(rate_limit=limits)))
+    assert SourceService.resource_places(SimpleNamespace(plugins=plugins), TS) == places
+
+
+def test_a_source_that_is_not_available_has_one_place(db, tmp_path):
+    plugins = PluginManager(db, store_dir=tmp_path / "plugins")
+    assert SourceService.resource_places(SimpleNamespace(plugins=plugins), "nobody.home") == 1

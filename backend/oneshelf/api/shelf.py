@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from oneshelf.api.sources import error, services
+from oneshelf.api.sources import error, positions_saved, services
 from oneshelf.downloads.contract import Settings
 
 router = APIRouter(prefix="/api")
@@ -16,7 +16,7 @@ def _entry(entry) -> dict:
     return asdict(entry)
 
 
-@router.get("/shelf")
+@router.get("/shelf", dependencies=[Depends(positions_saved)])
 async def shelf_view(request: Request, view: str = "all", q: str | None = None):
     shelf = services(request).shelf
     try:
@@ -179,6 +179,21 @@ async def unfollow(request: Request, work_id: str, language: str | None = None):
     except ValueError as exc:
         return error(404, "NOT_FOLLOWED", str(exc))
     return {"work_id": work_id, "undo_token": token}
+
+
+class AutoDownloadFollowBody(BaseModel):
+    enabled: bool
+    language: str | None = Field(default=None, max_length=35)
+
+
+@router.post("/follows/{work_id}/auto-download")
+async def set_follow_auto_download(request: Request, work_id: str, body: AutoDownloadFollowBody):
+    """Download this Follow's new releases by itself, or only report them (ADR 0005)."""
+    try:
+        return asdict(services(request).follows.set_auto_download(work_id, language=body.language,
+                                                                  enabled=body.enabled))
+    except ValueError as exc:
+        return error(404, "NOT_FOLLOWED", str(exc))
 
 
 @router.post("/follows/{work_id}/seen")

@@ -12,11 +12,15 @@ from oneshelf.net.domains import DomainRuleError, normalize_rule
 from oneshelf.plugins import jsonpath
 from oneshelf.plugins.transforms import TransformError, _compile, validate_pipeline
 
-API_MAJOR, API_MINOR = 1, 3
+API_MAJOR, API_MINOR = 1, 5
 NATIVE_PROFILE_API = (1, 3)
 # Features and the plugin API that introduced them; a package using one must declare at least that API.
 TEXT_UNITS_API = (1, 2)
 COUNT_ITEMS_API = (1, 3)
+RATE_BURST_API = (1, 4)
+RESOURCE_BUDGET_API = (1, 4)
+LAST_PAGE_API = (1, 5)
+ITEM_VALUES_API = (1, 5)
 MAX_SELECTOR = 512
 MAX_TEMPLATE = 512
 MAX_PAGES_CAP = 1000
@@ -133,9 +137,25 @@ class UrlPattern(Strict):
         return value
 
 
+class ResourceRateLimit(Strict):
+    """A separate budget for the source's resources: page images, covers and files (plugin API 1.4).
+
+    For CDNs that serve far more than the site's own pages can bear. It must be justified in review against
+    what the CDN actually allows. Core still never starts more than ten requests a second to any one host,
+    and slows down on its own when a host answers 429 or 503 (net/governor.py).
+    """
+    requests_per_minute: int = Field(ge=1, le=600)
+    concurrency: int = Field(default=2, ge=1, le=6)
+
+
 class RateLimit(Strict):
     requests_per_minute: int = Field(default=60, ge=1, le=600)
     concurrency: int = Field(default=2, ge=1, le=4)
+    # How many requests may start together before the rate's gap applies (a token bucket). 1 keeps a full gap
+    # before every request, which some sites require (arXiv: one request every three seconds); a site that
+    # tolerates a short burst lets opening a work and its first pages start at once.
+    burst: int = Field(default=1, ge=1, le=4)
+    resources: ResourceRateLimit | None = None
 
 
 class Timeouts(Strict):
@@ -250,6 +270,9 @@ class Extract(Strict):
     # Values read once per page and reusable by templates (a base URL, a hash, a token in the body).
     values: dict[str, FieldSpec] = Field(default_factory=dict, max_length=8)
     items: FieldSpec | None = None
+    # Values read from each item, for a field composed of several of its parts: a cover's address made of the
+    # item's id and its file name (API 1.5).
+    item_values: dict[str, FieldSpec] = Field(default_factory=dict, max_length=8)
     # Generate N virtual items (1..N) from a page count instead of selecting them (API 1.3).
     # Each virtual item has {position} = {item} = its 1-based number — for sources whose page list
     # is a count and a URL template, not an array of entries (Noorbook, scanned PDFs).
@@ -269,6 +292,9 @@ class Pagination(Strict):
     start: int = Field(default=1, ge=0)
     step: int | None = Field(default=None, ge=1, le=10_000)
     max_pages: int = Field(default=1, ge=1, le=MAX_PAGES_CAP)
+    # `no_next`: the page itself says whether another follows (`next` finds it), so no request is spent on an
+    # empty page past the end. With page_number and offset it needs API 1.5; there `step`, the number of items on
+    # a full page, guards it: a full page without a next link is not believed to be the last.
     stop_when: Literal["empty_items", "total_count", "no_next", "not_found"] | None = None
     total: FieldSpec | None = None
     next: FieldSpec | None = None
@@ -278,10 +304,14 @@ class Pagination(Strict):
     def _consistent(self) -> Pagination:
         if self.mode == "next_link" and self.next is None:
             raise ValueError("next_link pagination needs a next selector")
+        if self.stop_when == "no_next" and (self.next is None or self.mode == "none"):
+            raise ValueError("no_next completion needs a paginated mode and a next selector")
         if self.stop_when == "total_count" and self.total is None:
             raise ValueError("total_count completion needs a total selector")
         if self.mode == "offset" and self.step is None:
             raise ValueError("offset pagination needs a step")
+        if self.stop_when == "no_next" and self.mode == "page_number" and self.step is None:
+            raise ValueError("no_next with page_number needs a step: how many items a full page has")
         return self
 
 

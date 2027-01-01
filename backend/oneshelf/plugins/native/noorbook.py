@@ -161,7 +161,7 @@ def check_response(response):
     if response.status == 401:
         raise AuthRequired()
     if response.status == 403:
-        raise CapabilityError('blocked', 'Noor requires verification before this book can be read')
+        raise CapabilityError('access_refused', 'Noor requires verification before this book can be read')
     if response.status == 404:
         raise CapabilityError('not_found', 'Noor book is unavailable')
     if response.status != 200:

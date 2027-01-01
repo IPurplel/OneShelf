@@ -21,7 +21,7 @@ SCOPES = ("global", "source", "work", "content_type")
 
 # Failures that a different extraction method could plausibly fix.
 METHOD_SPECIFIC = {"parser_failure", "selector_missing", "media_invalid", "not_found", "unexpected_response",
-                   "resource_missing"}
+                   "access_refused", "resource_missing"}
 WAITING = {"auth_failure": "wait_for_session", "rate_limit": "wait_for_rate_limit"}
 # Failures that the same request cannot fix: retrying only repeats them (§16.3).
 TERMINAL = {"source_unlinked", "too_large", "format_unavailable"}

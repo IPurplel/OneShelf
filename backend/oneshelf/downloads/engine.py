@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import time
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -50,6 +51,7 @@ SEQUENTIAL_FORMAT = "cbz"
 TEXT_FORMAT = "text"
 EXTENSIONS = {TEXT_FORMAT: TEXT_EXTENSION}
 MAX_RESOURCE_BYTES = 256 * 1024 * 1024
+PAGE_CONCURRENCY = DEFAULTS.downloads.page_concurrency
 # Formats OneShelf can validate and keep as originals (§16.5, §34.4), in the order taken when the person did
 # not choose (I-103).
 KEEPABLE_FORMATS = ("epub", "pdf", "cbz")
@@ -247,22 +249,45 @@ class DownloadEngine:
 
     # -- scheduling --------------------------------------------------------------------------------
 
+    @property
+    def free_slots(self) -> int:
+        return max(0, self.concurrency - len(self._tasks))
+
     def _runnable_jobs(self, limit: int) -> list[sqlite3.Row]:
+        """The next jobs to start, in queue order within a source and shared out between sources.
+
+        A source paces its own downloads, so more of its chapters at once do not arrive sooner; taking every place
+        for one long series only kept the downloads of all other sources waiting for it (seen live 2026-12-31).
+        """
         now = utcnow_iso()
         placeholders = ",".join("?" * len(RUNNABLE_STATES))
-        rows = self.conn.execute(
-            f"SELECT j.* FROM download_jobs j JOIN download_batches b ON b.id = j.batch_id"
+        candidates = self.conn.execute(
+            f"SELECT id, state, source_id FROM (SELECT j.id, j.state, j.queue_position, t.source_id,"
+            f" row_number() OVER (PARTITION BY t.source_id ORDER BY j.queue_position) AS place"
+            f" FROM download_jobs j JOIN download_batches b ON b.id = j.batch_id"
+            f" JOIN reading_units u ON u.id = j.reading_unit_id JOIN source_tracks t ON t.id = u.track_id"
             f" WHERE j.state IN ({placeholders}) AND b.paused = 0"
-            f" AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)"
-            f" ORDER BY j.queue_position LIMIT ?", (*RUNNABLE_STATES, now, limit)).fetchall()
-        runnable = []
-        for row in rows:
+            f" AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)) WHERE place <= ?"
+            f" ORDER BY queue_position", (*RUNNABLE_STATES, now, limit + self.concurrency)).fetchall()
+        waiting: dict[str, list[str]] = {}
+        for row in candidates:
             if row["id"] in self._tasks:
                 continue
-            if row["state"] == "WAITING_FOR_SESSION" and not self._session_ready(row):
+            if row["state"] == "WAITING_FOR_SESSION" and not self._session_ready(self.job(row["id"])):
                 continue
-            runnable.append(row)
-        return runnable
+            waiting.setdefault(row["source_id"], []).append(row["id"])
+        running = list(self._tasks)
+        held = Counter(row[0] for row in self.conn.execute(
+            "SELECT t.source_id FROM download_jobs j JOIN reading_units u ON u.id = j.reading_unit_id"
+            f" JOIN source_tracks t ON t.id = u.track_id WHERE j.id IN ({','.join('?' * len(running))})", running))
+        chosen: list[sqlite3.Row] = []
+        while waiting and len(chosen) < limit:
+            source_id = min(waiting, key=lambda s: held[s])          # the first in the queue wins a tie
+            chosen.append(self.job(waiting[source_id].pop(0)))
+            held[source_id] += 1
+            if not waiting[source_id]:
+                del waiting[source_id]
+        return chosen
 
     def _session_ready(self, job: sqlite3.Row) -> bool:
         contract = ExtractionContract.from_json(job["extraction_contract_json"])
@@ -277,11 +302,8 @@ class DownloadEngine:
             return None
         return max(0.0, (datetime.fromisoformat(row[0]) - datetime.now(UTC)).total_seconds())
 
-    async def run_once(self, limit: int | None = None) -> RunReport:
-        report = RunReport()
-        jobs = self._runnable_jobs(limit or self.concurrency)
-        if not jobs:
-            return report
+    def start_jobs(self, limit: int, report: RunReport) -> list[asyncio.Task]:
+        """Start up to `limit` of the next jobs and return their tasks, without waiting for any of them."""
         semaphore = asyncio.Semaphore(self.concurrency)
 
         async def guarded(job):
@@ -297,11 +319,15 @@ class DownloadEngine:
                 self._tasks.pop(job["id"], None)
 
         tasks = []
-        for job in jobs:
+        for job in self._runnable_jobs(limit):
             task = asyncio.create_task(guarded(job))
             self._tasks[job["id"]] = task
             tasks.append(task)
-        await asyncio.gather(*tasks)
+        return tasks
+
+    async def run_once(self, limit: int | None = None) -> RunReport:
+        report = RunReport()
+        await asyncio.gather(*self.start_jobs(limit or self.concurrency, report))
         return report
 
     async def run_until_idle(self, *, max_seconds: float = 30) -> RunReport:
@@ -428,11 +454,42 @@ class DownloadEngine:
         return len(jobs)
 
     def clear_history(self, *, before: str | None = None) -> int:
-        """Clearing history never deletes content or progress (§16.7, INV-23)."""
+        """Clearing history never deletes content or progress (§16.7, INV-23).
+
+        The Downloads list is drawn from batches, so a batch whose every job has finished (completed, failed or
+        cancelled) is cleared with its jobs: emptying `download_history` alone left every finished download on
+        screen (found 2026-11-09). A batch with anything still to do is kept whole, and so is a job whose worker
+        is still stopping. What a cleared job kept for resuming goes with it, as a cancel would remove it.
+        """
+        finished = self.conn.execute(
+            "SELECT b.id FROM download_batches b WHERE NOT EXISTS (SELECT 1 FROM download_jobs j"
+            " WHERE j.batch_id = b.id AND (j.state NOT IN ('COMPLETED','FAILED','CANCELED')"
+            + (" OR j.finished_at IS NULL OR j.finished_at >= ?" if before else "") + "))",
+            (before,) if before else ()).fetchall()
+        batches = []
+        for row in finished:
+            jobs = self.conn.execute("SELECT id, staging_relpath, storage_root_id FROM download_jobs WHERE batch_id = ?",
+                                     (row["id"],)).fetchall()
+            if any(job["id"] in self._tasks for job in jobs):
+                continue
+            batches.append((row["id"], jobs))
         with transaction(self.conn):
             cursor = (self.conn.execute("DELETE FROM download_history WHERE finished_at < ?", (before,)) if before
                       else self.conn.execute("DELETE FROM download_history"))
-        return cursor.rowcount
+            removed = cursor.rowcount
+            for batch_id, _jobs in batches:
+                self.conn.execute("DELETE FROM download_jobs WHERE batch_id = ?", (batch_id,))
+                self.conn.execute("DELETE FROM download_batches WHERE id = ?", (batch_id,))
+        for _batch_id, jobs in batches:
+            for job in jobs:
+                if job["staging_relpath"] and job["storage_root_id"]:
+                    try:
+                        area = Path(get_root(self.conn, job["storage_root_id"]).path) / job["staging_relpath"]
+                    except Exception:   # a root that is gone has nothing left to remove
+                        continue
+                    if area.is_dir():
+                        shutil.rmtree(area, ignore_errors=True)
+        return removed
 
     def job(self, job_id: str) -> sqlite3.Row:
         return self.conn.execute("SELECT * FROM download_jobs WHERE id = ?", (job_id,)).fetchone()
@@ -604,32 +661,25 @@ class DownloadEngine:
             for index in stale_indices:
                 del pages[index]
             self._save_manifest(job_id, manifest)
-        for index, resource in enumerate(resources, start=1):
-            self._ensure_not_canceled(job_id)
-            name = f"{index:04d}.img"
-            target = area / name
-            entry = pages.get(str(index))
-            if (entry and entry.get("url") == resource.url and target.is_file()
-                    and sha256_file(target)[0] == entry["sha256"]):
-                self.fault("page_skipped")
-                continue
-            part = area / f"{name}.part"
-            response = await self.sources.fetch_resource_to(contract.source_id, resource.url, part,
-                                                            capability="reader", priority=Priority.MANUAL,
-                                                            max_bytes=MAX_RESOURCE_BYTES)
-            self._ensure_not_canceled(job_id)
-            if response.status != 200:
-                part.unlink(missing_ok=True)
-                raise CapabilityError("unexpected_response", f"page {index} returned HTTP {response.status}")
-            problem = await off_loop(lambda: _validate_image(part.read_bytes()))  # checked before it counts
-            if problem:
-                part.unlink(missing_ok=True)
-                raise MediaInvalid(f"page {index}: {problem}")
-            part.replace(target)
-            sha, size = await off_loop(sha256_file, target)
-            pages[str(index)] = {"url": resource.url, "sha256": sha, "size": size}
-            self._save_manifest(job_id, manifest)
-            self.fault("page_downloaded")
+        # Pages are fetched side by side, a few at a time: one after another, a source that allows several
+        # requests at once (and a CDN built for it) still delivered a page per round trip. Workers take the
+        # next page from one shared iterator; the governor decides how many requests the source really gets.
+        queue = iter(enumerate(resources, start=1))
+
+        async def worker() -> None:
+            for index, resource in queue:
+                await self._download_page(job_id, contract, area, pages, manifest, index, resource)
+
+        workers = [asyncio.create_task(worker()) for _ in range(max(1, min(PAGE_CONCURRENCY, len(resources))))]
+        try:
+            await asyncio.gather(*workers)
+        except BaseException:
+            # The first failure (or a cancel of the whole job) ends the others too: nothing keeps fetching
+            # behind a job that has already failed, and the retry starts from the pages that were verified.
+            for task in workers:
+                task.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+            raise
         self.fault("after_pages_downloaded")
         self._set_state(job_id, "VERIFYING")
         if len(pages) != len(resources):
@@ -641,6 +691,35 @@ class DownloadEngine:
         if not result.ok:
             raise MediaInvalid(f"packaged archive failed validation: {result.reason}")
         return artifact, result.page_count or len(resources)
+
+    async def _download_page(self, job_id: str, contract: ExtractionContract, area: Path, pages: dict,
+                             manifest: dict, index: int, resource) -> None:
+        """One page: fetched, checked as an image before it counts, hashed, and recorded in the manifest."""
+        self._ensure_not_canceled(job_id)
+        name = f"{index:04d}.img"
+        target = area / name
+        entry = pages.get(str(index))
+        if entry and entry.get("url") == resource.url and target.is_file():
+            if (await off_loop(sha256_file, target))[0] == entry["sha256"]:
+                self.fault("page_skipped")
+                return
+        part = area / f"{name}.part"
+        response = await self.sources.fetch_resource_to(contract.source_id, resource.url, part,
+                                                        capability="reader", priority=Priority.MANUAL,
+                                                        max_bytes=MAX_RESOURCE_BYTES)
+        self._ensure_not_canceled(job_id)
+        if response.status != 200:
+            part.unlink(missing_ok=True)
+            raise CapabilityError("unexpected_response", f"page {index} returned HTTP {response.status}")
+        problem = await off_loop(lambda: _validate_image(part.read_bytes()))  # checked before it counts
+        if problem:
+            part.unlink(missing_ok=True)
+            raise MediaInvalid(f"page {index}: {problem}")
+        part.replace(target)
+        sha, size = await off_loop(sha256_file, target)
+        pages[str(index)] = {"url": resource.url, "sha256": sha, "size": size}
+        self._save_manifest(job_id, manifest)
+        self.fault("page_downloaded")
 
     def _download_text(self, job_id: str, contract: ExtractionContract, resources: list, area: Path,
                        manifest: dict, context: sqlite3.Row) -> tuple[Path, int]:

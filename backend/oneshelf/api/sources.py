@@ -29,16 +29,31 @@ def error(status: int, code: str, message: str, **extra) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message, **extra}}, status_code=status)
 
 
+SOURCE_FAILURE_DEFAULT = "The source could not answer right now. Nothing in your library changed; try again in a moment."
+# Failures where "try again in a moment" would send the reader the wrong way.
+SOURCE_FAILURES = {
+    "transport": "OneShelf could not connect to the source. Nothing in your library changed. If your other sources work, "
+                 "the site may be down, or your network may block it.",
+    "access_refused": "The source refused the request. Nothing in your library changed. The page may now be for "
+                      "members only, or closed to apps, so trying again is unlikely to help.",
+}
+
+
 def source_failed(exc) -> JSONResponse:
     """A source that failed, said for a person: what happened and that nothing was changed. The engine's own
     category goes in its own field for the interface to use, never into the sentence."""
-    return error(502, "SOURCE_FAILED",
-                 "The source could not answer right now. Nothing in your library changed; try again in a moment.",
-                 category=getattr(exc, "category", None))
+    category = getattr(exc, "category", None)
+    return error(502, "SOURCE_FAILED", SOURCE_FAILURES.get(category, SOURCE_FAILURE_DEFAULT), category=category)
 
 
 def services(request: Request):
     return request.app.state.services
+
+
+async def positions_saved(request: Request) -> None:
+    """For what shows how far someone read: a page turned just before is part of it, although it is written off
+    the event loop."""
+    await services(request).reader.saved()
 
 
 def _uploads_dir(request: Request) -> Path:

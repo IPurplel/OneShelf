@@ -1,12 +1,12 @@
 /** Master §32.8, §4, §22, §47: Work Details shows one Work, its tracks, and an index of units. */
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { WorkScreen } from "./WorkScreen";
-import { renderWithProviders } from "@/test/render";
+import { renderLive, renderWithProviders } from "@/test/render";
 import { del, get, mockApi, post } from "@/test/http";
 
 const DETAILS = {
@@ -33,6 +33,65 @@ const DETAILS = {
 };
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("Getting ready to read", () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function staying(details: unknown) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = mockApi([get("/api/works/w1", details)]);
+    renderWithProviders(<WorkScreen workId="w1" />);
+    await screen.findByRole("heading", { name: "The Irregular Chronicle" });
+    const asked = () => calls.filter((call) => call.url.endsWith("/read-ahead"));
+    expect(asked()).toHaveLength(0);                      // passing through asks a source for nothing
+    await act(async () => {});                             // the page has settled, and only then does time pass
+    act(() => { vi.advanceTimersByTime(1000); });
+    return asked();
+  }
+
+  it("has the page reading would open on fetched, and only that page", async () => {
+    const asked = await staying({ ...DETAILS, selected_track_id: "t-ar" });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ method: "POST", url: "/api/reader/units/u2/read-ahead", body: { limit: 1 } });
+  });
+
+  it("asks for nothing when the chapter is already on this device", async () => {
+    const units = DETAILS.units.map((unit) => ({ ...unit, downloaded: true }));
+    expect(await staying({ ...DETAILS, selected_track_id: "t-ar", units })).toHaveLength(0);
+  });
+});
+
+describe("Getting a chapter ready in the browser", () => {
+  afterEach(() => vi.useRealTimers());
+
+  function open(details: unknown) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = mockApi([get("/api/works/w1", details)]);
+    renderWithProviders(<WorkScreen workId="w1" />);
+    return () => calls.filter((call) => call.url.startsWith("/api/reader/units/")).map((call) => call.url);
+  }
+
+  it("warms the chapter reading would open on once someone stays, and a row they press at once", async () => {
+    const units = DETAILS.units.map((unit) => ({ ...unit, downloaded: true, formats: ["cbz"] }));
+    const asked = open({ ...DETAILS, units });
+    const row = await screen.findByRole("link", { name: /prologue/i });
+    await act(async () => {});
+    expect(asked()).toEqual([]);
+    fireEvent.pointerDown(row, { pointerType: "mouse" });
+    await waitFor(() => expect(asked()).toContain("/api/reader/units/u1/context"));
+    act(() => { vi.advanceTimersByTime(1000); });
+    await waitFor(() => expect(asked()).toContain("/api/reader/units/u2/context"));
+  });
+
+  it("warms nothing for a source that only lists its works", async () => {
+    const tracks = DETAILS.tracks.map((track) => ({ ...track, kind: "source", delivers: false }));
+    const units = DETAILS.units.map((unit) => ({ ...unit, downloaded: false, formats: [] }));
+    const asked = open({ ...DETAILS, tracks, units });
+    fireEvent.pointerDown(await screen.findByRole("link", { name: /prologue/i }), { pointerType: "mouse" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(asked()).toEqual([]);
+  });
+});
 
 describe("Deleting downloads", () => {
   it("deletes one chapter's file after saying what stays, and reloads the list", async () => {
@@ -149,7 +208,9 @@ describe("Work Details", () => {
     const calls = mockApi([get("/api/works/w1", details), post("/api/downloads", { batch_id: "b1", pending: 1, skipped: 1 })]);
     const user = userEvent.setup();
     renderWithProviders(<WorkScreen workId="w1" />);
-    await user.click(await screen.findByRole("button", { name: /download all chapters/i }));
+    // Beside the title with the other actions, so a whole series or book is one tap from the top (2026-11-09).
+    const header = (await screen.findByRole("heading", { level: 1 })).closest(".work__intro") as HTMLElement;
+    await user.click(within(header).getByRole("button", { name: /^download all$/i }));
     expect(calls.find(call => call.url === "/api/downloads" && call.method === "POST")?.body)
       .toEqual({ unit_ids: ["u2", "u3"] });
     expect(await screen.findByRole("status")).toHaveTextContent(/2 chapters requested/i);
@@ -160,12 +221,12 @@ describe("Work Details", () => {
     const calls = mockApi([get("/api/works/w1", details), post("/api/downloads", { batch_id: "b1", pending: 1 })]);
     const user = userEvent.setup();
     renderWithProviders(<WorkScreen workId="w1" />);
-    await user.click(await screen.findByRole("button", { name: /download all chapters/i }));
+    await user.click(await screen.findByRole("button", { name: /^download all$/i }));
     expect(await screen.findByText(/1 chapter requested/i)).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /details/i }));
     await user.click(screen.getByRole("tab", { name: /read/i }));
     expect(screen.getByText(/1 chapter requested/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /download all chapters/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^download all$/i })).toBeNull();
     expect(calls.filter(call => call.url === "/api/downloads" && call.method === "POST")).toHaveLength(1);
   });
 
@@ -173,7 +234,7 @@ describe("Work Details", () => {
     mockApi([get("/api/works/w1", DETAILS)]);
     renderWithProviders(<WorkScreen workId="w1" />);
     await screen.findByRole("list", { name: /^chapters$/i });
-    expect(screen.queryByRole("button", { name: /download all chapters/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^download all$/i })).not.toBeInTheDocument();
   });
 
   it.each(["en", "ar"] as const)("moves horizontal tab focus and selection by keyboard in %s", async (language) => {
@@ -409,6 +470,9 @@ describe("Work Details", () => {
     await user.click(await screen.findByRole("button", { name: /refresh chapter list/i }));
     await waitFor(() => expect(calls.filter((c) => c.url === "/api/tracks/t-ar/catalog/refresh"
                                                && c.method === "POST")).toHaveLength(2));
+    // The page's own first look may share what the source just sent; what a person asks for never does.
+    expect(calls.filter((c) => c.url === "/api/tracks/t-ar/catalog/refresh").map((c) => c.body))
+      .toEqual([{ first: true }, undefined]);
     expect(screen.getByRole("status")).toHaveTextContent(/no readable chapters/i);
   });
 
@@ -466,7 +530,7 @@ describe("Work Details", () => {
     const { container } = renderWithProviders(<WorkScreen workId="w1" />);
     await screen.findByRole("heading", { level: 1, name: "The Irregular Chronicle" });
     const img = container.querySelector(".work__cover img")!;
-    expect(img).toHaveAttribute("src", cover);
+    expect(img).toHaveAttribute("src", `${cover}&now=1`);
     const { fireEvent } = await import("@testing-library/react");
     fireEvent.error(img);
     expect(container.querySelector(".work__cover img")).toBeNull();
@@ -482,10 +546,10 @@ describe("Work Details", () => {
     const user = userEvent.setup();
     const { container } = renderWithProviders(<WorkScreen workId="w1" />);
     await screen.findByRole("heading", { level: 1, name: "The Irregular Chronicle" });
-    expect(container.querySelector(".work__cover img")).toHaveAttribute("src", enCover);
+    expect(container.querySelector(".work__cover img")).toHaveAttribute("src", `${enCover}&now=1`);
     await user.click(screen.getByRole("tab", { name: /sources/i }));
     await user.click(await screen.findByRole("button", { name: /mangadex/i }));
-    await screen.findByText((_, el) => el?.getAttribute?.("src") === arCover);
+    await screen.findByText((_, el) => el?.getAttribute?.("src") === `${arCover}&now=1`);
   });
 
 
@@ -863,4 +927,44 @@ it("keeps online-only source reading available without offering downloads", asyn
   expect(await screen.findByRole("link", { name: "Continue" })).toBeInTheDocument();
   // Deleting a file already on the device is still offered; fetching one is not.
   expect(screen.queryByRole("button", { name: /^download/i })).not.toBeInTheDocument();
+});
+
+
+describe("Details that arrive after opening", () => {
+  it("re-reads the Work when its details are saved", async () => {
+    // A deferred open lands here before the source has described the work; `work.changed` says it now has.
+    const calls = mockApi([get("/api/works/w1", DETAILS)]);
+    const { emit } = renderLive(<WorkScreen workId="w1" />);
+    expect(await screen.findByRole("heading", { level: 1, name: "The Irregular Chronicle" })).toBeInTheDocument();
+    const before = calls.filter(c => c.url.startsWith("/api/works/w1")).length;
+    act(() => { emit("work.changed", { work_id: "w1" }); });
+    await waitFor(() => expect(calls.filter(c => c.url.startsWith("/api/works/w1")).length).toBe(before + 1),
+                  { timeout: 2000 });
+  });
+});
+
+describe("Following that downloads", () => {
+  const followed = { ...DETAILS, selected_track_id: "t-ar",
+    follow: { following: true, preferred_source_id: "mangadex", track_id: "t-ar", language: "ar",
+              last_successful_at: null, auto_download: false } };
+
+  it("offers to download new chapters by themselves while the work is followed", async () => {
+    const calls = mockApi([get("/api/works/w1", followed),
+      post("/api/follows/w1/auto-download", { work_id: "w1", auto_download: true })]);
+    const user = userEvent.setup();
+    renderWithProviders(<WorkScreen workId="w1" />);
+    const toggle = await screen.findByRole("checkbox", { name: /download new chapters automatically/i });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(calls.find((call) => call.url === "/api/follows/w1/auto-download")?.body)
+      .toEqual({ enabled: true, language: "ar" });
+    expect(toggle).toBeChecked();
+  });
+
+  it("does not offer it for a work that is not followed", async () => {
+    mockApi([get("/api/works/w1", { ...DETAILS, selected_track_id: "t-ar" })]);
+    renderWithProviders(<WorkScreen workId="w1" />);
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("checkbox", { name: /download new chapters automatically/i })).toBeNull();
+  });
 });

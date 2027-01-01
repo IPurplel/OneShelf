@@ -2,11 +2,37 @@ cases:
 - capability: search
   inputs: {query: dungeon}
   fixtures:
-  - url: https://api.mangadex.org/manga?title=dungeon&limit=20&offset=0&order[relevance]=desc
+  - url: https://api.mangadex.org/manga?title=dungeon&limit=20&offset=0&order[relevance]=desc&includes[]=cover_art
     file: fixtures/search.json
   expect:
-    min_items: 1
+    min_items: 4
     fields_present: [listing_key, title]
+    first:
+      listing_key: 0b531d71-f321-462d-b7ca-d056564bf8b3
+      cover_url: https://uploads.mangadex.org/covers/0b531d71-f321-462d-b7ca-d056564bf8b3/26dcf98a-8837-49b5-a911-702e964a5a54.png.256.jpg
+# Discover's browse lists (captured 2026-12-31, trimmed to four series; `total` trimmed to match).
+- capability: latest
+  inputs: {offset: 0}
+  fixtures:
+  - url: https://api.mangadex.org/manga?limit=20&offset=0&order[latestUploadedChapter]=desc&includes[]=cover_art
+    file: fixtures/latest.json
+  expect:
+    min_items: 4
+    fields_present: [listing_key, title, cover_url]
+    first:
+      listing_key: dc07afaa-643a-4bf4-a9d0-b21ecc101736
+      cover_url: https://uploads.mangadex.org/covers/dc07afaa-643a-4bf4-a9d0-b21ecc101736/9a73fd90-5e32-4284-b2ed-170119adbb8f.png.256.jpg
+- capability: trending
+  inputs: {offset: 0}
+  fixtures:
+  - url: https://api.mangadex.org/manga?limit=20&offset=0&order[followedCount]=desc&includes[]=cover_art
+    file: fixtures/trending.json
+  expect:
+    min_items: 4
+    fields_present: [listing_key, title, cover_url]
+    first:
+      listing_key: 32d76d19-8a05-4db0-9fc2-e0b0648fe9d0
+      cover_url: https://uploads.mangadex.org/covers/32d76d19-8a05-4db0-9fc2-e0b0648fe9d0/e90bdc47-c8b9-4df7-b2c0-17641b645ee1.jpg.256.jpg
 - capability: work
   inputs: {listing_key: 0b531d71-f321-462d-b7ca-d056564bf8b3}
   fixtures:
@@ -17,7 +43,7 @@ cases:
 - capability: catalog
   inputs: {listing_key: 0b531d71-f321-462d-b7ca-d056564bf8b3, language: en}
   fixtures:
-  - url: https://api.mangadex.org/manga/0b531d71-f321-462d-b7ca-d056564bf8b3/feed?limit=100&offset=0&translatedLanguage[]=en&order[chapter]=asc&order[volume]=asc&includeExternalUrl=0
+  - url: https://api.mangadex.org/manga/0b531d71-f321-462d-b7ca-d056564bf8b3/feed?limit=500&offset=0&translatedLanguage[]=en&order[chapter]=asc&order[volume]=asc&includeExternalUrl=0
     file: fixtures/feed.json
   expect:
     min_items: 1

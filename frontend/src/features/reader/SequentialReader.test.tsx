@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { WorkDetails } from "@/api/types";
 import { ReaderScreen } from "./ReaderScreen";
 import { renderWithProviders } from "@/test/render";
 import { TestProviders } from "@/test/providers";
@@ -140,12 +141,48 @@ describe("Sequential Reader", () => {
     expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-mode", "double");
   });
 
+  it("can show a page's colours inverted, for white text on black", async () => {
+    // A book page with no background of its own (Noor Book's SVG pages) showed black text on the black
+    // reader: nothing was readable. Pages now sit on paper, and a reader who wants a dark page can invert it.
+    stub();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-page-colors", "original");
+
+    await user.click(screen.getByRole("button", { name: /reader settings/i }));
+    const colours = within(screen.getByRole("dialog", { name: /reader settings/i }))
+      .getByRole("radiogroup", { name: /page colou?rs/i });
+    expect(within(colours).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["original", "inverted"]);
+    await user.click(within(colours).getByRole("radio", { name: /inverted/i }));
+    expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-page-colors", "inverted");
+  });
+
+  it("turns on a warm night light, and continuing to the next chapter, only when asked", async () => {
+    // Night reading and a smoother way on (asked for 2026-11-10): both are the reader's choice, never automatic.
+    stub();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-night", "off");
+    await user.click(screen.getByRole("button", { name: /reader settings/i }));
+    const panel = screen.getByRole("dialog", { name: /reader settings/i });
+    const night = within(panel).getByRole("checkbox", { name: /night light/i });
+    const autoNext = within(panel).getByRole("checkbox", { name: /continue to the next chapter/i });
+    expect(night).not.toBeChecked();
+    expect(autoNext).not.toBeChecked();
+    await user.click(night);
+    expect(screen.getByTestId("reader-stage")).toHaveAttribute("data-night", "on");
+  });
+
   it("requests visible single pages eagerly with high browser priority", async () => {
     stub();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
-    const first = (await screen.findAllByRole("img", { name: /page \d/i }))[0]!;
-    expect(first).toHaveAttribute("loading", "lazy");
+    const [first, second] = await screen.findAllByRole("img", { name: /page \d/i });
+    // In Long Strip the page the chapter opens on goes first; the others wait to be scrolled near.
+    expect(first).toHaveAttribute("loading", "eager");
+    expect(second).toHaveAttribute("loading", "lazy");
 
     await user.click(screen.getByRole("button", { name: /reader settings/i }));
     await user.click(within(screen.getByRole("dialog", { name: /reader settings/i }))
@@ -513,15 +550,15 @@ describe("Sequential Reader", () => {
     await screen.findAllByRole("img", { name: /page \d/i });
     const stage = screen.getByTestId("reader-stage");
 
-    const sources = () => screen.getAllByRole("img", { name: /page \d/i })
-      .map((img) => Number(img.getAttribute("src")!.split("/").pop()));
-    expect(sources()).toContain(1);
+    const mounted = () => screen.getAllByRole("img", { name: /page \d/i })
+      .map((img) => Number(img.closest<HTMLElement>("[data-page]")!.dataset.page));
+    expect(mounted()).toContain(1);
 
     act(() => { scrollStage(stage, 20_000); });                // about page 21 of 60
 
-    await waitFor(() => expect(sources()).toContain(21));
-    expect(sources()).not.toContain(1);                        // the far page was released
-    expect(sources().length).toBeLessThanOrEqual(20);
+    await waitFor(() => expect(mounted()).toContain(21));
+    expect(mounted()).not.toContain(1);                        // the far page was released
+    expect(mounted().length).toBeLessThanOrEqual(20);
 
     // The spacers stand in for what is not mounted, so the strip keeps its full height.
     const total = [...stage.querySelectorAll<HTMLElement>("[data-spacer]")]
@@ -537,7 +574,7 @@ describe("Sequential Reader", () => {
 
     await waitFor(() => {
       const shown = screen.getAllByRole("img", { name: /page \d/i })
-        .map((img) => Number(img.getAttribute("src")!.split("/").pop()));
+        .map((img) => Number(img.closest<HTMLElement>("[data-page]")!.dataset.page));
       expect(Math.min(...shown)).toBe(26);                     // 30 − 4
       expect(Math.max(...shown)).toBe(45);                     // 30 + 15
     });
@@ -585,8 +622,14 @@ describe("Sequential Reader", () => {
     // One page is on screen; §26.18's band is fetched quietly around it.
     await waitFor(() => expect(screen.getAllByRole("img", { name: /page \d/i })).toHaveLength(1));
     fireEvent.load(screen.getByRole("img", { name: /page 30/i }));
-    await waitFor(() => expect(calls.filter((call) => call.url.includes("?prefetch=1"))).toHaveLength(19));
-    const prefetched = calls.filter((call) => call.url.includes("?prefetch=1"))
+    const asked = () => calls.filter((call) => call.url.includes("/u2/") && call.url.includes("?prefetch=1"));
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    // The page about to be turned to goes first; the rest waits for the next chapter's first page, or for
+    // the news that it cannot be had, as here.
+    expect(asked()[0]!.url).toBe("/api/reader/units/u2/pages/31?prefetch=1");
+    act(() => { vi.advanceTimersByTime(5000); });
+    await waitFor(() => expect(asked()).toHaveLength(19));
+    const prefetched = asked()
       .map((call) => Number(call.url.split("/").pop()!.split("?")[0]))
       .sort((a, b) => a - b);
 
@@ -594,6 +637,28 @@ describe("Sequential Reader", () => {
     expect(Math.max(...prefetched)).toBe(45);                  // 30 + 15
     expect(prefetched).not.toContain(30);                      // the page itself is already on screen
     expect(screen.getAllByRole("img", { name: /page \d/i })).toHaveLength(1);
+  });
+
+  it("has the server read ahead of the page on screen, in Long Strip too, once that page is here", async () => {
+    const calls = longStub({ ...PROGRESS, read_state: "partial", fraction: 0.5, locator: { page: 30 }, revision: 2 });
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" />);
+    const asked = () => calls.filter((call) => call.url === "/api/reader/units/u2/read-ahead");
+    const page = await screen.findByRole("img", { name: /page 30/i });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(asked()).toHaveLength(0);                           // nothing competes with the page being waited for
+
+    fireEvent.load(page);
+    act(() => { vi.advanceTimersByTime(300); });
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    expect(asked()[0]!.body).toEqual({ page: 31, next_pages: 2 });
+  });
+
+  it("shows the work it was handed instead of asking for it again", async () => {
+    const calls = stub();
+    renderWithProviders(<ReaderScreen unitId="u2" workId="w1" trackId="t1" details={WORK as unknown as WorkDetails} />);
+    await screen.findAllByRole("img", { name: /page \d/i });
+    expect(screen.getByText("The Irregular Chronicle")).toBeInTheDocument();
+    expect(calls.some((call) => call.url.startsWith("/api/works/"))).toBe(false);
   });
 
   it("waits for the first visible page before starting background preloads", async () => {
@@ -801,7 +866,8 @@ describe("Sequential Reader", () => {
     expect(screen.getByRole("img", { name: /page 2/i })).toHaveAttribute("src", "/api/reader/units/u2/pages/2?retry=1");
     fireEvent.error(screen.getByRole("img", { name: /page 2/i }));
 
-    await user.click(within(failure).getByRole("button", { name: /repair from the source/i }));
+    await user.click(within(screen.getByRole("group", { name: /could not be loaded/i }))
+      .getByRole("button", { name: /repair from the source/i }));
     const repair = calls.find((call) => call.method === "POST" && call.url === "/api/downloads");
     expect(repair?.body).toEqual({ unit_ids: ["u2"], repair: true });
   });
