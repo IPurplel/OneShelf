@@ -101,6 +101,8 @@ export type Notification = {
   summary: string;
   actions: string[];
   payload: Record<string, unknown>;
+  /** Unsolved, and this account can do something about it. */
+  needs_attention?: boolean;
   /** The names behind the ids in `payload`, as they are now. */
   about?: {
     work_title: string | null; unit: { title: string | null; number: string | null } | null;
