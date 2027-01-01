@@ -55,6 +55,12 @@ beforeEach(() => { setViewport("mobile"); setTyped(""); FakeEventSource.last = n
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("Search", () => {
+  it("asks why when the search is refused: this page may belong to another account by now", async () => {
+    const asked = vi.spyOn(api, "get").mockRejectedValue(new ApiError(409, "PROFILE_CHANGED", "another account"));
+    renderWithProviders(<SearchScreen />, { route: "/discover?q=sun" });
+    act(() => FakeEventSource.last!.emit("error", {}));
+    await waitFor(() => expect(asked).toHaveBeenCalledWith("/api/profiles"));
+  });
   it.each(["en", "ar"] as const)("switches streamed results between grid and list without changing the search in %s", async language => {
     renderWithProviders(<SearchScreen />, { route: "/discover?q=irregular&language=AR", language });
     const source = FakeEventSource.last!;
