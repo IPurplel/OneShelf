@@ -43,7 +43,8 @@ RESTORE_TABLES = ("storage_roots", "works", "tags", "collections", "work_tags", 
                   "reading_bookmarks", "reading_highlights", "reading_activity", "profile_settings")
 DELETE_ORDER = ("work_notes", "work_tags", "collection_works", "reading_bookmarks", "reading_highlights",
                 "reading_state", "release_events", "follow_baseline_units", "follow_baselines", "follows",
-                "shelf_entries", "assets", "reading_units", "source_tracks", "source_listings", "work_aliases",
+                "shelf_entries", "assets", "reading_units", "snapshot_units", "catalog_snapshots",
+                "source_tracks", "source_listings", "work_aliases",
                 "work_mappings", "user_overrides", "settings", "imports", "download_history", "works",
                 "tags", "collections", "reading_activity", "profile_settings")
 
@@ -245,6 +246,8 @@ class RestoreService:
 
     def _replace(self, staged: Path) -> None:
         with transaction(self.conn):
+            # Download jobs point at chapters and files that go and mostly come back; what is left decides.
+            self.conn.execute("PRAGMA defer_foreign_keys = ON")
             self._restore_accounts(staged)
             for table in DELETE_ORDER:
                 if table == "settings":
@@ -253,7 +256,14 @@ class RestoreService:
                     self.conn.execute(f"DELETE FROM {table}")
             for table in RESTORE_TABLES:
                 self._insert(table, self._rows(staged, table))
-            self._insert("reading_state", self._rows(staged, "reading_state"))
+            for table in ("catalog_snapshots", "snapshot_units", "reading_state"):
+                self._insert(table, self._rows(staged, table))
+            self._drop_jobs_without_a_chapter()
+
+    def _drop_jobs_without_a_chapter(self) -> None:
+        self.conn.execute("DELETE FROM download_jobs WHERE reading_unit_id NOT IN (SELECT id FROM reading_units)")
+        self.conn.execute("UPDATE download_jobs SET asset_id = NULL WHERE asset_id NOT IN (SELECT id FROM assets)")
+        self.conn.execute("DELETE FROM download_batches WHERE id NOT IN (SELECT batch_id FROM download_jobs)")
 
     def _merge(self, staged: Path, report: RestoreReport) -> dict[str, str]:
         ids: dict[str, dict[str, str]] = {table: {} for table in

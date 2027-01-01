@@ -101,6 +101,41 @@ def test_replace_creates_a_safety_snapshot_first(library, clock):
     assert snapshot_manifest["counts"]["works"] == 2   # the pre-restore state is recoverable
 
 
+def test_replace_works_in_a_library_that_downloads_and_knows_its_catalogues(library, clock):
+    """Jobs and trusted catalogues point at chapters and tracks, and every library that was used has both."""
+    kept = library.add_work("Solo Leveling")
+
+    def used(work, name):
+        library.conn.execute("INSERT INTO download_batches (id, label, created_at, updated_at)"
+                             " VALUES (?, ?, '2026-01-01', '2026-01-01')", (f"batch-{name}", name))
+        library.conn.execute("INSERT INTO download_jobs (id, batch_id, reading_unit_id, state, asset_id,"
+                             " created_at, updated_at) VALUES (?, ?, ?, 'COMPLETED', ?, '2026-01-01', '2026-01-01')",
+                             (f"job-{name}", f"batch-{name}", work["unit_id"], work["asset_id"]))
+        library.conn.execute("INSERT INTO catalog_snapshots (id, track_id, completeness, trust, unit_count, fetched_at)"
+                             " VALUES (?, ?, 'complete', 'trusted_current', 1, '2026-01-01')", (f"catalogue-{name}", work["track_id"]))
+        library.conn.execute("INSERT INTO snapshot_units (snapshot_id, unit_key, order_index) VALUES (?, 'one', 0)",
+                             (f"catalogue-{name}",))
+
+    used(kept, "kept")
+    record = make_backup(library, clock)
+    used(library.add_work("Added After Backup"), "later")
+    library.conn.execute("UPDATE catalog_snapshots SET unit_count = 99 WHERE id = 'catalogue-kept'")
+
+    restore_service(library, clock).restore(record.path, mode="replace")
+
+    def rows(sql):
+        return [tuple(row) for row in library.conn.execute(sql)]
+
+    assert rows("SELECT display_title FROM works") == [("Solo Leveling",)]
+    # A job goes with its chapter; one whose chapter came back stays, and no empty batch is left in the list.
+    assert rows("SELECT id, asset_id FROM download_jobs") == [("job-kept", kept["asset_id"])]
+    assert rows("SELECT id FROM download_batches") == [("batch-kept",)]
+    # The archive holds what each source was known to have: without it every follow would start over.
+    assert rows("SELECT id, unit_count FROM catalog_snapshots") == [("catalogue-kept", 1)]
+    assert rows("SELECT snapshot_id, unit_key FROM snapshot_units") == [("catalogue-kept", "one")]
+    assert rows("PRAGMA foreign_key_check") == []
+
+
 def test_merge_adds_missing_records_but_keeps_current_user_decisions(library, clock):
     library.add_work("Solo Leveling")
     record = make_backup(library, clock)
