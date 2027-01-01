@@ -3,17 +3,24 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/test/render";
 import { ShelfScreen } from "@/features/shelf/ShelfScreen";
-import { FollowingScreen } from "@/features/following/FollowingScreen";
+import { Following } from "@/features/following/Following";
+import type { Follow } from "@/features/following/follows";
+import { useResource } from "@/api/useApi";
 import { DownloadsScreen } from "@/features/downloads/DownloadsScreen";
 import { SourcesScreen } from "@/features/sources/SourcesScreen";
 import { StoragePanel } from "@/features/storage/StoragePanel";
 import { BackupPanel } from "@/features/backup/BackupPanel";
 
+/** As the New chapters tab of the shelf shows it. */
+function WhatYouFollow() {
+  return <Following resource={useResource<{ follows: Follow[] }>("/api/follows")} onDone={() => {}} />;
+}
+
 const cases = [
   { name: "Shelf", path: "/api/shelf", component: ShelfScreen, empty: { view: "all", entries: [] },
     emptyText: { en: "Nothing on this shelf", ar: "الرف" } },
-  { name: "Following", path: "/api/follows", component: FollowingScreen, empty: { follows: [] },
-    emptyText: { en: "You are not following anything yet.", ar: "لا تتابع شيئًا بعد." } },
+  { name: "Following", path: "/api/follows", component: WhatYouFollow, empty: { follows: [] },
+    emptyText: { en: "You are not following anything yet", ar: "لا تتابع شيئًا بعد" } },
   { name: "Downloads", path: "/api/downloads", component: DownloadsScreen, empty: { batches: [] },
     emptyText: { en: "Nothing downloaded yet", ar: "لم تنزّل شيئًا" } },
   { name: "Sources", path: "/api/sources", component: SourcesScreen, empty: { sources: [] },

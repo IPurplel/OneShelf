@@ -1,18 +1,23 @@
-.goals { display: grid; gap: var(--space-4); padding: var(--space-5); border-radius: var(--radius-panel); background: var(--surface); }
-.goals--waiting { min-block-size: 217px; }
-@media (max-width: 623px) { .goals--waiting { min-block-size: 357px; } }
-.goals__panels { display: grid; gap: var(--space-5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
-.goals__panel { display: grid; gap: var(--space-2); align-content: start; justify-items: start; min-inline-size: 0; }
-.goals__figure { font-size: var(--text-l); font-weight: 600; font-variant-numeric: tabular-nums; }
-.goals__note { color: var(--muted); max-inline-size: 42ch; }
-.goals__streak { display: inline-flex; align-items: center; gap: var(--space-2); }
-.goals__streak > svg { color: var(--mark); }
-.goals__bar { inline-size: 100%; max-inline-size: 420px; block-size: 8px; border-radius: 4px; background: var(--ground); overflow: hidden; }
-.goals__bar > span { display: block; block-size: 100%; background: var(--mark); transform-origin: left; }
-[dir="rtl"] .goals__bar > span { transform-origin: right; }
-.goals__week { display: flex; gap: 6px; }
-.goals__day { inline-size: 18px; block-size: 18px; border-radius: 50%; border: 1px solid var(--edge); }
-.goals__day--read { background: var(--mark); border-color: var(--mark); }
-.goals__edit { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
-.goals__edit label { display: grid; gap: var(--space-1); }
-.goals__edit .field { inline-size: 120px; }
+/* The greeting stands on the line of the first shelf's name, and its quiet line beside it. */
+.home__greeting { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-3); min-inline-size: 0; }
+.home__greeting > .screen__title { overflow-wrap: anywhere; }
+.home__streak { color: var(--muted); }
+/* On a phone that line is only said, and the book you are in has its shelf to itself. */
+@media (max-width: 899px) {
+  .workrow__head:has(> .visually-hidden:first-child), .home__head--waiting { min-block-size: 0; }
+  .workrow:has(> .workrow__head > .visually-hidden:first-child), .workrow:has(> .home__head--waiting) { margin-block-start: -18px; }
+  .workrow__item--lead:only-child { inline-size: calc(100vw - 2 * var(--page-pad)); }
+}
+@media (max-width: 359px) { .workrow__item--lead > .worklead { grid-template-columns: 108px minmax(0, 1fr); } .worklead .button { padding-inline: var(--space-4); } }
+.home__words--waiting { inline-size: min(260px, 100%); justify-items: stretch; }
+
+.firstworks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); inline-size: min(100%, 560px); margin-inline: auto; padding-block-start: var(--space-5); }
+.firstworks__title { font-size: var(--text-xxl); line-height: 1.35; }
+.firstworks__body { color: var(--muted); }
+.firstworks__search { display: flex; gap: var(--space-2); margin-block-start: var(--space-3); }
+.firstworks__search > :first-child { flex: 1; min-inline-size: 0; }
+.firstworks__works { margin-block-start: var(--space-5); }
+/* Three covers, as wide as the field above them. */
+.firstworks__works .workgrid__list { --cols: 3; }
+.firstworks__from { margin-block-end: var(--space-2); font-size: var(--text-m); font-weight: 500; }
+.firstworks__import { display: inline-flex; align-items: center; justify-self: start; min-block-size: var(--target); color: var(--pine); font-weight: 500; }

@@ -13,8 +13,11 @@ import { forwardKey } from "./tabKeyboard";
  * with two buttons that are there only while something is out of sight. The plain wheel keeps scrolling the page.
  * `to` leads to all of them. `lead` is a `WorkLead` that stands first, larger than the rest.
  */
-export function WorkRow({ title, to, allLabel, lead, children }: {
-  title: string; to?: string;
+export function WorkRow({ title, head, to, allLabel, lead, children }: {
+  title: string;
+  /** Stands above the shelf where its name would; the name is then only said. */
+  head?: ReactNode;
+  to?: string;
   /** What the link says when "All" is not enough. */
   allLabel?: string;
   lead?: ReactNode; children?: ReactNode;
@@ -60,7 +63,8 @@ export function WorkRow({ title, to, allLabel, lead, children }: {
   return (
     <section className="workrow" aria-labelledby={heading}>
       <div className="workrow__head">
-        <h2 id={heading}><bdi>{title}</bdi></h2>
+        {head}
+        <h2 id={heading} className={head ? "visually-hidden" : undefined}><bdi>{title}</bdi></h2>
         {to && <Link className="workrow__all" to={to} aria-label={allLabel ? undefined : t("row.allOf", { title })}>{allLabel ?? t("row.all")}</Link>}
         {(hidden.before || hidden.after) && (
           <div className="workrow__steps">

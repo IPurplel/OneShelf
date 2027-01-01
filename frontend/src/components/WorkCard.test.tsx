@@ -10,24 +10,29 @@ import { MemoryRouter } from "react-router-dom";
 import { I18nProvider } from "@/i18n/i18n";
 import { WorkCard } from "./WorkCard";
 
+let covers = 0;                     // a cover shown once is known from then on: every test has its own
 const observers = new Map<Element, (near: boolean) => void>();
 
 beforeEach(() => {
   observers.clear();
+  covers++;
   vi.stubGlobal("IntersectionObserver", class {
     constructor(private readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
     observe(node: Element) { observers.set(node, (near) => this.callback([{ isIntersecting: near }])); }
     disconnect() {}
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(async () => {
+  await new Promise((resolve) => setTimeout(resolve));      // a question still to be asked belongs to its own test
+  vi.unstubAllGlobals();
+});
 
 const answer = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 
 function shelf(count: number, Around: ComponentType<{ children: ReactNode }> = Fragment) {
   const { container } = render(<Around><MemoryRouter><I18nProvider>
     {Array.from({ length: count }, (_, i) =>
-      <WorkCard key={i} work={{ work_id: `w${i}`, title: `Work ${i}`, cover_url: `/api/covers?source=s${i}&url=${i}` }} />)}
+      <WorkCard key={i} work={{ work_id: `w${i}`, title: `Work ${i}`, cover_url: `/api/covers?source=s${i}&url=${covers}-${i}` }} />)}
   </I18nProvider></MemoryRouter></Around>);
   const cards = [...container.querySelectorAll(".cover")];
   return { image: (i: number) => cards[i]!.querySelector("img"),
@@ -68,12 +73,20 @@ it("shows a cover OneShelf already keeps while others still wait for their sourc
   const asked: string[][] = [];
   vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => {
     asked.push(JSON.parse(String(options.body)).covers);
-    return answer({ kept: ["/api/covers?source=s4&url=4"] });
+    return answer({ kept: [`/api/covers?source=s4&url=${covers}-4`] });
   }));
   const { image, near } = shelf(5);
   for (const i of [0, 1, 2, 3, 4]) near(i, true);
   expect(image(4)).toBeNull();
   await vi.waitFor(() => expect(image(4)).not.toBeNull());
   expect(image(3)).toBeNull();
-  expect(asked).toEqual([["/api/covers?source=s3&url=3", "/api/covers?source=s4&url=4"]]);   // one question for both
+  expect(asked).toEqual([[`/api/covers?source=s3&url=${covers}-3`, `/api/covers?source=s4&url=${covers}-4`]]);   // one question for both
+});
+
+it("shows a cover at once when its card comes back", () => {
+  const first = shelf(1);
+  first.near(0, true);
+  Object.defineProperty(first.image(0)!, "naturalWidth", { value: 240 });
+  fireEvent.load(first.image(0)!);
+  expect(shelf(1).image(0)).not.toBeNull();                 // not near yet, and nobody was asked
 });

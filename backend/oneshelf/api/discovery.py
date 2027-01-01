@@ -161,14 +161,15 @@ async def resolve_url(request: Request, body: UrlBody, who: CurrentProfile = Dep
 
 
 @router.get("/home", dependencies=[Depends(positions_saved)])
-async def home(request: Request, who: CurrentProfile = Depends(require_profile)):
+async def home(request: Request, feeds: bool = True, who: CurrentProfile = Depends(require_profile)):
     s = services(request)
-    sections = await s.home.sections(profile_id=who.id)
+    sections = await s.home.sections(profile_id=who.id, feeds=feeds)
     hero = await s.home.hero(sections.continue_reading, profile_id=who.id)
     can_preview = _cover_previewer(s.plugins)
     can_download = _download_checker(s.source_service)
     return {"hero": asdict(hero) if hero else None,
             "continue_reading": [asdict(i) for i in sections.continue_reading],
+            "new_chapters": [asdict(i) for i in sections.new_chapters],
             "trending": [_result(r, can_preview, can_download) for r in sections.trending],
             "latest": [_result(r, can_preview, can_download) for r in sections.latest],
             "recently_added": [asdict(i) for i in sections.recently_added]}

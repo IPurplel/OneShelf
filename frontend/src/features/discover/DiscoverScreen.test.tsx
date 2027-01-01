@@ -1,5 +1,5 @@
 /** Discover (docs/adr/0004-discover.md): a source's own lists, a page at a time, and two honest surprises. */
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -52,7 +52,7 @@ describe("Discover", () => {
     const user = userEvent.setup();
     renderWithProviders(<DiscoverScreen />);
 
-    const list = await screen.findByRole("list", { name: "Latest from 3asq" });
+    const list = await screen.findByRole("list", { name: /^Latest from .?3asq.?$/ });
     expect(within(list).getByText("Alpha")).toBeInTheDocument();
     expect(within(list).getByText("On your shelf")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Load more" }));
@@ -103,85 +103,83 @@ describe("Discover", () => {
     renderWithProviders(<DiscoverScreen />, { language });
     const link = await screen.findByRole("link", { name: language === "en" ? "Sources" : "المصادر" });
     expect(link).toHaveAttribute("href", "/sources");
-    // With nothing to browse, a surprise from the sources has nothing to draw from; the shelf one still works.
-    const [sources, shelf] = screen.getAllByRole("button", { name: language === "en" ? "Pick one" : "اختر لي" });
-    expect(sources).toBeDisabled();
-    expect(shelf).toBeEnabled();
+    // With nothing to browse, a surprise from the sources has nothing to draw from; the moods pick from the shelf.
+    expect(screen.getByRole("button", { name: language === "en" ? "Surprise me" : "فاجئني" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: language === "en" ? "Something short" : "شيء قصير" })).toBeEnabled();
   });
 
-  it("surprises from the sources and says which list the work came from", async () => {
+  it("opens many sources as a list instead of a line of them", async () => {
+    const many = Array.from({ length: 12 }, (_, at) => ({ ...DEX, source_id: `s${at}`, name: `Source ${at}` }));
+    mockApi([get("/api/discover/sources", { sources: many }), { match: (url) => url.startsWith("/api/discover/list"), payload: page(1, [item("a", "Alpha")], false) }]);
+    const user = userEvent.setup();
+    renderWithProviders(<DiscoverScreen />);
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Sources that can be browsed" }), "Source 7");
+    expect(await screen.findByRole("list", { name: /^Latest from .?Source 7.?$/ })).toBeInTheDocument();
+  });
+
+  it("surprises from the sources in one press and says which list the work came from", async () => {
     stubFeeds({ "oneshelf.3asq/latest/1": page(1, [item("a", "Alpha")], false) }, [
       { match: (url) => url.startsWith("/api/discover/random?from=sources"),
         payload: { item: item("z", "Zeta"), reason: { source_id: "oneshelf.3asq", source_name: "3asq", kind: "trending" } } },
     ]);
     const user = userEvent.setup();
     renderWithProviders(<DiscoverScreen />);
-    await screen.findByText("Alpha");
-    const panel = screen.getByRole("heading", { name: "Surprise me" }).closest("section")!;
-    await user.click(within(panel as HTMLElement).getByRole("button", { name: "Pick one" }));
-    expect(await within(panel as HTMLElement).findByText("Zeta")).toBeInTheDocument();
-    expect(within(panel as HTMLElement).getByText("From 3asq's Popular list.")).toBeInTheDocument();
-    expect(within(panel as HTMLElement).getByRole("button", { name: "Another" })).toBeEnabled();
+    await user.click(await screen.findByRole("button", { name: "Surprise me" }));
+    expect(await within(picks()).findByText("Zeta")).toBeInTheDocument();
+    expect(within(picks()).getByText(/^From .?3asq.?'s Popular list\.$/)).toBeInTheDocument();
+    expect(within(picks()).getByRole("button", { name: "Another" })).toBeEnabled();
   });
 
   const entry = (id: string, title: string) => ({ work_id: id, title, added_at: "", is_favorite: false, is_pinned: false,
                                                    completed_at: null, releases_since_completion: 0, last_read_at: null,
                                                    read_fraction: 0, total_bytes: 0 });
+  const picks = () => screen.getByRole("region", { name: "Not sure what to read?" });
+  const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(await within(picks()).findByRole("button", { name }));
 
-  /** The shelf pick, answered from `next`; every request the panel makes is kept in `asked`. */
-  function shelfPicks(next: { current: unknown }) {
+  /** The shelf pick, answered from `next`; every request for one is kept in `asked`. */
+  function shelfPicks(next: { current: unknown; status?: number }) {
     const asked: URLSearchParams[] = [];
     stubFeeds({ "oneshelf.3asq/latest/1": page(1, [item("a", "Alpha")], false) }, [
       { match: (url) => { if (!url.startsWith("/api/discover/random?from=library")) return false;
                           asked.push(new URLSearchParams(url.split("?")[1])); return true; },
-        get payload() { return next.current; } },
+        get payload() { return next.current; }, get status() { return next.status; } },
     ]);
     return asked;
   }
-  const panelOf = () => screen.getByRole("heading", { name: "What should I read now?" }).closest("section") as HTMLElement;
 
   it("suggests a work from the shelf that is not started, or says there is none", async () => {
     const next: { current: unknown } = { current: { item: entry("w1", "Waiting Book"), reason: { kind: "fresh" }, more: true } };
     const asked = shelfPicks(next);
     const user = userEvent.setup();
     renderWithProviders(<DiscoverScreen />);
-    await screen.findByText("Alpha");
-    const panel = panelOf();
-    await user.click(within(panel).getByRole("button", { name: "Not started yet" }));
-    await user.click(within(panel).getByRole("button", { name: "Pick one" }));
-    expect(await within(panel).findByRole("link", { name: /Waiting Book/ })).toHaveAttribute("href", "/works/w1");
-    expect(within(panel).getByText("On your shelf, not started yet.")).toBeInTheDocument();
+    await press(user, "Not started yet");
+    expect(await within(picks()).findByRole("link", { name: /Waiting Book/ })).toHaveAttribute("href", "/works/w1");
+    expect(within(picks()).getByText("On your shelf, not started yet.")).toBeInTheDocument();
     expect(asked[0]!.get("mood")).toBe("fresh");
 
     next.current = { item: null, reason: null, more: false };
-    await user.click(within(panel).getByRole("button", { name: "Another" }));
-    await waitFor(() => expect(within(panel).getByText("Everything on your shelf is started or finished.")).toBeInTheDocument());
+    await press(user, "Another");
+    expect(await within(picks()).findByText("Everything on your shelf is started or finished.")).toBeInTheDocument();
   });
 
-  it("asks for the mood chosen, says what made the pick, and never offers the same work twice", async () => {
+  it("says what made the pick, and never offers the same work twice", async () => {
     const next: { current: unknown } = { current: { item: entry("w1", "Nearly Done"), reason: { kind: "short", remaining: 2 }, more: true } };
     const asked = shelfPicks(next);
     const user = userEvent.setup();
     renderWithProviders(<DiscoverScreen />);
-    await screen.findByText("Alpha");
-    const panel = panelOf();
-    // The first mood is selected to begin with.
-    expect(within(panel).getByRole("button", { name: "Pick up where I left off" })).toHaveAttribute("aria-pressed", "true");
-
-    await user.click(within(panel).getByRole("button", { name: "Something short" }));
-    expect(within(panel).getByRole("button", { name: "Something short" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(within(panel).getByRole("button", { name: "Pick one" }));
-    expect(await within(panel).findByText("A short one: 2 left to read.")).toBeInTheDocument();
+    await press(user, "Something short");
+    expect(within(picks()).getByRole("button", { name: "Something short" })).toHaveAttribute("aria-pressed", "true");
+    expect(await within(picks()).findByText("A short one: 2 left to read.")).toBeInTheDocument();
     expect(asked[0]!.get("mood")).toBe("short");
     expect(asked[0]!.get("exclude")).toBeNull();
 
     next.current = { item: entry("w2", "Also Short"), reason: { kind: "short", remaining: 4 }, more: false };
-    await user.click(within(panel).getByRole("button", { name: "Another" }));
-    expect(await within(panel).findByRole("link", { name: /Also Short/ })).toBeInTheDocument();
+    await press(user, "Another");
+    expect(await within(picks()).findByRole("link", { name: /Also Short/ })).toBeInTheDocument();
     expect(asked[1]!.get("exclude")).toBe("w1");
     // Nothing else fits: it says so, and does not offer a button that would only repeat.
-    expect(within(panel).getByText("That's all for this mood.")).toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Another" })).toBeDisabled();
+    expect(within(picks()).getByText("That is all for this mood.")).toBeInTheDocument();
+    expect(within(picks()).queryByRole("button", { name: "Another" })).toBeNull();
   });
 
   it.each([
@@ -193,26 +191,34 @@ describe("Discover", () => {
     shelfPicks({ current: { item: entry("w1", "Some Book"), reason, more: true } });
     const user = userEvent.setup();
     renderWithProviders(<DiscoverScreen />);
-    await screen.findByText("Alpha");
-    const panel = panelOf();
-    await user.click(within(panel).getByRole("button", { name: mood }));
-    await user.click(within(panel).getByRole("button", { name: "Pick one" }));
-    expect(await within(panel).findByText(text)).toBeInTheDocument();
+    await press(user, mood);
+    expect(await within(picks()).findByText(text)).toBeInTheDocument();
   });
 
   it("says why there is nothing, mood by mood, and starts over when the mood changes", async () => {
-    const next: { current: unknown } = { current: { item: entry("w1", "Some Book"), reason: { kind: "short", remaining: 2 }, more: true } };
+    const next: { current: unknown } = { current: { item: entry("w1", "Some Book"), reason: { kind: "continue" }, more: true } };
+    const asked = shelfPicks(next);
+    const user = userEvent.setup();
+    renderWithProviders(<DiscoverScreen />);
+    await press(user, "Pick up where I left off");
+    await within(picks()).findByRole("link", { name: /Some Book/ });
+    next.current = { item: null, reason: null, more: false };
+    await press(user, "Something light");
+    expect(await within(picks()).findByText("There is no comic on your shelf to pick from.")).toBeInTheDocument();
+    expect(within(picks()).queryByRole("link")).toBeNull();
+    expect(asked[1]!.get("exclude")).toBeNull();                                  // a new mood, a clean slate
+  });
+
+  it("says that a pick failed and tries it again", async () => {
+    const next: { current: unknown; status?: number } = { current: { error: { message: "Busy right now" } }, status: 503 };
     shelfPicks(next);
     const user = userEvent.setup();
     renderWithProviders(<DiscoverScreen />);
-    await screen.findByText("Alpha");
-    const panel = panelOf();
-    next.current = { item: null, reason: null, more: false };
-    await user.click(within(panel).getByRole("button", { name: "Pick one" }));
-    expect(await within(panel).findByText("Nothing is in progress yet. Start a book and it will wait here.")).toBeInTheDocument();
-    await user.click(within(panel).getByRole("button", { name: "Something light" }));
-    expect(within(panel).queryByText(/Nothing is in progress/)).toBeNull();      // a new mood, a clean slate
-    await user.click(within(panel).getByRole("button", { name: "Pick one" }));
-    expect(await within(panel).findByText("There is no comic on your shelf to pick from.")).toBeInTheDocument();
+    await press(user, "Something short");
+    expect(await within(picks()).findByRole("alert")).toHaveTextContent("Busy right now");
+    next.current = { item: entry("w1", "Some Book"), reason: { kind: "short" }, more: true };
+    next.status = 200;
+    await press(user, "Try again");
+    expect(await within(picks()).findByRole("link", { name: /Some Book/ })).toBeInTheDocument();
   });
 });

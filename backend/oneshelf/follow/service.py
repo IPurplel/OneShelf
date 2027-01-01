@@ -62,6 +62,30 @@ class CheckOutcome:
     new_units: list[dict]
 
 
+@dataclass(frozen=True)
+class FreshWork:
+    work_id: str
+    title: str
+    content_type: str | None
+    count: int
+    newest_at: str
+
+
+# A release is new to the person who follows it until they have seen it or opened the chapter.
+FRESH_RELEASES = ("follows f JOIN release_events r ON r.follow_id = f.id AND r.seen = 0"
+                  " LEFT JOIN reading_state rs ON rs.reading_unit_id = r.reading_unit_id AND rs.profile_id = f.profile_id")
+STILL_FRESH = "coalesce(rs.read_state, 'unread') = 'unread'"
+
+
+def fresh_works(conn: sqlite3.Connection, *, profile_id: str, limit: int = -1) -> list[FreshWork]:
+    """The Works this person follows that have new chapters, the newest first."""
+    return [FreshWork(**row) for row in conn.execute(
+        "SELECT w.id AS work_id, w.display_title AS title, w.content_type, count(*) AS count,"
+        f" max(r.detected_at) AS newest_at FROM {FRESH_RELEASES} JOIN works w ON w.id = f.work_id"
+        f" WHERE f.profile_id = ? AND {STILL_FRESH} GROUP BY w.id ORDER BY newest_at DESC, w.id LIMIT ?",
+        (profile_id, limit))]
+
+
 class FollowService:
     def __init__(self, conn: sqlite3.Connection, catalog: CatalogTrust, *, events=None,
                  rng: random.Random | None = None) -> None:
@@ -267,8 +291,8 @@ class FollowService:
         row = self.row(work_id, language, profile_id=profile_id)
         if row is None:
             return None
-        unseen = self.conn.execute("SELECT count(*) FROM release_events WHERE follow_id = ? AND seen = 0",
-                                   (row["id"],)).fetchone()[0]
+        unseen = self.conn.execute(f"SELECT count(*) FROM {FRESH_RELEASES} WHERE f.id = ? AND f.profile_id = ?"
+                                   f" AND {STILL_FRESH}", (row["id"], profile_id)).fetchone()[0]
         if self.catalog.suspicious_candidate(row["track_id"]) is not None:
             state = "catalog_suspicious"
         elif unseen:

@@ -1,13 +1,33 @@
-.resultcard { position: relative; min-inline-size: 0; }
-.resultcard__download { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; z-index: var(--z-raised); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
-.workrow__item > .resultcard { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
-.workrow__item > .resultcard > .workcard { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
-/* In a row the covers stand at the bottom of their cell, and the button goes with them. */
-.workrow__item .resultcard__download { inset-block-start: 10px; }
-.workgrid[data-view="list"] .resultcard__download { inset-block: 0; inset-inline-end: 0; margin-block: auto; background: transparent; box-shadow: none; color: var(--muted); }
+.explore { gap: var(--space-4); }
+.explore__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); }
+.explore__status { min-block-size: 1lh; color: var(--muted); }
+/* Which ones at the start, how they look at the end: one line. On a phone the filters scroll beside the views. */
+.explore__tools { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-inline-size: 0; }
+.explore__tools > .toggles { flex: 1; min-inline-size: 0; }
+.explore__tools > .viewpicker { flex: none; margin-inline-start: auto; }
+.explore__ask { justify-self: start; max-inline-size: 100%; }
+@media (min-width: 900px) { .explore__tools { align-items: start; } .explore__tools > .toggles { flex-wrap: wrap; margin-inline: 0; padding: 0; overflow: visible; } }
+@media (max-width: 899px) {
+  .explore { gap: var(--space-3); }
+  /* The tab below and the field above say where this is; the works need the room. */
+  .explore__head > .screen__title { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; white-space: nowrap; }
+  .explore__head:not(:has(.explore__status)) { display: contents; }
+  .explore__tools > .toggles { margin-inline-end: 0; padding-inline-end: var(--space-2); }
+}
+
+.silent { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); color: var(--muted); }
+.silent__line { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
+.silent__line > svg { flex: none; }
+.silent__actions { display: flex; }
+.silent__reasons { flex-basis: 100%; display: grid; gap: var(--space-1); padding-block-end: var(--space-2); }
+.silent__reasons[hidden] { display: none; }
+
+.resultcard { min-inline-size: 0; }
+.workrow__item > .resultcard, .workrow__item > .resultcard > .workcard { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
+
+/* Which source: its name and language, then what it calls the work. */
 .choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-.choice__option { inline-size: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; text-align: start; justify-content: stretch; }
-.choice__title { font-size: var(--text-s); font-weight: 400; color: var(--muted); }
-.search__scope-hint, .search__status, .search__reasons { color: var(--muted); font-size: var(--text-s); }
-.search__reasons { display: grid; gap: var(--space-1); }
-.search__scopes, .search__retries { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.choice__option { inline-size: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-3); padding-block: var(--space-2); text-align: start; }
+.choice__source { overflow-wrap: anywhere; }
+.choice__language, .choice__title { font-size: var(--text-s); font-weight: 400; color: var(--muted); }
+.choice__title { grid-column: 1 / -1; overflow-wrap: anywhere; }

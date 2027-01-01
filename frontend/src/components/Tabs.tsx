@@ -22,7 +22,8 @@ export function Tabs<Id extends string>({ id, label, tabs, value, onChange, vert
     // Only the bar moves: scrollIntoView would also move the page under the finger.
     const inside = chosen.getBoundingClientRect(), frame = bar.getBoundingClientRect();
     bar.scrollLeft += inside.left + inside.width / 2 - (frame.left + frame.width / 2);
-  }, [value]);
+    // The counts come later and push the chosen one along.
+  }, [value, tabs.map((tab) => tab.count).join()]);
   return (
     <div ref={list} className={vertical ? "tabs tabs--vertical" : "tabs"} role="tablist" aria-label={label}
          aria-orientation={vertical ? "vertical" : undefined} onKeyDown={handleTabKeys}>
