@@ -1,8 +1,8 @@
 """Remote access endpoints (Master §28).
 
-Every route here is reachable from a trusted LAN device. A remote client reaches them only with a valid
-session cookie, except the two sign-in routes, which the access boundary lets through so a signed-out
-remote browser can present its passkey.
+A remote client reaches these only with a valid session cookie, except the two sign-in routes, which the access
+boundary lets through so a signed-out remote browser can present its passkey. Signing in and out, LAN Recovery and
+a reduced state answer before an account is chosen; everything else here is for managers (`profiles/boundary.py`).
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from oneshelf.auth.passkeys import PasskeyError
 from oneshelf.auth.policy import PolicyError
 from oneshelf.auth.service import RemoteAuthError
 from oneshelf.auth.sessions import COOKIE_NAME, LIFETIMES, SessionError, cookie_attributes
+from oneshelf.profiles.sessions import COOKIE_NAME as PROFILE_COOKIE_NAME
 
 router = APIRouter(prefix="/api/auth")
 
@@ -49,7 +50,7 @@ def lan_only(request: Request) -> Response | None:
     return error(403, "LAN_REQUIRED", "This setting can only be changed from a device on your own network.")
 
 
-def _is_https(request: Request) -> bool:
+def is_https(request: Request) -> bool:
     forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
     return request.url.scheme == "https" or forwarded == "https"
 
@@ -91,6 +92,11 @@ class NetworksBody(BaseModel):
 async def state(request: Request):
     s = services(request)
     payload = s.remote_auth.state()
+    profile = request.scope["state"].get("profile")
+    if profile is None or not profile.is_manager:
+        # Enough to sign in with a passkey. Whose devices are enrolled and which networks are trusted is not.
+        return {"canonical_hostname": payload["canonical_hostname"], "remote_enabled": payload["remote_enabled"],
+                "access": access(request).kind, "session_lifetimes": list(LIFETIMES)}
     current = s.remote_auth.sessions.validate(_token(request))
     for session in payload["sessions"]:
         session["current"] = bool(current and session["id"] == current.id)
@@ -189,16 +195,20 @@ async def sign_in(request: Request, body: SignInBody):
         return error(422, "INVALID_LIFETIME", str(exc))
     response = Response(content=json.dumps({"session_id": issued.session_id, "expires_at": issued.expires_at}),
                         media_type="application/json", headers={"Cache-Control": "no-store"})
-    response.set_cookie(COOKIE_NAME, issued.token, **cookie_attributes(secure=_is_https(request)))
+    response.set_cookie(COOKIE_NAME, issued.token, **cookie_attributes(secure=is_https(request)))
     return response
 
 
 @router.post("/sign-out")
 async def sign_out(request: Request):
-    services(request).remote_auth.sign_out(_token(request))
+    """Closing the outer door closes the account behind it: the next passkey on this browser may be someone else's."""
+    s = services(request)
+    s.remote_auth.sign_out(_token(request))
+    s.profile_sessions.end(request.cookies.get(PROFILE_COOKIE_NAME))
     response = Response(content=json.dumps({"signed_out": True}), media_type="application/json",
                         headers={"Cache-Control": "no-store"})
     response.delete_cookie(COOKIE_NAME, path="/")
+    response.delete_cookie(PROFILE_COOKIE_NAME, path="/")
     return response
 
 

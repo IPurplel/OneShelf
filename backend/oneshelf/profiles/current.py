@@ -5,8 +5,6 @@ from dataclasses import dataclass
 
 from fastapi import Request
 
-from oneshelf.profiles import FIRST_PROFILE_ID
-
 
 @dataclass(frozen=True)
 class CurrentProfile:
@@ -16,4 +14,9 @@ class CurrentProfile:
 
 def require_profile(request: Request) -> CurrentProfile:
     """The account this request acts for. Services take its id as a required `profile_id=` keyword."""
-    return request.scope.get("state", {}).get("profile") or CurrentProfile(FIRST_PROFILE_ID, True)
+    profile = request.scope.get("state", {}).get("profile")
+    if profile is None:
+        # The boundary refuses such a request before any handler runs. Falling back to somebody here would
+        # quietly show one person's library to another.
+        raise RuntimeError("no account was decided for this request")
+    return profile
