@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { usePageTitle } from "@/app/pageTitle";
@@ -10,7 +10,6 @@ import { Button, LinkButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
 import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
-import { ExportWizard } from "@/features/export/ExportWizard";
 import { chapters } from "@/features/reader/chapterMemory";
 import { preloadReader } from "@/features/reader/preload";
 import { readAhead } from "@/features/reader/readAhead";
@@ -23,9 +22,13 @@ import { MoreAbout } from "./MoreAbout";
 import { Sources } from "./Sources";
 import { archivedTrack, type CatalogAttempt, downloadable, listingOnly, sourceLabel } from "./tracks";
 import { useBulkDownload } from "./useBulkDownload";
+import { useSeen } from "./useSeen";
 import { useWorkActions } from "./useWorkActions";
 import { WorkSide } from "./WorkSide";
 import "./work.css";
+
+// Seldom wanted, and this page is part of what Home loads first.
+const ExportWizard = lazy(() => import("@/features/export/ExportWizard").then((module) => ({ default: module.ExportWizard })));
 
 type CatalogRefresh = { state: string; unit_count: number; reason: string | null };
 const WHOLE_BOOKS = ["book", "novel", "paper"];
@@ -60,6 +63,7 @@ export function WorkScreen({ workId }: { workId?: string }) {
   });
   useEffect(() => () => { if (refreshSoon.current !== null) clearTimeout(refreshSoon.current); }, []);
 
+  useSeen(data);
   useGettingReady(id, data);
   const { attempt, refreshCatalog } = useCatalog(id, data, trackId, reload);
 
@@ -159,6 +163,8 @@ function Work({ data, attempt, reload, refreshCatalog, onTrack }: {
   const [open, setOpen] = useState<"about" | "sources" | "shelves" | "export" | "merge" | null>(null);
   const [choosing, setChoosing] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const titleCut = useCut(title, work.title);
   const close = () => setOpen(null);
   const single = onlyFile(data);
 
@@ -179,7 +185,7 @@ function Work({ data, attempt, reload, refreshCatalog, onTrack }: {
       <div className="work__main">
         <header className="work__head">
           {/* In its own direction, so that what does not fit is its end and never its first words. */}
-          <h1 className="work__title" dir="auto" title={work.title}>{work.title}</h1>
+          <h1 ref={title} className={`work__title${titleCut ? " is-cut" : ""}`} dir="auto" title={work.title}>{work.title}</h1>
           <p className="work__what">{what}</p>
           {work.creator && <p className="work__what"><bdi>{work.creator}</bdi></p>}
           {actions.completed && <p className="work__state">{t("work.finished")}</p>}
@@ -205,10 +211,26 @@ function Work({ data, attempt, reload, refreshCatalog, onTrack }: {
                    onChoose={(next) => { close(); onTrack(next); }} />} />
       )}
       {open === "shelves" && <ShelvesPicker workId={work.id} title={work.title} onClose={() => { close(); reload(); }} />}
-      {open === "export" && <ExportWizard workId={work.id} trackId={data.selected_track_id} onClose={close} />}
+      {open === "export" && <Suspense fallback={null}><ExportWizard workId={work.id} trackId={data.selected_track_id} onClose={close} /></Suspense>}
       {open === "merge" && <MergeWork workId={work.id} title={work.title} onClose={close} onMerged={reload} />}
     </article>
   );
+}
+
+/** Whether some of a text does not fit in its lines. While it is shown whole, the answer from before stands. */
+function useCut(words: RefObject<HTMLElement | null>, text: string, whole = false): boolean {
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const box = words.current;
+    if (box === null || whole) return;
+    const look = () => setCut(box.scrollHeight > box.clientHeight + 2);
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(look);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [words, text, whole]);
+  return cut;
 }
 
 /** Two lines of what it is about, and under them the ways to more. */
@@ -216,17 +238,7 @@ function Description({ text, children }: { text: string; children: ReactNode }) 
   const { t } = useI18n();
   const words = useRef<HTMLParagraphElement>(null);
   const [whole, setWhole] = useState(false);
-  const [longer, setLonger] = useState(false);
-  useLayoutEffect(() => {
-    const box = words.current;
-    if (box === null || whole) return;
-    const look = () => setLonger(box.scrollHeight > box.clientHeight + 2);
-    look();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(look);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [text, whole]);
+  const longer = useCut(words, text, whole);
   return <>
     {text !== "" && <p ref={words} className={whole ? undefined : "work__two"} dir="auto">{text}</p>}
     <div className="work__ways">

@@ -6,6 +6,7 @@ import { useResource } from "@/api/useApi";
 import { LinkButton } from "@/components/Button";
 import { Empty } from "@/components/Empty";
 import { useChapterName } from "@/features/work/chapterName";
+import { useSeen } from "@/features/work/useSeen";
 import { useI18n } from "@/i18n/i18n";
 import { BookReader } from "./BookReader";
 import { chapters } from "./chapterMemory";
@@ -50,6 +51,7 @@ function ResolveUnit({ unitId, workId: linkedWork, trackId: linkedTrack }: {
   const workId = linkedWork ?? context?.work_id ?? null;
   const trackId = linkedTrack ?? context?.track_id ?? null;
   const work = useWorkDetails(workId, trackId, unitId);
+  useSeen(work.data);
   useLayoutEffect(() => (workId === null ? undefined : chapters.hold(workId)), [workId]);
   useEffect(() => { if (asked.data !== null) chapters.learn(asked.data); }, [asked.data]);
   // What was worked out turned out not to open: from here on the library's own answer about this chapter counts.

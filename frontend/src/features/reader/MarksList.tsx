@@ -15,7 +15,7 @@ export function MarksList({ marks, none, onGo, onRemove }: {
       {marks.map((mark) => (
         <li key={mark.id} className="rlist__pair">
           <button type="button" className="rlist__row" onClick={() => onGo(mark.locator)}>
-            <span className="rlist__words rlist__words--passage"><bdi>{mark.words}</bdi></span>
+            <span className="rlist__words rlist__words--passage" dir="auto">{mark.words}</span>
           </button>
           <IconButton icon="trash" size={20} label={t("read.mark.remove", { words: mark.words })} onClick={() => onRemove(mark.id)} />
         </li>

@@ -224,6 +224,43 @@ describe("The chapters", () => {
     await waitFor(async () => expect(await rows()).toHaveLength(200));
   });
 
+  it("stop being new elsewhere once the page is opened, and stay marked here while it is looked at", async () => {
+    const api = (seen: boolean) => [get("/api/works/w1", { ...series(200, 199), units: series(200, 199).units.map((unit) => ({ ...unit, is_new: unit.is_new && !seen })) }),
+                                    place("c199"), post("/api/follows/w1/seen", { marked: 2 })];
+    const calls = mockApi(api(false));
+    const { emit } = renderLive(<WorkScreen workId="w1" />);
+    await list();
+    const said = () => calls.filter((call) => call.url.startsWith("/api/follows/w1/seen"));
+    expect(said()).toEqual([{ url: "/api/follows/w1/seen?language=ar", method: "POST", body: undefined }]);
+    const again = mockApi(api(true));
+    act(() => emit("work.changed", { work_id: "w1" }));
+    await waitFor(() => expect(again.some((call) => call.url.startsWith("/api/works/w1"))).toBe(true), { timeout: 2000 });
+    expect((await names()).filter((name) => name?.endsWith("New"))).toHaveLength(2);
+    expect(again.some((call) => call.url.includes("/seen"))).toBe(false);
+  });
+
+  it("say nothing about being seen for a work nobody follows, and nothing to anyone when it cannot be said", async () => {
+    const calls = mockApi([get("/api/works/w1", ONLINE)]);
+    const { unmount } = show();
+    await list();
+    expect(calls.some((call) => call.url.includes("/seen"))).toBe(false);
+    unmount();
+    const failing = mockApi([get("/api/works/w1", FOLLOWED), post("/api/follows/w1/seen", { error: { message: "No" } }, 503)]);
+    show();
+    await list();
+    await waitFor(() => expect(failing.some((call) => call.url.includes("/seen"))).toBe(true));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keep the whole of a title within reach where only its beginning fits", async () => {
+    const long = "The Engine Volume Where the Machinist Finally Leaves the Harbour Behind for Good";
+    mockApi([get("/api/works/w1", { ...DETAILS, units: [{ ...DETAILS.units[1], title: `Chapter 3.5: ${long}` }, DETAILS.units[0]] })]);
+    renderWithProviders(<WorkScreen workId="w1" />, { language: "ar" });
+    const title = await screen.findByText(long);
+    expect(title).toHaveAttribute("dir", "auto");
+    expect(title.closest("a")).toHaveAttribute("title", long);
+  });
+
   it("begin at the first chapter for someone who has not begun and does not follow", async () => {
     const untouched = series(40, 1);
     mockApi([get("/api/works/w1", { ...untouched, follow: DETAILS.follow, units: untouched.units.map((unit) => ({ ...unit, read_state: "unread", fraction: 0 })) })]);

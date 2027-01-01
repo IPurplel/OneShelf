@@ -53,8 +53,8 @@ function useListDate(): (value: string) => string {
 type RowWords = { label: string; title: string | null; line: string | null; date: string | null };
 
 /** One chapter. Drawn again only when something about it changes: there can be a thousand of them. */
-const Row = memo(function Row({ unit, to, words, current, state, chosen, onDownload, onChoose }: {
-  unit: Unit; to: string; words: RowWords; current: boolean;
+const Row = memo(function Row({ unit, to, words, fresh, current, state, chosen, onDownload, onChoose }: {
+  unit: Unit; to: string; words: RowWords; fresh: boolean; current: boolean;
   state: "saved" | "waiting" | "loading" | "failed" | "fetchable" | "none";
   /** Whether it is ticked, while several are being chosen. */
   chosen: boolean | null;
@@ -63,7 +63,7 @@ const Row = memo(function Row({ unit, to, words, current, state, chosen, onDownl
   const { t } = useI18n();
   const read = unit.read_state === "read";
   const name = <>
-    <span className="chapter__name"><bdi>{words.label}</bdi>{words.title !== null && <span className="chapter__title"><bdi>{words.title}</bdi></span>}{unit.is_new && <span className="chapter__new">{t("work.chapter.new")}</span>}</span>
+    <span className="chapter__name"><bdi>{words.label}</bdi>{fresh && <span className="chapter__new">{t("work.chapter.new")}</span>}{words.title !== null && <span className="chapter__title" dir="auto">{words.title}</span>}</span>
     {read && <span className="visually-hidden">{t("work.chapter.read")}</span>}
     {words.line !== null && <span className="chapter__line">{words.line}</span>}
   </>;
@@ -85,7 +85,7 @@ const Row = memo(function Row({ unit, to, words, current, state, chosen, onDownl
   }
   return (
     <li className={className} data-unit={unit.id} aria-current={current || undefined}>
-      <Link className="chapter__open" to={to}><span className="chapter__words">{name}</span></Link>
+      <Link className="chapter__open" to={to} title={words.title ?? undefined}><span className="chapter__words">{name}</span></Link>
       {date}{mark}
       {state === "fetchable" || state === "failed"
         ? <IconButton icon={state === "failed" ? "attention" : "downloads"} size={19} className={`chapter__file${state === "failed" ? " chapter__file--failed" : ""}`}
@@ -126,6 +126,9 @@ export function ChapterList({ units, workId, trackId, currentId, followed, fetch
   const begun = units.some((unit) => unit.read_state !== "unread");
   const current = begun ? units.find((unit) => unit.id === currentId && unit.read_state !== "read") : undefined;
   const place = usePlace(current);
+  // Opening the page is what makes them seen, so what was new then stays marked for as long as the page is looked at.
+  const [found] = useState(() => new Set(units.filter((unit) => unit.is_new).map((unit) => unit.id)));
+  const fresh = (unit: Unit) => unit.is_new || found.has(unit.id);
 
   const ordered = useMemo(() => {
     const kept = unreadOnly ? units.filter((unit) => unit.read_state !== "read") : units;
@@ -134,7 +137,7 @@ export function ChapterList({ units, workId, trackId, currentId, followed, fetch
   const above = current === undefined ? 0 : ordered.findIndex((unit) => unit.id === current.id) - ABOVE;
   const hidden = whole || unreadOnly || above < WORTH_HIDING ? 0 : above;
   const shown = useMemo(() => ordered.slice(hidden), [ordered, hidden]);
-  const hiddenNew = hidden === 0 ? 0 : ordered.slice(0, hidden).filter((unit) => unit.is_new).length;
+  const hiddenNew = hidden === 0 ? 0 : ordered.slice(0, hidden).filter(fresh).length;
   const [drawn, setDrawn] = useState(FIRST_ROWS);
   useEffect(() => { if (shown.length > drawn) startTransition(() => setDrawn(Infinity)); }, [shown.length, drawn]);
 
@@ -218,7 +221,7 @@ export function ChapterList({ units, workId, trackId, currentId, followed, fetch
           <ul ref={list} className="chapters__list" aria-label={t("work.units")} {...chapterIntent}>
             {shown.slice(0, drawn).map((unit) => (
               <Entry key={unit.id} unit={unit} to={readerLink(unit.id, workId, trackId)} current={unit.id === current?.id} line={line(unit)}
-                     date={unit.release_date} names={names} listDate={listDate} state={stateOf(unit)}
+                     date={unit.release_date} names={names} listDate={listDate} state={stateOf(unit)} fresh={fresh(unit)}
                      chosen={choosing ? chosen.has(unit.id) : null} onDownload={download} onChoose={choose} />
             ))}
           </ul>

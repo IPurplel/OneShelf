@@ -1,6 +1,6 @@
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderLive, renderWithProviders } from '@/test/render';
 import { get, mockApi, post } from '@/test/http';
@@ -9,7 +9,7 @@ vi.mock('./BookReader', () => ({ BookReader: ({ format, unitId }: { format: stri
 vi.mock('./ReaderScreen', () => ({ ReaderScreen: () => <p>page reader</p> }));
 afterEach(() => vi.unstubAllGlobals());
 const context = { work_id: 'w', track_id: 'second', formats: ['pdf', 'epub'] };
-const details = { work: { id: 'w' }, units: [{ id: 'u', formats: ['pdf', 'epub'] }] };
+const details = { work: { id: 'w' }, follow: { following: false, language: null }, units: [{ id: 'u', formats: ['pdf', 'epub'] }] };
 it('opens the downloaded PDF requested by its link even when EPUB is listed first', async () => {
   mockApi([get('/api/reader/units/u/context', context), get('/api/works/w', details)]);
   open('/read/u?work=w&track=second&format=pdf');
@@ -71,6 +71,18 @@ it('keeps image units in the page reader', async () => {
   mockApi([get('/api/reader/units/u/context', { ...context, formats: [], kind: 'images' }), get('/api/works/w', details)]);
   open('/read/u');
   expect(await screen.findByText('page reader')).toBeInTheDocument();
+});
+
+it('makes the new chapters of a followed work stop being new, once however many are read', async () => {
+  const followed = { ...details, follow: { following: true, language: 'ar' }, units: [...details.units, { id: 'v', formats: ['epub'] }] };
+  const calls = mockApi([get('/api/reader/units/u/context', context), get('/api/reader/units/v/context', context), get('/api/works/w', followed),
+    post('/api/follows/w/seen', { marked: 1 })]);
+  renderWithProviders(<><Link to="/read/v?work=w&track=second">next</Link><Routes><Route path="/read/:unitId" element={<ReadRoute />} /></Routes></>,
+    { route: '/read/u?work=w&track=second' });
+  expect(await screen.findByText(/reader u$/)).toBeInTheDocument();
+  await userEvent.click(screen.getByText('next'));
+  expect(await screen.findByText(/reader v$/)).toBeInTheDocument();
+  expect(calls.filter(call => call.url.includes('/seen'))).toEqual([{ url: '/api/follows/w/seen?language=ar', method: 'POST', body: undefined }]);
 });
 
 describe('a book from a download-only source', () => {
