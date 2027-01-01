@@ -1535,4 +1535,8 @@ export default {
   "storage.browse.home": "Home folder",
   "storage.browse.all": "Everything on this computer",
   "storage.browse.used": "Files are kept here already",
+  "backup.where": "The copies lie on the computer OneShelf runs on, in this folder:",
+  "backup.where.installed": "The copies lie on the computer OneShelf runs on. Look in its installation folder for:",
+  "backup.where.configured": "If you chose another folder when installing, they are there.",
+  "backup.where.copy": "Copy the folder to another disk or computer now and then. Then you have them even if this disk fails.",
 } as const;

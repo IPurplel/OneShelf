@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from oneshelf.services.worker import in_worker, rebound
 from oneshelf.api.sources import error, services
 from oneshelf.backup.service import BackupError
+from oneshelf.domain.container import in_container
 from oneshelf.domain.ids import new_id
 from oneshelf.export.service import DestinationRefused, ExportBlocked, ExportContract, ExportError
 from oneshelf.importer.service import ChooseWork, CreateLocalWork, ImportRejected, import_file, inspect_import
@@ -333,6 +334,8 @@ async def clear_diagnostics(request: Request):
 async def list_backups(request: Request):
     s = services(request)
     return {"backups": [_backup_view(b) for b in s.backups.list_backups()], "due": s.backups.due(),
+            # A container knows its folder by another path than the computer does.
+            "folder": None if in_container() else str(Path(s.backups.backup_dir).absolute()),
             "location_warning": s.backups.location_warning(s.backups.backup_dir)}
 
 

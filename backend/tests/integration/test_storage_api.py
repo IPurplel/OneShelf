@@ -312,3 +312,10 @@ def test_choosing_a_folder_begins_at_places_people_know(api):
     (tmp_path / "library" / "Manga").mkdir()
     inside = client.get("/api/storage/browse", params={"path": root["path"]}).json()
     assert inside["current"] == root["path"] and {"name": "Manga", "path": str(tmp_path / "library" / "Manga")} in inside["entries"]
+
+
+def test_the_folder_of_the_backups_is_named_only_where_it_is_the_computers_own(api, monkeypatch):
+    client, tmp_path, _ = api
+    assert client.get("/api/backups").json()["folder"] == str(tmp_path / "data" / "backups")
+    monkeypatch.setattr("oneshelf.api.storage.in_container", lambda: True)
+    assert client.get("/api/backups").json()["folder"] is None

@@ -214,3 +214,12 @@ it('blocks a compatible backup when preflight reports insufficient space', async
   expect(await within(dialog).findByText(/needs .*46 MB/)).toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: /^restore$/i })).not.toBeInTheDocument();
 });
+
+it.each([["/srv/oneshelf/backups", "/srv/oneshelf/backups", false], [null, "volumes/backups", true]] as const)(
+  "says where the copies lie and that the folder can be copied to another disk (%s)", async (folder, shown, asks) => {
+    mockApi([get("/api/backups", { ...BACKUPS, folder })]);
+    renderWithProviders(<BackupPanel />);
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+    expect(screen.getByText(/copy the folder to another disk/i)).toBeInTheDocument();
+    expect(screen.queryByText(/chose another folder when installing/i) !== null).toBe(asks);
+  });

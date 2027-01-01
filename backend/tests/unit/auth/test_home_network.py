@@ -22,14 +22,14 @@ HOME = ("eth0", "192.168.8.0", "0.0.0.0", "255.255.255.0")
 
 
 def test_it_is_the_network_the_router_is_in(tmp_path):
-    assert home_networks(table(tmp_path, ROUTER, HOME), in_container=True) == ["192.168.8.0/24"]
+    assert home_networks(table(tmp_path, ROUTER, HOME), contained=True) == ["192.168.8.0/24"]
 
 
 def test_networks_without_the_router_of_the_house_are_not_proposed(tmp_path):
     beside = [("docker0", "172.17.0.0", "0.0.0.0", "255.255.0.0"), ("virbr0", "192.168.122.0", "0.0.0.0", "255.255.255.0"),
               ("tun0", "10.8.0.0", "0.0.0.0", "255.255.255.0"), ("tun0", "0.0.0.0", "0.0.0.0", "0.0.0.0")]
-    assert home_networks(table(tmp_path, *beside, ROUTER, HOME), in_container=False) == ["192.168.8.0/24"]
-    assert home_networks(table(tmp_path, *beside, HOME), in_container=False) == []           # no way out, nothing known
+    assert home_networks(table(tmp_path, *beside, ROUTER, HOME), contained=False) == ["192.168.8.0/24"]
+    assert home_networks(table(tmp_path, *beside, HOME), contained=False) == []           # no way out, nothing known
 
 
 @pytest.mark.parametrize("gateway,network,mask", [
@@ -39,14 +39,14 @@ def test_networks_without_the_router_of_the_house_are_not_proposed(tmp_path):
 ])
 def test_only_a_private_network_of_the_size_of_a_home_is_proposed(tmp_path, gateway, network, mask):
     routes = table(tmp_path, ("eth0", "0.0.0.0", gateway, "0.0.0.0"), ("eth0", network, "0.0.0.0", mask))
-    assert home_networks(routes, in_container=False) == []
+    assert home_networks(routes, contained=False) == []
 
 
 def test_the_network_a_container_has_to_itself_is_not_a_home(tmp_path):
     """Everybody arrives there from one address, a visitor from the internet included."""
     routes = table(tmp_path, ("eth0", "0.0.0.0", "172.18.0.1", "0.0.0.0"), ("eth0", "172.18.0.0", "0.0.0.0", "255.255.0.0"))
-    assert home_networks(routes, in_container=True) == []
-    assert home_networks(routes, in_container=False) == ["172.18.0.0/16"]
+    assert home_networks(routes, contained=True) == []
+    assert home_networks(routes, contained=False) == ["172.18.0.0/16"]
 
 
 def test_without_a_table_of_routes_nothing_is_proposed(tmp_path):

@@ -12,7 +12,12 @@ import { AccountsAfter, type AccountsAnswer } from "./AccountsAfter";
 import { RestoreDialog } from "./RestoreDialog";
 
 export type Backup = { id: string; kind: "library" | "full"; created_at: string; verified_at: string | null; size_bytes: number; present: boolean };
-type Backups = { backups: Backup[]; due: boolean; location_warning: { same_device_as_library: boolean } | null };
+type Backups = {
+  backups: Backup[]; due: boolean;
+  /** Null in a container: there it is the folder its installation gives to backups. */
+  folder?: string | null;
+  location_warning: { same_device_as_library: boolean } | null;
+};
 
 /** Copies of the library: what there is, making one, and bringing one back. */
 export function BackupPanel() {
@@ -47,6 +52,11 @@ export function BackupPanel() {
     </Panel>
     <Panel title={t("backup.title")}>
       {data?.location_warning?.same_device_as_library && <Notice>{t("backup.sameDeviceWarning")}</Notice>}
+      {data !== null && data.backups.length > 0 && <div>
+        <p>{t(data.folder ? "backup.where" : "backup.where.installed")} <bdi className="literal-path" dir="ltr">{data.folder ?? "volumes/backups"}</bdi></p>
+        {!data.folder && <p className="panel__help">{t("backup.where.configured")}</p>}
+        <p className="panel__help">{t("backup.where.copy")}</p>
+      </div>}
       {data?.due && <p>{t("backup.due")}</p>}
       {data === null ? <Waiting error={error} retry={reload} /> : data.backups.length === 0 ? <p className="panel__help">{t("backup.none")}</p> : (
         <ul className="rows">{data.backups.map((backup) => (
