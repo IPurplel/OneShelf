@@ -32,7 +32,7 @@ vi.mock("pdfjs-dist", () => ({
           ? (pdfFailures.renderOnce = false, Promise.reject(new Error("PDF page could not render")))
           : Promise.resolve() }),
         getTextContent: () => Promise.resolve({
-          items: PAGES[number - 1]!.split(" ").map((word) => ({ str: `${word} ` })),
+          items: PAGES[number - 1]!.split(" ").map((word) => ({ str: word, hasEOL: true })),
         }),
       }),
     }),

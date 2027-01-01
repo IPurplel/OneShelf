@@ -124,7 +124,7 @@ export function BookChrome({ book, parts, at, section, onGo, onLeave, text, noTe
       <MarkSaveNotice {...markSave} />
       {children}
 
-      <BottomBar hidden={hidden} direction={direction} at={at ?? 1} of={at === null ? 1 : parts.count} label={t(words.slider)} onGo={onGo}
+      <BottomBar hidden={hidden} ready={at !== null} direction={direction} at={at ?? 1} of={at === null ? 1 : parts.count} label={t(words.slider)} onGo={onGo}
                  place={at === null ? "" : parts.nameOf(at)}
                  counter={at !== null && <span role="status">{t("book.position", { index: at, total: parts.count })}</span>}
                  previous={step("previous")} next={step("next")}>

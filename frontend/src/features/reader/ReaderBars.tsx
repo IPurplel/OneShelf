@@ -32,8 +32,11 @@ export function TopBar({ title, chapter, back, onLeave, hidden = false, children
  * Under the page: where you are, and the way on. It lies as the pages lie (`direction`), so that in a manga the next
  * chapter and the next page are both to the left, in any language.
  */
-export function BottomBar({ hidden = false, direction, previous, next, at, of, label, place, counter, onGo, children }: {
-  hidden?: boolean; direction?: "ltr" | "rtl"; previous: ReactNode; next: ReactNode;
+export function BottomBar({ hidden = false, ready = true, direction, previous, next, at, of, label, place, counter, onGo, children }: {
+  hidden?: boolean;
+  /** False while it is not known which way the book reads: its two ends would change places. */
+  ready?: boolean;
+  direction?: "ltr" | "rtl"; previous: ReactNode; next: ReactNode;
   /** The place, counted from 1. */
   at: number; of: number;
   /** What the slider moves through, and its place in words. */
@@ -42,7 +45,7 @@ export function BottomBar({ hidden = false, direction, previous, next, at, of, l
   const { t } = useI18n();
   return (
     <div role="toolbar" aria-label={t("reader.progressBar")} className="reader__bar reader__bar--bottom" data-hidden={hidden} inert={hidden}>
-      <div className="reader__way" dir={direction}>
+      <div className="reader__way" dir={direction} style={{ visibility: ready ? undefined : "hidden" }}>
         {previous}
         {of > 1 ? (
           <input type="range" className="reader__slider" aria-label={label} aria-valuetext={place} dir={direction}

@@ -73,7 +73,7 @@
 .tabs--vertical { flex-direction: column; inline-size: 100%; }
 .tabs__tab {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
-  min-block-size: 40px; padding: 4px 18px; border-radius: 9px;
+  min-block-size: var(--target); padding: 4px 18px; border-radius: 9px;
   color: var(--muted); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--quick), color var(--quick);
 }
 .tabs--vertical .tabs__tab { justify-content: flex-start; white-space: normal; text-align: start; min-block-size: var(--target); }

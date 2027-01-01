@@ -164,7 +164,7 @@ function BookDocument({ format, ...info }: BookInfo & { format: BookFormat }) {
   // A chapter of a novel is named by the library; inside a book it is the book's own chapters that have names.
   const section = format === "text" || chapterIndex === null ? info.chapter : names[chapterIndex]!;
   return (
-    <BookChrome book={info} parts={parts} at={chapterIndex === null ? null : chapterIndex + 1} section={section === info.title ? null : section}
+    <BookChrome book={info} parts={parts} at={chapterIndex === null || chapter === null ? null : chapterIndex + 1} section={section === info.title ? null : section}
                 onGo={(at) => setChosen(at - 1)} onLeave={flush} text={chapter?.text ?? ""} noText={t("book.noText")}
                 theme={look.scheme} colour={look.background} direction={chapter?.direction}
                 settings={(close) => <BookSettings settings={settings} onChange={changeSettings} onClose={close} />}>

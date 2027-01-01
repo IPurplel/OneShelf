@@ -36,7 +36,7 @@ export function SearchSheet({ label, help, none, parts, textOf, nameOf, onGo, on
     let live = true;
     void (async () => {
       for (let at = 1; at <= parts && live; at += 1) {
-        const hit = findIn(await textOf(at), wanted, at);
+        const hit = findIn((await textOf(at)).replace(/\s+/g, " "), wanted, at);
         if (hit !== null && live) setHits((found) => [...found, hit]);
       }
       if (live) setSearching(false);
@@ -46,7 +46,7 @@ export function SearchSheet({ label, help, none, parts, textOf, nameOf, onGo, on
 
   return (
     <Sheet title={label} onClose={onClose}>
-      <div className="rlist__tools"><SearchField label={label} value={words} onChange={setWords} /></div>
+      <div className="rlist__tools"><SearchField data-autofocus label={label} value={words} onChange={setWords} /></div>
       {help && !enough && <p className="choices__note">{help}</p>}
       <ul className="rlist">
         {hits.map((hit) => (

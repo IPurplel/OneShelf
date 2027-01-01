@@ -9,7 +9,7 @@ import { workLink } from "./links";
 import { loadSettings, saveSettings } from "./settings";
 import type { ReaderSettings } from "./settings";
 
-type TextItem = { str?: string };
+type TextItem = { str?: string; hasEOL?: boolean };
 const ZOOM_STEP = 1.25;
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 6;
@@ -33,7 +33,7 @@ type PdfDocument = { numPages: number; getPage: (n: number) => Promise<PdfPage> 
 async function pageText(document_: PdfDocument, page: number): Promise<string> {
   try {
     const content = await (await document_.getPage(page)).getTextContent();
-    return content.items.map((item) => item.str ?? "").join("").replace(/\s+/g, " ").trim();
+    return content.items.map((item) => (item.str ?? "") + (item.hasEOL ? " " : "")).join("").replace(/\s+/g, " ").trim();
   } catch {
     return "";
   }
