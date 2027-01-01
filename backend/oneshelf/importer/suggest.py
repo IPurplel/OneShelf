@@ -23,10 +23,10 @@ class Suggestion:
     confident: bool
 
 
-def suggest_targets(conn: sqlite3.Connection, title: str, *, content_type: str | None = None,
+def suggest_targets(conn: sqlite3.Connection, title: str, *, profile_id: str, content_type: str | None = None,
                     limit: int = 5) -> list[Suggestion]:
     candidates = []
-    for result in search_local(conn, title, limit=limit):
+    for result in search_local(conn, title, profile_id=profile_id, limit=limit):
         if not compatible(content_type, result.candidate.content_type):
             continue
         candidates.append(result)

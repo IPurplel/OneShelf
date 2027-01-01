@@ -13,6 +13,8 @@ from oneshelf.storage.roots import register_root
 from oneshelf.storage.staging import new_staging_area
 from tests.fixtures.builders import make_cbz
 
+from ..fixtures.people import FIRST
+
 NOW = datetime.now(UTC)
 
 
@@ -35,7 +37,7 @@ def crash_import(db, tmp_path, point):
             raise Crash(name)
 
     with pytest.raises(Crash):
-        import_file(db, src, decision=CreateLocalWork(title="C", content_type="comic"), fault=fault)
+        import_file(db, src, decision=CreateLocalWork(title="C", content_type="comic"), fault=fault, profile_id=FIRST)
 
 
 def test_interrupted_commit_is_recovered_before_cleanup(db, root, tmp_path):
@@ -98,6 +100,6 @@ def test_rejected_import_left_no_area_and_startup_is_noop(db, root, tmp_path):
     bad = tmp_path / "inbox" / "bad.cbz"
     bad.write_bytes(b"<html>")
     with pytest.raises(ImportRejected):
-        import_file(db, bad, decision=CreateLocalWork(title="B"))
+        import_file(db, bad, decision=CreateLocalWork(title="B"), profile_id=FIRST)
     report = run_startup_recovery(db, now=NOW)
     assert report.commits.changed == 0 and report.staging_removed == 0

@@ -26,6 +26,7 @@ from oneshelf.domain.ids import new_id
 from oneshelf.downloads.contract import ExtractionContract, Settings, next_method, resolve_method
 from oneshelf.integrity.validators import _validate_image, detect_format, validate
 from oneshelf.library.copies import MISSING, copy_state
+from oneshelf.library.shelf import put_on_shelf
 from oneshelf.net.governor import Priority, TrafficGovernor
 from oneshelf.net.http import FetchFailed, ResponseTooLarge, TooManyRedirects
 from oneshelf.net.policy import BlockedDestination, DisallowedTarget
@@ -96,9 +97,12 @@ def register_download(conn: sqlite3.Connection, payload: dict) -> None:
     work_id = conn.execute(
         "SELECT t.work_id FROM reading_units u JOIN source_tracks t ON t.id = u.track_id"
         " WHERE u.id = ?", (asset["reading_unit_id"],)).fetchone()
-    if work_id:
-        conn.execute("INSERT OR IGNORE INTO shelf_entries (work_id, added_at) VALUES (?, ?)",
-                     (work_id[0], now))
+    # The file is everybody's; the Work goes on the shelf of whoever asked for it. The batch says who, and it is
+    # there before the job starts, so a commit replayed after a crash finds the same person.
+    asked_by = conn.execute("SELECT b.profile_id FROM download_jobs j JOIN download_batches b ON b.id = j.batch_id"
+                            " WHERE j.id = ?", (job_id,)).fetchone()
+    if work_id and asked_by and asked_by[0]:
+        put_on_shelf(conn, work_id[0], asked_by[0], now)
     history = payload["history"]
     conn.execute(
         "INSERT OR IGNORE INTO download_history (id, reading_unit_id, work_id, source_id, language, outcome,"
@@ -171,7 +175,7 @@ class DownloadEngine:
             return bool(rows)
         return any(ExtractionContract.from_json(r[0]).file_format in (None, file_format) for r in rows)
 
-    def enqueue(self, unit_ids: list[str], *, root_id: str | None = None, one_time_method: str | None = None,
+    def enqueue(self, unit_ids: list[str], *, profile_id: str, root_id: str | None = None, one_time_method: str | None = None,
                 label: str | None = None, repair: bool = False,
                 reader_read_ahead: list[str] | None = None, formats: list[str] | None = None) -> str:
         """`repair` re-downloads a unit whose local copy is broken (§16.5, §26.21).
@@ -181,12 +185,15 @@ class DownloadEngine:
 
         `formats` asks for those file formats of each unit, one job and one file each, from the source's
         `downloads` capability (§22 "multiple formats may coexist"; I-103).
+
+        A file is kept once for the household. Whoever asks for one that is already here, or already on its way
+        for somebody else, gets the Work on their shelf without a second download.
         """
         batch_id, now = new_id(), utcnow_iso()
         skipped, queued, skipped_details = [], [], []
         with transaction(self.conn):
-            self.conn.execute("INSERT INTO download_batches (id, label, selection_json, created_at, updated_at)"
-                              " VALUES (?,?,?,?,?)", (batch_id, label, json.dumps({"requested": unit_ids}), now, now))
+            self.conn.execute("INSERT INTO download_batches (id, profile_id, label, selection_json, created_at, updated_at)"
+                              " VALUES (?,?,?,?,?,?)", (batch_id, profile_id, label, json.dumps({"requested": unit_ids}), now, now))
             position = self.conn.execute("SELECT coalesce(max(queue_position), 0) FROM download_jobs").fetchone()[0]
             if formats is not None and (not formats or any(f not in KEEPABLE_FORMATS for f in formats)):
                 raise ValueError(f"formats must be chosen from {', '.join(KEEPABLE_FORMATS)}")
@@ -197,6 +204,7 @@ class DownloadEngine:
                     # the new copy is verified, at commit (I-99). Nothing is deleted here.
                     downloaded = self._already_downloaded(unit_id, file_format)
                     if downloaded or self._active_job(unit_id, file_format):
+                        put_on_shelf(self.conn, context["work_id"], profile_id, now)
                         skipped.append(unit_id)
                         skipped_details.append({
                             "reading_unit_id": unit_id, "format": file_format,
@@ -491,6 +499,13 @@ class DownloadEngine:
                         shutil.rmtree(area, ignore_errors=True)
         return removed
 
+    def asked_by(self, batch_id: str) -> str | None:
+        """Who asked for this batch; None once that account is gone. Raises for a batch that does not exist."""
+        row = self.conn.execute("SELECT profile_id FROM download_batches WHERE id = ?", (batch_id,)).fetchone()
+        if row is None:
+            raise ValueError("unknown download batch")
+        return row["profile_id"]
+
     def job(self, job_id: str) -> sqlite3.Row:
         return self.conn.execute("SELECT * FROM download_jobs WHERE id = ?", (job_id,)).fetchone()
 
@@ -532,7 +547,8 @@ class DownloadEngine:
 
     def _emit(self, event: str, payload: dict) -> None:
         if self.events is not None:
-            self.events.publish(event, payload)
+            # Everybody sees the download list, and nobody's name in it.
+            self.events.publish(event, payload, profile_id=None)
 
     def _choose_root(self, job: sqlite3.Row) -> StorageRoot:
         if job["storage_root_id"]:
@@ -847,7 +863,8 @@ class DownloadEngine:
         else:
             self.notifications.download_failed(context["unit_id"], title, category=category,
                                                work_id=context["work_id"], work_title=context["work_title"],
-                                               track_id=context["track_id"], source_id=context["source_id"])
+                                               track_id=context["track_id"], source_id=context["source_id"],
+                                               profile_id=self.asked_by(self.job(job_id)["batch_id"]))
 
     def _record_history(self, job: sqlite3.Row, outcome: str, category: str | None = None) -> None:
         context = self._unit_context(job["reading_unit_id"])

@@ -5,6 +5,8 @@ from oneshelf.domain.clock import utcnow_iso
 from oneshelf.domain.ids import new_id
 from oneshelf.search.index import index_work, reindex_all, search_local
 
+from ...fixtures.people import FIRST
+
 NOW = utcnow_iso()
 
 
@@ -26,23 +28,23 @@ def test_local_search_finds_titles_aliases_and_source_titles(db):
     work = add_work(db, "Solo Leveling", original="나 혼자만 레벨업", aliases=[("الارتقاء بمفردي", "ar")],
                     listings=[("mangadex", "Solo Leveling"), ("3asq", "سولو ليفلينج")])
     add_work(db, "Berserk")
-    assert [r.work_id for r in search_local(db, "solo leveling")] == [work]
-    assert [r.work_id for r in search_local(db, "الارتقاء بمفردي")] == [work]
-    assert [r.work_id for r in search_local(db, "سولو ليفلينج")] == [work]
-    assert [r.work_id for r in search_local(db, "나 혼자만")] == [work]
+    assert [r.work_id for r in search_local(db, "solo leveling", profile_id=FIRST)] == [work]
+    assert [r.work_id for r in search_local(db, "الارتقاء بمفردي", profile_id=FIRST)] == [work]
+    assert [r.work_id for r in search_local(db, "سولو ليفلينج", profile_id=FIRST)] == [work]
+    assert [r.work_id for r in search_local(db, "나 혼자만", profile_id=FIRST)] == [work]
 
 
 def test_local_search_is_arabic_normalized_and_loose(db):
     work = add_work(db, "مدرسة الظلام", content_type="manhwa")
     for query in ("مدرسه الظلام", "مَدْرَسَة الظلام", "مدرســة الظلام"):
-        assert [r.work_id for r in search_local(db, query)] == [work]
+        assert [r.work_id for r in search_local(db, query, profile_id=FIRST)] == [work]
 
 
 def test_local_search_returns_tiers_and_shelf_boost(db):
     exact = add_work(db, "Moon")
     other = add_work(db, "Moonlight Sonata")
-    db.execute("INSERT INTO shelf_entries (work_id, added_at) VALUES (?, ?)", (other, NOW))
-    results = search_local(db, "Moon")
+    db.execute("INSERT INTO shelf_entries (profile_id, work_id, added_at) VALUES ('first', ?, ?)", (other, NOW))
+    results = search_local(db, "Moon", profile_id=FIRST)
     assert [r.work_id for r in results] == [exact, other]
     assert results[0].tier == "exact_title" and results[1].tier == "prefix"
 
@@ -51,25 +53,25 @@ def test_reindex_reflects_updates_and_removals(db):
     work = add_work(db, "Old Title")
     db.execute("UPDATE works SET display_title = 'New Title' WHERE id = ?", (work,))
     index_work(db, work)
-    assert [r.work_id for r in search_local(db, "New Title")] == [work]
-    assert search_local(db, "Old Title") == []
+    assert [r.work_id for r in search_local(db, "New Title", profile_id=FIRST)] == [work]
+    assert search_local(db, "Old Title", profile_id=FIRST) == []
     db.execute("DELETE FROM work_aliases WHERE work_id = ?", (work,))
     db.execute("DELETE FROM source_listings WHERE work_id = ?", (work,))
     db.execute("DELETE FROM works WHERE id = ?", (work,))
     reindex_all(db)
-    assert search_local(db, "New Title") == []
+    assert search_local(db, "New Title", profile_id=FIRST) == []
 
 
 def test_local_search_is_bounded_and_ignores_empty_queries(db):
     for i in range(30):
         add_work(db, f"Volume {i}")
-    assert len(search_local(db, "Volume", limit=10)) == 10
-    assert search_local(db, "   ") == []
+    assert len(search_local(db, "Volume", limit=10, profile_id=FIRST)) == 10
+    assert search_local(db, "   ", profile_id=FIRST) == []
 
 
 def test_search_queries_are_never_persisted(db):
     add_work(db, "Private Interest")
-    search_local(db, "Private Interest")
+    search_local(db, "Private Interest", profile_id=FIRST)
     tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
     for table in tables:
         if table.startswith("search_index"):

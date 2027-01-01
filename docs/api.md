@@ -1,6 +1,6 @@
 # OneShelf API
 
-The HTTP surface as it exists today (107 routes), with the auth boundary and the event stream.
+The HTTP surface as it exists today, with the auth boundary and the event stream.
 Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 
 ## Conventions
@@ -26,6 +26,12 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
   must be allowlisted. Both are enforced before routing.
 - Remote clients need the `oneshelf_remote` session cookie; loopback and genuine LAN clients do not.
   Only `POST /api/auth/sign-in/options` and `POST /api/auth/sign-in` are reachable remotely without it.
+- After that, every request acts for one account (ADR 0006, [Accounts](#accounts-adr-0006)). Without one the answer is
+  `401 PROFILE_REQUIRED`; what concerns the whole household is `403 MANAGER_REQUIRED` for everybody but managers.
+  `backend/oneshelf/profiles/registry.py` says which routes those are; a route missing there is closed.
+- A page sends `X-OneShelf-Profile: <account id>` (an EventSource adds `?profile=`) with the account it was loaded for.
+  If this browser has since changed account the answer is `409 PROFILE_CHANGED` and nothing is done. The header never
+  grants anything.
 - Times are ISO-8601 UTC. Identifiers are opaque strings.
 
 ## Health and events
@@ -36,6 +42,37 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 | `GET /api/ready` | Readiness: migrations applied, startup recovery finished, storage locations seen. Used by the container healthcheck. |
 | `GET /api/diagnostics/traffic` | Requests sent to each source and host since start, what they answered (`ok`, `throttled`, `refused`…), time spent queueing, requests shed, and each host's current backoff penalty and circuit. Counters only: no URL, header or body. |
 | `GET /api/events` | Server-sent events. One stream for progress and domain changes: downloads, catalogue refreshes, shelf, follows, notifications, health. Clients render from these rather than polling. |
+
+## Accounts (ADR 0006)
+
+A profile is `{id, name, icon, color, is_manager, is_protected}`. Icons: `book`, `leaf`, `cat`, `rocket`, `moon`,
+`star`, `coffee`, `crown`. Colours: `pine`, `sea`, `violet`, `rose`, `amber`, `clay`, `slate`, `sky`. Answers are
+never cached. A name has 1 to 40 characters and is unique whatever its case or way of writing; a password is
+optional and has 6 to 200 characters of any kind.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/profiles` | `{profiles, current, setup_required, can_create, manager_password_required, limit}`. Answers without an account. While there is a single account and it has no password, it is `current` for every browser. `manager_password_required`: a manager has no password yet, so creating an account would answer `409` for that reason; ask for the password first. |
+| `POST /api/profiles/setup` `{name, icon, color, password?, remember?}` | Names the first account, once. From home, or by a manager. `409 ALREADY_SET_UP`. If the account already has a password, only whoever is signed in to it may name it, without sending another. |
+| `POST /api/profiles` `{name, icon, color, password?, remember?, stay?}` | `201`, and this browser is signed in to the new account; a manager sends `stay: true` to remain where they are. `403 SIGN_UP_CLOSED` when a manager closed it, or for a remote device that is not a manager's. `409 SETUP_FIRST` while the first account has no name, `409 MANAGER_PASSWORD_REQUIRED` while a manager has no password, `409 NAME_TAKEN`, `409 PROFILE_LIMIT`. |
+| `POST /api/profiles/{id}/select` `{password?, remember?}` | Signs this browser in. `remember` keeps it for 90 days since the last use, otherwise until the browser closes, 24 hours at most. `401 WRONG_PASSWORD` (with `locked: true` when a restored account waits for a manager to set a password), `404 PROFILE_NOT_FOUND`, `429 TOO_MANY_ATTEMPTS`. |
+| `POST /api/profiles/sign-out` | `{signed_out: true}`. The session ends on the server too. |
+| `PATCH /api/profiles/{id}` `{name?, icon?, color?, is_manager?}` | One's own look; a manager may edit anyone and decides who is a manager. `409 LAST_MANAGER`, `409 MANAGER_PASSWORD_REQUIRED` for making an account without a password a manager. |
+| `PUT /api/profiles/{id}/password` `{current_password?, new_password}` | `current_password` is always that of whoever asks. Ends the account's other sessions. When a manager did it, the account finds a notice (`account-password`). |
+| `DELETE /api/profiles/{id}/password` `{current_password}` | Only one's own. `409 MANAGER_PASSWORD_REQUIRED` for a manager while other accounts exist. |
+| `GET /api/profiles/{id}/deletion-summary` | `{works, quotes, notes, shelves}` that would go with the account. |
+| `DELETE /api/profiles/{id}` `{current_password?}` | `{deleted: true}`. Takes what is personal; works, files and sources stay. |
+| `GET /api/profiles/sessions` · `DELETE /api/profiles/sessions/{id}` | The browsers signed in to one's own account, and ending one: `{revoked}`. |
+| `GET` · `PUT /api/profiles/settings` `{open_sign_up}` | Managers: whether people at home can make an account. |
+
+**A manager has a password as soon as there is a second account**; one person alone needs none, and members may always
+do without. Where the host command or a restore left a manager open in a house of several, that account can be entered
+and read with, but every route for managers, every change to another account and deleting the account itself answer
+`409 MANAGER_PASSWORD_REQUIRED` until it has set its own password.
+
+`422 INVALID_PROFILE` and `422 INVALID_PASSWORD` say what to change. Five wrong passwords are free, then the account
+waits 30 seconds, doubling up to 15 minutes, also across a restart; each device has a budget of its own besides.
+`429 TOO_MANY_ATTEMPTS` carries `retry_after` in seconds and the `Retry-After` header.
 
 ## Sources and sessions (§9–13)
 
@@ -61,7 +98,7 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 | `POST /api/listings/open` | Open one search result: bind it and bring its details and catalogue. With `defer: true` it returns at once; details follow in the background with a `work.changed` event and the Work page asks for its catalogue. |
 | `POST /api/listings/download` | Keep a search result in one tap: bind it, bring its catalogue if the library has none, and queue every available unit not already downloaded. Returns `queued` and `batch_ids`; `409 DOWNLOAD_UNSUPPORTED` for a read-only source, `409 NO_STORAGE_LOCATION` before a storage location exists. Search results mark such listings `downloadable`. |
 | `GET /api/tracks/{id}/catalog` · `POST /api/tracks/{id}/catalog/refresh` · `/trust` | Catalogue state, a refresh, and "Trust This Catalog" for a suspicious one. A refresh always asks the source; with `{"first": true}` (the Work page's own first look) it may use the page the source sent within the last minute. |
-| `POST /api/mappings/{merge,split,unlink,never-match}` | Durable user decisions about identity; they always win over source refreshes. |
+| `POST /api/mappings/{merge,split,unlink,never-match}` | Durable user decisions about identity; they always win over source refreshes. Merging, splitting and unlinking move everybody's reading positions, so they are for managers. |
 | `GET /api/discover/sources` | Sources that can be browsed, with the lists each offers (`latest`, `trending`). See ADR 0004. |
 | `GET /api/discover/list?source=…&kind=latest\|trending&page=1..50` | One page of a source's own list, grouped into Works like search results, each with `on_shelf`. Returns `has_more` and `cached`. `422 INVALID_FEED`, `404 SOURCE_UNAVAILABLE`, `429 RATE_LIMITED`, `502 SOURCE_FAILED` (with `category`). |
 | `GET /api/covers?source=…&url=…` · `?source=…&listing_key=…[&language=…]` `[&w=240\|480\|1080]` `[&now=1]` | A cover, through the source's own network policy, and kept on this device after the first time. `w` asks for a display width (WebP, never enlarged); without it the source's own file (over 4 MB, a picture 1080 wide; over 16 MB or 40 megapixels, `413`). `now=1` is for a work's own page: the cover takes its turn beside that page's other requests, not after its chapter list. Answers `ETag` / `304`. `422 INVALID_URL`, `422 INVALID_SIZE`, `403`/`502 COVER_UNAVAILABLE`, `413 COVER_TOO_LARGE`, `415 NOT_AN_IMAGE`, `429 RATE_LIMITED`, `503 SOURCE_BUSY` with `Retry-After` while the source is under pressure. |
@@ -69,6 +106,12 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 | `GET /api/discover/random?from=sources[&source=…]` · `?from=library[&mood=…][&content_type=…][&exclude=<work id>,<work id>…]` | A surprise: a work from a source's list that is not on the shelf (`reason`: source and list), or, from the shelf, what to read for a `mood`: `continue` (started, most recently read first; `reason.remaining` chapters left), `short` (few chapters left, a one-shot or a paper; `reason.remaining`), `light` (a comic; `reason.content_type`) or `fresh` (the default: not started yet). `exclude` lists works already shown; `more` says whether another is left. `{"item": null, "reason": null, "more": false}` when there is none. |
 
 ## Downloads and reading (§16–19, §26–27)
+
+Files and the download list belong to the household and the list names nobody. Each batch says `mine` (this account
+asked for it) and `may_change` (theirs, or a manager asks): without it pausing, cancelling, retrying and reordering
+answer `403 MANAGER_REQUIRED`. A file is fetched once; whoever asks for it later gets the work on their shelf at once.
+In `/api/downloads/settings`, `auto_download` is each person's own; the other fields are the household's and for
+managers. Place, marks, quotes and reader settings are each person's own.
 
 | Route | Purpose |
 |---|---|
@@ -80,6 +123,10 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 | `POST /api/reader/units/{id}/progress` · `/mark-read` · `/mark-unread` · `/engagement` · `POST /api/reader/works/{id}/leave` | Progress with a monotonic revision (stale tabs cannot rewind it), explicit read state, engagement for auto-download, and leaving a work. |
 
 ## Shelf, follow and attention (§20–23, §30, §44)
+
+All of this is each person's own. An id of something that is somebody else's answers exactly like an id that does not
+exist. Deleting files is for managers, also as `delete_files` of a shelf route; `removal-summary` tells them in
+`others_with_it` how many other people have the work, never who, and everybody else gets `null` there.
 
 | Route | Purpose |
 |---|---|
@@ -95,17 +142,17 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 | `GET /api/storage` · `POST /api/storage/roots` · `/{root}/default` · `/{root}/remap` · `/{root}/migrate` · `POST /api/storage/migrations/{id}/discard-old-copy` · `POST /api/storage/scan` | Locations with space and reserve, resumable migration, mount remap, reconciliation. Old storage is never deleted automatically. |
 | `POST /api/import/uploads?filename=` · `POST /api/import` | Review an upload (format, pages, association suggestions), then import by Copy or Move. |
 | `GET|POST /api/backups` · `POST /api/backups/verify` | Library and Full backups, retention, due state, same-disk warning. |
-| `POST /api/restore/preflight` · `POST /api/restore` | Compatibility, plugins and permissions first; then Merge or Replace with a Safety Snapshot. |
+| `POST /api/restore/preflight` · `POST /api/restore` | Compatibility, plugins and permissions first; then Merge or Replace with a Safety Snapshot. The answer's `accounts` says what passwords that do not travel leave to do: `locked` (`[{id, name}]`, closed until a manager sets a password), `manager_password_required` (a manager is open next to other accounts and has to set one first) and `message` (the same in words, or `null`). |
 | `POST /api/export/preview` · `POST /api/export` · `GET /api/export/{job}` · `POST /api/export/{job}/retry-failed` · `DELETE /api/export/history` | A resumable one-way copy of one or several works; history cleanup never deletes exported files. |
 
 ## Remote access and first run (§28–29)
 
 | Route | Purpose |
 |---|---|
-| `GET /api/auth/state` | Passkeys, sessions, recovery state, trusted networks, the single-gateway warning. |
+| `GET /api/auth/state` | For managers: passkeys, sessions, recovery state, trusted networks, the single-gateway warning. Everybody else, signed in or not, gets `{canonical_hostname, remote_enabled, access, session_lifetimes}`. |
 | `POST /api/auth/hostname` · `POST /api/auth/networks` | The canonical HTTPS hostname and the trusted network configuration. |
 | `POST /api/auth/passkeys/register/options` · `/register` · `DELETE /api/auth/passkeys/{id}` | Registration needs LAN, a Recovery Code or an existing session. The first passkey returns the Recovery Code once. |
-| `POST /api/auth/sign-in/options` · `/sign-in` · `/sign-out` | The passkey ceremony; the session token only ever travels in an HttpOnly cookie. |
+| `POST /api/auth/sign-in/options` · `/sign-in` · `/sign-out` | The passkey ceremony; the session token only ever travels in an HttpOnly cookie. Signing out also leaves the account this browser was in. |
 | `GET /api/auth/sessions` · `DELETE /api/auth/sessions/{id}` · `POST /api/auth/sessions/revoke-others` | Session list with labels and activity, revoke one or all others. |
 | `POST /api/auth/recovery/regenerate` · `POST /api/auth/lan-recovery` | A new code invalidates the old one; LAN Recovery clears remote auth only and says so. |
 | `GET /api/first-run` · `POST /api/first-run/{storage,access-mode,finish}` | The short setup flow. Nothing else is gated on it. |
@@ -123,6 +170,7 @@ Authority: Master §40; written from the routers in `backend/oneshelf/api/`.
 
 ## Events
 
-`GET /api/events` emits named events with JSON payloads. Every client sees the same stream, so two browser tabs
-stay consistent: download and job progress, catalogue refresh outcomes, shelf and follow changes, notification
+`GET /api/events` emits named events with JSON payloads. What is personal (shelf, progress, follows, one's own
+notices) reaches only the browsers of that account; what is the household's (downloads, sources, tasks, a corrected
+work) reaches everyone. All tabs of one account see the same, so they stay consistent: download and job progress, catalogue refresh outcomes, shelf and follow changes, notification
 create and resolve, source health transitions, and import, backup and export activity.

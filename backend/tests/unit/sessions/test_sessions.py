@@ -13,6 +13,8 @@ from oneshelf.plugins.schema import Auth
 from oneshelf.sessions.manager import SessionManager
 from oneshelf.sessions.store import SecretsStore, SessionState, SessionUnreadable, load_or_create_key
 
+from ...fixtures.people import FIRST
+
 SECRET = "sid-SUPER-SECRET-value-123"
 AUTH = Auth(login_url="https://books.example/login", session_domains=["books.example"],
             required_for=["catalog"], optional_for=["search"])
@@ -99,7 +101,7 @@ def test_connect_disconnect_state_transitions_and_events(db, store):
     events = []
 
     async def scenario():
-        sub = bus.subscribe()
+        sub = bus.subscribe(profile_id=FIRST)
         m = SessionManager(db, store, events=bus)
         assert m.state("example.books") == "not_connected"
         m.connect("example.books", state())

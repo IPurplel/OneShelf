@@ -25,7 +25,7 @@ class BackupRunner:
         except Exception as exc:
             logger.exception("scheduled library backup failed")
             if self.notifications is not None:
-                self.notifications.notify("important", dedupe_key="backup-failed", title="Backup failed",
+                self.notifications.notify("important", profile_id=None, dedupe_key="backup-failed", title="Backup failed",
                                           summary=str(exc), actions=["view_backups"])
             return None
         if self.notifications is not None:

@@ -91,14 +91,15 @@ def _candidate_work_ids(conn: sqlite3.Connection, query: str) -> list[str]:
     return list(found)
 
 
-def _candidate(conn: sqlite3.Connection, work_id: str) -> Candidate | None:
+def _candidate(conn: sqlite3.Connection, work_id: str, profile_id: str) -> Candidate | None:
     work = conn.execute("SELECT * FROM works WHERE id = ?", (work_id,)).fetchone()
     if work is None:
         return None
     aliases = [r[0] for r in conn.execute("SELECT title FROM work_aliases WHERE work_id = ?", (work_id,))]
     aliases += [r[0] for r in conn.execute(
         "SELECT raw_title FROM source_listings WHERE work_id = ? AND raw_title IS NOT NULL", (work_id,))]
-    on_shelf = conn.execute("SELECT 1 FROM shelf_entries WHERE work_id = ?", (work_id,)).fetchone() is not None
+    on_shelf = conn.execute("SELECT 1 FROM shelf_entries WHERE profile_id = ? AND work_id = ?",
+                            (profile_id, work_id)).fetchone() is not None
     sources = conn.execute("SELECT count(DISTINCT source_id) FROM source_listings WHERE work_id = ?", (work_id,)).fetchone()[0]
     user_mapping = conn.execute(
         "SELECT 1 FROM work_mappings WHERE work_id = ? AND decided_by = 'user' AND kind = 'merge'"
@@ -109,10 +110,11 @@ def _candidate(conn: sqlite3.Connection, work_id: str) -> Candidate | None:
                      boosts=Boosts(user_mapping=user_mapping is not None, on_shelf=on_shelf, agreeing_sources=sources))
 
 
-def search_local(conn: sqlite3.Connection, query: str, *, limit: int = 50) -> list[LocalResult]:
+def search_local(conn: sqlite3.Connection, query: str, *, profile_id: str, limit: int = 50) -> list[LocalResult]:
+    """Works by title, ranked. What is on this person's shelf comes first; what is on another's changes nothing."""
     keys = search_keys(query)
     if not keys.tokens:
         return []
-    candidates = [c for c in (_candidate(conn, work_id) for work_id in _candidate_work_ids(conn, query)) if c]
+    candidates = [c for c in (_candidate(conn, work_id, profile_id) for work_id in _candidate_work_ids(conn, query)) if c]
     ranked: list[Ranked] = rank(query, candidates)
     return [LocalResult(r.candidate.work_id, r.candidate.title, r.tier, r.boost, r.candidate) for r in ranked[:limit]]

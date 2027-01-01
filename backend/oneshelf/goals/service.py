@@ -9,6 +9,7 @@ import math
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
 
+from oneshelf.profiles.settings import ProfileSettings
 from oneshelf.search.presentation import work_covers
 
 GOAL_KEY = "goals.books_per_year"
@@ -16,10 +17,11 @@ MAX_BOOKS_GOAL = 1000
 RECENT_FINISHED = 12
 
 
-def record_reading(conn: sqlite3.Connection, at: datetime | None = None) -> None:
+def record_reading(conn: sqlite3.Connection, at: datetime | None = None, *, profile_id: str) -> None:
     """Note that reading happened this hour. Cheap and idempotent: one row per hour at most."""
     moment = (at or datetime.now(UTC)).astimezone(UTC)
-    conn.execute("INSERT OR IGNORE INTO reading_activity (hour) VALUES (?)", (moment.strftime("%Y-%m-%dT%H"),))
+    conn.execute("INSERT INTO reading_activity (profile_id, hour) VALUES (?, ?) ON CONFLICT (profile_id, hour) DO NOTHING",
+                 (profile_id, moment.strftime("%Y-%m-%dT%H")))
 
 
 def _local(moment: datetime, offset_minutes: int) -> datetime:
@@ -28,21 +30,25 @@ def _local(moment: datetime, offset_minutes: int) -> datetime:
 
 
 class GoalsService:
-    def __init__(self, conn: sqlite3.Connection, settings) -> None:
+    """One person's goal, finished books and streak."""
+
+    def __init__(self, conn: sqlite3.Connection, *, profile_id: str) -> None:
         self.conn = conn
-        self.settings = settings
+        self.profile_id = profile_id
+        self.settings = ProfileSettings(conn, profile_id=profile_id)
 
     def set_books_goal(self, books: int | None) -> None:
         if books is None:
-            self.settings.delete("global", None, GOAL_KEY)
+            self.settings.delete(GOAL_KEY)
             return
         if not 1 <= books <= MAX_BOOKS_GOAL:
             raise ValueError(f"a yearly goal is between 1 and {MAX_BOOKS_GOAL} books")
-        self.settings.set("global", None, GOAL_KEY, int(books))
+        self.settings.set(GOAL_KEY, int(books))
 
     def _reading_days(self, offset_minutes: int) -> set[date]:
         days = set()
-        for (hour,) in self.conn.execute("SELECT hour FROM reading_activity"):
+        for (hour,) in self.conn.execute("SELECT hour FROM reading_activity WHERE profile_id = ?",
+                                         (self.profile_id,)):
             moment = datetime.strptime(hour, "%Y-%m-%dT%H").replace(tzinfo=UTC)
             days.add(_local(moment, offset_minutes).date())
         return days
@@ -64,10 +70,10 @@ class GoalsService:
                 "last_7": [today - timedelta(days=back) in days for back in range(6, -1, -1)]}
 
     def _books(self, offset_minutes: int, today: date) -> dict:
-        goal = self.settings.get("global", None, GOAL_KEY, None)
+        goal = self.settings.get(GOAL_KEY)
         rows = self.conn.execute(
             "SELECT w.id, w.display_title, s.completed_at FROM shelf_entries s JOIN works w ON w.id = s.work_id"
-            " WHERE s.completed_at IS NOT NULL").fetchall()
+            " WHERE s.profile_id = ? AND s.completed_at IS NOT NULL", (self.profile_id,)).fetchall()
         this_year = []
         for row in rows:
             completed = datetime.fromisoformat(row["completed_at"])
@@ -77,7 +83,7 @@ class GoalsService:
                 this_year.append((row["completed_at"], row["id"], row["display_title"]))
         this_year.sort(reverse=True)
         recent = this_year[:RECENT_FINISHED]
-        covers = work_covers(self.conn, [work_id for _, work_id, _ in recent])
+        covers = work_covers(self.conn, [work_id for _, work_id, _ in recent], profile_id=self.profile_id)
         days_in_year = (date(today.year + 1, 1, 1) - date(today.year, 1, 1)).days
         expected = math.floor(goal * today.timetuple().tm_yday / days_in_year) if goal else None
         return {"year": today.year, "goal": goal, "finished": len(this_year),

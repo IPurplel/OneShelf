@@ -19,6 +19,8 @@ from oneshelf.db.connection import transaction
 from oneshelf.domain.clock import utcnow_iso
 from oneshelf.domain.ids import new_id
 from oneshelf.integrity.validators import detect_format, validate
+from oneshelf.library.shelf import put_on_shelf
+from oneshelf.profiles import FIRST_PROFILE_ID
 from oneshelf.search.index import write_work_index
 from oneshelf.settings.defaults import DEFAULTS
 from oneshelf.storage.commit import CommitEngine, CommitError, CommitRequest
@@ -122,7 +124,8 @@ def register_local_import(conn: sqlite3.Connection, p: dict) -> None:
         raise CommitError("asset registration conflicted with an existing record")
     write_work_index(conn, work["id"])   # a local import is a Work like any other, so local-first search must find it
     if p["add_to_shelf"]:
-        conn.execute("INSERT OR IGNORE INTO shelf_entries (work_id, added_at) VALUES (?, ?)", (work["id"], now))
+        # A commit left open by a version before accounts names nobody: what existed then is the first account's.
+        put_on_shelf(conn, work["id"], p.get("profile_id", FIRST_PROFILE_ID), now)
     conn.execute(
         "UPDATE imports SET state = 'completed', work_id = ?, asset_id = ?, error = NULL, updated_at = ? WHERE id = ?",
         (work["id"], asset["id"], now, p["import_id"]),
@@ -154,6 +157,7 @@ def import_file(
     source: str | Path,
     *,
     decision: CreateLocalWork | ChooseWork,
+    profile_id: str,
     mode: Literal["copy", "move"] = DEFAULTS.importing.default_mode,
     root_id: str | None = None,
     language: str | None = None,
@@ -261,7 +265,7 @@ def import_file(
     asset_id = new_id()
     payload = {
         "import_id": import_id, "now": utcnow_iso(), "language": language, "track_id": new_id(),
-        "work": work, "unit": unit, "add_to_shelf": add_to_shelf,
+        "work": work, "unit": unit, "add_to_shelf": add_to_shelf, "profile_id": profile_id,
         "asset": {"id": asset_id, "format": fmt, "storage_root_id": root.id, "relative_path": relative_path,
                   "size_bytes": staged_size, "sha256": sha, "page_count": result.page_count},
     }

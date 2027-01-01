@@ -27,6 +27,7 @@ import zipfile
 from dataclasses import dataclass, field
 
 from oneshelf.plugins.runtime import CapabilityError, TrafficDeferred
+from oneshelf.profiles.settings import ProfileSettings
 from oneshelf.settings.defaults import DEFAULTS
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ Step = tuple[str, int | None]      # a unit and one of its pages; without a page
 
 @dataclass
 class _Reading:
+    profile_id: str
     unit_id: str
     page: int
     limit: int
@@ -70,26 +72,28 @@ class _Unit:
 class ReadAhead:
     def __init__(self, reader) -> None:
         self.reader = reader
-        self._works: dict[str, _Reading] = {}
+        self._works: dict[tuple[str, str], _Reading] = {}        # a person and the Work they read
 
-    def follow(self, unit_id: str, *, page: int | None = None, limit: int | None = None,
+    def follow(self, unit_id: str, *, profile_id: str, page: int | None = None, limit: int | None = None,
                next_pages: int = NEXT_PAGES) -> None:
         """Keep the `limit` pages from `page` on ready. Without a page: from where reading would resume."""
         unit = self.reader._unit(unit_id)
-        self.reader.keep_open(unit)
+        self.reader.keep_open(unit, profile_id=profile_id)
         if page is None:
-            page = self.reader.resume_page(unit_id)
-        configured = int(self.reader.settings.get("global", None, "reader.preload_next", DEFAULTS.reader.preload_next))
+            page = self.reader.resume_page(unit_id, profile_id=profile_id)
+        configured = int(ProfileSettings(self.reader.conn, profile_id=profile_id).get(
+            "reader.preload_next", DEFAULTS.reader.preload_next))
         limit = configured if limit is None else min(limit, configured)
-        work_id = unit["work_id"]
-        reading = self._works.pop(work_id, None) or _Reading(unit_id, page, limit)
-        self._works[work_id] = reading           # the work read last is the last to be left
+        key = (profile_id, unit["work_id"])
+        reading = self._works.pop(key, None) or _Reading(profile_id, unit_id, page, limit)
+        self._works[key] = reading           # the work read last is the last to be left
         if reading.unit_id != unit_id:
             reading.tried, reading.counts = set(), {}
             reading.backwards = self._before(unit, reading.unit_id)
         reading.unit_id, reading.page, reading.limit, reading.next_pages = unit_id, page, limit, next_pages
         while len(self._works) > MAX_WORKS:
-            self.leave(next(iter(self._works)))
+            oldest_profile, oldest_work = next(iter(self._works))
+            self.leave(oldest_work, profile_id=oldest_profile)
         if reading.task is None or reading.task.done():
             reading.task = asyncio.create_task(self._run(reading))
         else:
@@ -102,8 +106,8 @@ class ReadAhead:
             return False
         return unit["track_id"] == other["track_id"] and unit["source_order"] < other["source_order"]
 
-    def leave(self, work_id: str) -> None:
-        reading = self._works.pop(work_id, None)
+    def leave(self, work_id: str, *, profile_id: str) -> None:
+        reading = self._works.pop((profile_id, work_id), None)
         if reading is not None and reading.task is not None:
             reading.task.cancel()
 
@@ -234,7 +238,7 @@ class ReadAhead:
             if unit is None:
                 continue
             if unit.listed:
-                first = max(1, min(self.reader.resume_page(unit_id), unit.count))
+                first = max(1, min(self.reader.resume_page(unit_id, profile_id=reading.profile_id), unit.count))
                 early[unit_id] = unit, want(unit_id, unit, first, 1)
             else:
                 bands.append((unit_id, unit, range(0)))

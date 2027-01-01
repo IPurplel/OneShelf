@@ -176,7 +176,7 @@ class SourceService:
         if previous is not None and previous[0] == outcome and now - previous[1] < HEALTH_EVENT_INTERVAL:
             return
         self._health_published[source_id] = (outcome, now)
-        self.events.publish("source.health", {"source_id": source_id})
+        self.events.publish("source.health", {"source_id": source_id}, profile_id=None)
 
     def _auth_failed(self, plugin_id: str) -> None:
         if self.sessions is not None and self.sessions.state(plugin_id) == "connected":

@@ -15,6 +15,8 @@ from tests.integration.downloads.conftest import TS, run
 from tests.integration.reader.test_read_ahead import with_reader
 from tests.integration.reader.test_reading import reading  # noqa: F401
 
+from ...fixtures.people import FIRST
+
 PAGE = png_bytes()
 # In the source's own order: prologue, 1, 2, special, 3.5, 3.
 
@@ -82,7 +84,7 @@ def steps(unit, *pages):
 def test_the_next_unit_is_ready_early_and_the_bound_stays_the_same(reading, monkeypatch, next_pages, expected):
     async def body(env, reader, cache):
         source = Source(env, monkeypatch)
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=2, next_pages=next_pages)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=2, next_pages=next_pages, profile_id=FIRST)
         await reader.read_ahead.settled()
         return source.asked, env.assets()
 
@@ -96,12 +98,12 @@ def test_turning_pages_does_not_keep_the_next_unit_waiting(reading, monkeypatch)
         source.gate.clear()
         unit = env.unit_id("irr-1")
         page = 2
-        reader.read_ahead.follow(unit, page=page)
+        reader.read_ahead.follow(unit, page=page, profile_id=FIRST)
         # The reader turns a page for every answer, so there is always more of this unit to want.
         for answered in range(1, 6):
             await source.until(lambda s: len(s.sent) >= answered)
             page += 1
-            reader.read_ahead.follow(unit, page=page)
+            reader.read_ahead.follow(unit, page=page, profile_id=FIRST)
             source.gate.set()
             await asyncio.sleep(0)
             await source.until(lambda s: len(s.sent) > answered)
@@ -115,8 +117,8 @@ def test_turning_pages_does_not_keep_the_next_unit_waiting(reading, monkeypatch)
 def test_the_next_unit_is_made_ready_where_it_will_open(reading, monkeypatch):
     async def body(env, reader, cache):
         source = Source(env, monkeypatch)
-        reader.set_progress(env.unit_id("irr-2"), locator={"page": 7}, fraction=0.5)
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=2, limit=5)
+        reader.set_progress(env.unit_id("irr-2"), locator={"page": 7}, fraction=0.5, profile_id=FIRST)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=2, limit=5, profile_id=FIRST)
         await reader.read_ahead.settled()
         return source.asked
 
@@ -127,10 +129,10 @@ def test_the_next_unit_is_made_ready_where_it_will_open(reading, monkeypatch):
 def test_someone_going_backwards_gets_the_unit_before(reading, monkeypatch):
     async def body(env, reader, cache):
         source = Source(env, monkeypatch)
-        reader.read_ahead.follow(env.unit_id("irr-2"), page=2, limit=1)
+        reader.read_ahead.follow(env.unit_id("irr-2"), page=2, limit=1, profile_id=FIRST)
         await reader.read_ahead.settled()
         source.asked.clear()
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=2, limit=6)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=2, limit=6, profile_id=FIRST)
         await reader.read_ahead.settled()
         return source.asked
 
@@ -144,7 +146,7 @@ def test_it_leaves_one_of_the_places_a_source_declares_free(reading, monkeypatch
         source = Source(env, monkeypatch, places=places)
         source.gate.clear()
         unit = env.unit_id("irr-1")
-        reader.read_ahead.follow(unit, page=2)
+        reader.read_ahead.follow(unit, page=2, profile_id=FIRST)
         await source.until(lambda s: s.sent)
         await asyncio.sleep(0.02)
         before = len(source.asked)                         # nothing has been answered: one at a time
@@ -170,9 +172,9 @@ def test_going_to_another_unit_takes_what_was_queued_out_of_its_way(reading, mon
         source.sent.clear()
         holding = asyncio.create_task(holder())
         await held.wait()
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=2)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=2, profile_id=FIRST)
         await source.until(lambda s: env.governor.snapshot()["waiting"] == 1)      # page 2 of the old unit, queued
-        reader.read_ahead.follow(env.unit_id("irr-3-5"), page=2, limit=1)
+        reader.read_ahead.follow(env.unit_id("irr-3-5"), page=2, limit=1, profile_id=FIRST)
         await source.until(lambda s: ("irr-3-5", "list") in s.asked)
         waiting = env.governor.snapshot()["waiting"]
         release.set()
@@ -190,9 +192,9 @@ def test_what_the_source_is_already_sending_is_kept_when_the_reader_moves_on(rea
         old = env.unit_id("irr-1")
         await reader.pages(old)
         source.gate.clear()
-        reader.read_ahead.follow(old, page=2)
+        reader.read_ahead.follow(old, page=2, profile_id=FIRST)
         await source.until(lambda s: ("irr-1", 2) in s.sent)
-        reader.read_ahead.follow(env.unit_id("irr-3-5"), page=2, limit=1)
+        reader.read_ahead.follow(env.unit_id("irr-3-5"), page=2, limit=1, profile_id=FIRST)
         await asyncio.sleep(0.3)                             # past the hand-over window
         source.gate.set()
         await reader.read_ahead.settled()
@@ -206,10 +208,10 @@ def test_a_visible_page_overtakes_every_place_and_joins_what_is_on_its_way(readi
         source = Source(env, monkeypatch, places=3)
         unit = env.unit_id("irr-1")
         await reader.page(unit, 1, prefetch=True)
-        reader.read_ahead.follow(unit, page=2, limit=1)
+        reader.read_ahead.follow(unit, page=2, limit=1, profile_id=FIRST)
         await reader.read_ahead.settled()                    # a page has come: more than one place is used from here
         source.gate.clear()
-        reader.read_ahead.follow(unit, page=3)
+        reader.read_ahead.follow(unit, page=3, profile_id=FIRST)
         await source.until(lambda s: s.now == 2)
         first, second = source.sent[-2:]
         preload = asyncio.create_task(reader.page(unit, 10, prefetch=True))        # the browser's take the last place
@@ -233,7 +235,7 @@ def test_another_units_trouble_does_not_stop_this_one_and_is_asked_about_once(re
         source = Source(env, monkeypatch)
         source.failing[("irr-2", "list")] = CapabilityError("not_found", "gone")
         for page in (2, 3, 4):
-            reader.read_ahead.follow(env.unit_id("irr-1"), page=page)
+            reader.read_ahead.follow(env.unit_id("irr-1"), page=page, profile_id=FIRST)
             await reader.read_ahead.settled()
         return source.asked
 
@@ -244,7 +246,7 @@ def test_a_source_that_fails_at_the_next_unit_is_left_alone(reading, monkeypatch
     async def body(env, reader, cache):
         source = Source(env, monkeypatch)
         source.failing[("irr-2", "list")] = CapabilityError("server_error", "down")
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=2)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=2, profile_id=FIRST)
         await reader.read_ahead.settled()
         return source.asked
 
@@ -256,10 +258,10 @@ def test_what_core_held_back_is_asked_for_when_the_pressure_is_over(reading, mon
         source = Source(env, monkeypatch)
         unit = env.unit_id("irr-1")
         source.failing[("irr-1", 2)] = TrafficDeferred(5)
-        reader.read_ahead.follow(unit, page=2, limit=1)
+        reader.read_ahead.follow(unit, page=2, limit=1, profile_id=FIRST)
         await reader.read_ahead.settled()
         source.failing.clear()
-        reader.read_ahead.follow(unit, page=2, limit=1)
+        reader.read_ahead.follow(unit, page=2, limit=1, profile_id=FIRST)
         await reader.read_ahead.settled()
         return source.sent
 
@@ -270,13 +272,13 @@ def test_leaving_stops_every_place(reading, monkeypatch):
     async def body(env, reader, cache):
         source = Source(env, monkeypatch, places=3)
         unit = env.unit_id("irr-1")
-        reader.read_ahead.follow(unit, page=2, limit=1)
+        reader.read_ahead.follow(unit, page=2, limit=1, profile_id=FIRST)
         await reader.read_ahead.settled()
         source.gate.clear()
-        reader.read_ahead.follow(unit, page=3)
+        reader.read_ahead.follow(unit, page=3, profile_id=FIRST)
         await source.until(lambda s: s.now == 2)
         asked = len(source.asked)
-        await reader.leaving_work(reader.context(unit)["work_id"])
+        await reader.leaving_work(reader.context(unit)["work_id"], profile_id=FIRST)
         source.gate.set()
         await asyncio.sleep(0.3)
         return len(source.asked) - asked, len(reader._page_fetches), env.governor.snapshot()["waiting"]
@@ -289,7 +291,7 @@ def test_a_list_older_than_its_lifetime_is_renewed_before_its_links_are_used_ahe
     async def body(env, reader, cache):
         source = Source(env, monkeypatch)
         unit = env.unit_id("irr-1")
-        reader.read_ahead.follow(unit, page=2, limit=3)
+        reader.read_ahead.follow(unit, page=2, limit=3, profile_id=FIRST)
         await reader.read_ahead.settled()
         monkeypatch.setattr(reader_module, "REVALIDATE_AFTER_SECONDS", 0)
         old = env.unit_id(whose)
@@ -299,7 +301,7 @@ def test_a_list_older_than_its_lifetime_is_renewed_before_its_links_are_used_ahe
             reader_module.DESCRIPTOR_TTL_SECONDS if unit_key == whose else 0.0))
         source.sent.clear()
         source.gate.clear()
-        reader.read_ahead.follow(unit, page=2, limit=12)
+        reader.read_ahead.follow(unit, page=2, limit=12, profile_id=FIRST)
         await source.until(lambda s: (whose, "list") in s.sent)
         shown = await asyncio.wait_for(reader.page(old, 1 if whose == "irr-2" else 2), 1)    # not behind the renewal
         source.gate.set()
@@ -365,7 +367,7 @@ def test_a_neighbour_whose_file_cannot_be_opened_does_not_stop_this_unit(reading
             return await count(unit_id, known)
 
         monkeypatch.setattr(reader, "downloaded_page_count", counted)
-        reader.read_ahead.follow(env.unit_id("irr-1"), page=1)
+        reader.read_ahead.follow(env.unit_id("irr-1"), page=1, profile_id=FIRST)
         await reader.read_ahead.settled()
         return source.sent
 
@@ -377,7 +379,7 @@ def test_a_list_on_its_way_is_kept_when_a_page_fails(reading, monkeypatch):
         source = Source(env, monkeypatch, places=3)
         unit, following = env.unit_id("irr-1"), env.unit_id("irr-2")
         await reader.page(unit, 1, prefetch=True)
-        reader.read_ahead.follow(unit, page=2, limit=1, next_pages=0)
+        reader.read_ahead.follow(unit, page=2, limit=1, next_pages=0, profile_id=FIRST)
         await reader.read_ahead.settled()
         source.gate.clear()
         source.failing[("irr-1", 3)] = CapabilityError("not_found", "page 3 is gone")
@@ -391,7 +393,7 @@ def test_a_list_on_its_way_is_kept_when_a_page_fails(reading, monkeypatch):
             return await answer(step, priority)
 
         monkeypatch.setattr(source, "_answer", answered)
-        reader.read_ahead.follow(unit, page=3)
+        reader.read_ahead.follow(unit, page=3, profile_id=FIRST)
         await source.until(lambda s: ("irr-2", "list") in s.sent)
         listing.set()                                        # page 3 fails while the list is being sent
         await reader.read_ahead.settled()

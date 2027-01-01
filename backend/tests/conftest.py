@@ -36,6 +36,17 @@ from oneshelf.db.connection import open_database
 from oneshelf.db.migrate import migrate
 from oneshelf.db.schema import MIGRATIONS
 
+from .fixtures import sql_audit
+
+sql_audit.install()
+
+
+@pytest.fixture(autouse=True)
+def _every_statement_says_whose_rows_it_means():
+    yield
+    findings = sql_audit.take_findings()
+    assert not findings, "\n".join(findings)
+
 
 @pytest.fixture
 def db(tmp_path):
