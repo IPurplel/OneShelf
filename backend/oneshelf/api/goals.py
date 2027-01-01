@@ -15,7 +15,7 @@ class GoalBody(BaseModel):
     books_per_year: int | None = Field(default=None)
 
 
-def _goals(request: Request, who: CurrentProfile = Depends(require_profile)) -> GoalsService:
+async def _goals(request: Request, who: CurrentProfile = Depends(require_profile)) -> GoalsService:
     return GoalsService(services(request).conn, profile_id=who.id)
 
 

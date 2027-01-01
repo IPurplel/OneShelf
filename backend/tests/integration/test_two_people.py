@@ -360,7 +360,8 @@ CHANGES = {
     ("POST", "/api/import/uploads"): [b"upload"],
     ("POST", "/api/import"): [{"upload_id": NOBODYS, "title": "Imported", "content_type": "comic"}],
 }
-# These correct the library for everybody, so they do touch rows of both; the last test here follows them.
+# These correct the library for everybody, so they do touch rows of both, and only a manager may; the last test here
+# follows them.
 CORRECTIONS = {
     ("POST", "/api/mappings/merge"): lambda whose, other: {"work_id": whose.work, "other_work_id": other},
     ("POST", "/api/mappings/split"): lambda whose, other: {"listing_id": whose.listing, "title": "On its own"},
@@ -400,7 +401,7 @@ def neutral(response, whose: Person) -> tuple[int, str]:
 
 def test_every_route_is_crawled():
     """A new way to change something has to say here how it is called (I-14: a crawl that skips proves nothing)."""
-    assert set(open_to_everyone({"POST", "PUT", "PATCH", "DELETE"})) == set(CHANGES) | set(CORRECTIONS)
+    assert set(open_to_everyone({"POST", "PUT", "PATCH", "DELETE"})) == set(CHANGES)
     assert {t for _, t in CHANGES if "{action}" in t} == set(ACTIONS)
 
 
@@ -549,10 +550,14 @@ def test_correcting_the_library_loses_nothing_anybody_made(house):
                        if table != "download_batches" for row in rows)
 
     spare = house.rows("SELECT work_id FROM source_listings WHERE source_listing_key = 'manual'")[0][0]
-    for who, whose in ((house.people["Sara"], house.people["Omar"]), (house.people["Omar"], house.people["Sara"])):
+    omar, sara = house.people["Omar"], house.people["Sara"]
+    for whose in (omar, sara):
         for (method, template), body in CORRECTIONS.items():
             before = made()
-            response = who.browser.request(method, template, json=body(whose, spare))
-            assert response.status_code == 200 or (template.endswith("/merge") and who.name == "Omar"), response.text
+            refused = sara.browser.request(method, template, json=body(whose, spare))
+            assert refused.status_code == 403 and refused.json()["error"]["code"] == "MANAGER_REQUIRED"
+            assert made() == before, template
+            response = omar.browser.request(method, template, json=body(whose, spare))
+            assert response.status_code == 200 or (template.endswith("/merge") and whose is sara), response.text
             # Separating adds the new Work to the shelf of who was reading it there; nothing may be missing.
-            assert before - made() == Counter(), (who.name, template)
+            assert before - made() == Counter(), (whose.name, template)

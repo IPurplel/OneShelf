@@ -134,12 +134,13 @@ ROUTES: dict[tuple[str, str], RouteRule] = {
     ("POST", "/api/tracks/{track_id}/catalog/refresh"): _S,
     ("POST", "/api/tracks/{track_id}/catalog/trust"): _S,
     ("GET", "/api/tracks/{track_id}/languages"): _S,
-    ("POST", "/api/mappings/merge"): _S,                   # corrects the library for everybody, like those below
-    ("POST", "/api/mappings/split"): _S,
-    ("POST", "/api/mappings/unlink"): _S,
+    # These move chapters, and with them everybody's reading position, from one work to another.
+    ("POST", "/api/mappings/merge"): _MANAGER,
+    ("POST", "/api/mappings/split"): _MANAGER,
+    ("POST", "/api/mappings/unlink"): _MANAGER,
     ("POST", "/api/mappings/never-match"): _S,
-    ("GET", "/api/maintenance/reclassification"): _S,
-    ("POST", "/api/maintenance/reclassification"): _S,
+    ("GET", "/api/maintenance/reclassification"): _MANAGER,
+    ("POST", "/api/maintenance/reclassification"): _MANAGER,
     # The shelf and what a person keeps with it
     ("GET", "/api/shelf"): _P,
     ("POST", "/api/shelf/batch"): _P,

@@ -194,7 +194,7 @@ def test_a_handler_without_a_decision_fails_rather_than_guesses():
         scope = {"type": "http", "state": {}}
 
     with pytest.raises(RuntimeError):
-        require_profile(Request())
+        asyncio.run(require_profile(Request()))
 
 
 async def endless(_scope, _receive, send):

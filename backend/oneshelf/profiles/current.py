@@ -15,8 +15,10 @@ class CurrentProfile:
     needs_password: bool = False
 
 
-def require_profile(request: Request) -> CurrentProfile:
-    """The account this request acts for. Services take its id as a required `profile_id=` keyword."""
+async def require_profile(request: Request) -> CurrentProfile:
+    """The account this request acts for. Services take its id as a required `profile_id=` keyword.
+
+    Not waiting for anything, but `async` all the same: FastAPI sends a plain function to a thread first."""
     profile = request.scope.get("state", {}).get("profile")
     if profile is None:
         # The boundary refuses such a request before any handler runs. Falling back to somebody here would
