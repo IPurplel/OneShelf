@@ -16,7 +16,8 @@ import { BackToMe } from "@/features/me/BackToMe";
 import { useI18n } from "@/i18n/i18n";
 import { Filters, matches, NO_FILTER } from "./Filters";
 import { LoginSession } from "./LoginSession";
-import { kindWords, plainName, standing, type Source } from "./source";
+import { plainName } from "@/lib/sourceName";
+import { kindWords, standing, type Source } from "./source";
 import { SourceDetails } from "./SourceDetails";
 import "./sources.css";
 

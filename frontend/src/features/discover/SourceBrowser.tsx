@@ -13,6 +13,7 @@ import { ResultCard } from "@/features/search/ResultCard";
 import { useI18n } from "@/i18n/i18n";
 import { isolate } from "@/lib/format";
 import { useWorkView } from "@/lib/workView";
+import { plainName } from "@/lib/sourceName";
 
 export type Feed = "latest" | "trending";
 export type DiscoverSource = { source_id: string; name: string; feeds: Feed[]; category: string | null; languages: string[] };
@@ -70,15 +71,15 @@ export function SourceBrowser({ sources }: { sources: readonly DiscoverSource[] 
   }, [source.source_id, kind, errorText]);
   useEffect(() => { void load(1); }, [load]);
 
-  const list = t("discover.listOf", { source: isolate(source.name), list: t(`discover.feed.${kind}`) });
+  const list = t("discover.listOf", { source: isolate(plainName(source.name)), list: t(`discover.feed.${kind}`) });
   return (
     <section className="browse" aria-labelledby="browse-title">
-      <h2 id="browse-title">{sources.length === 1 ? t("discover.browseOne", { source: isolate(source.name) }) : t("discover.browse")}</h2>
+      <h2 id="browse-title">{sources.length === 1 ? t("discover.browseOne", { source: isolate(plainName(source.name)) }) : t("discover.browse")}</h2>
       {sources.length > IN_A_LINE
-        ? <Select hideLabel label={t("discover.sources.label")} value={source.source_id} options={sources.map((one) => ({ value: one.source_id, label: one.name }))} onChange={(next) => choose({ source: next })} />
+        ? <Select hideLabel label={t("discover.sources.label")} value={source.source_id} options={sources.map((one) => ({ value: one.source_id, label: plainName(one.name) }))} onChange={(next) => choose({ source: next })} />
         : sources.length > 1 && (
           <Toggles line label={t("discover.sources.label")}>
-            {sources.map((one) => <Toggle key={one.source_id} on={one === source} onClick={() => choose({ source: one.source_id })}><bdi>{one.name}</bdi></Toggle>)}
+            {sources.map((one) => <Toggle key={one.source_id} on={one === source} onClick={() => choose({ source: one.source_id })}><bdi>{plainName(one.name)}</bdi></Toggle>)}
           </Toggles>
         )}
       <div className="explore__tools">

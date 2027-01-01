@@ -15,6 +15,7 @@ import { ViewPicker, WorkGrid, WorkGridSkeleton } from "@/components/WorkGrid";
 import { useI18n } from "@/i18n/i18n";
 import { isolate } from "@/lib/format";
 import { useWorkView, type WorkView } from "@/lib/workView";
+import { plainName } from "@/lib/sourceName";
 import { ResultCard } from "./ResultCard";
 import { CATEGORIES, categoryLabel, languageLabel, readWords } from "./scopes";
 import { exploreFor, SearchBox } from "./SearchBox";
@@ -36,7 +37,7 @@ const FALLBACK_LANGUAGES = ["AR"];
 function useFilters(): { categories: string[]; languages: string[]; names: ReadonlyMap<string, string> } {
   const { data } = useResource<{ sources?: InstalledSource[] }>("/api/sources");
   const sources = data?.sources ?? [];
-  const names = new Map(sources.map((source) => [source.id, source.name]));
+  const names = new Map(sources.map((source) => [source.id, plainName(source.name)]));
   const searchable = sources.filter((source) => source.state === "active" && (source.capabilities ?? []).includes("search"));
   if (searchable.length === 0) return { categories: FALLBACK_CATEGORIES, languages: FALLBACK_LANGUAGES, names };
   const offered = new Set(searchable.map((source) => source.category).filter((value): value is string => !!value));

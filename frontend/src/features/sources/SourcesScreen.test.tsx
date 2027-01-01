@@ -9,7 +9,8 @@ import { del, get, mockApi, post } from "@/test/http";
 import { renderLive, renderWithProviders } from "@/test/render";
 import { capabilityWords } from "@/i18n/sourceLabels";
 import { STRINGS } from "@/test/strings";
-import { mostlyIn, plainName, standing, type Source } from "./source";
+import { plainName } from "@/lib/sourceName";
+import { mostlyIn, standing, type Source } from "./source";
 import { SourcesScreen } from "./SourcesScreen";
 
 const DEX: Source = { id: "oneshelf.mangadex", name: "MangaDex · Manga · Multi", state: "active", version: "1.3.0", trust_label: "official", channel: "registry",

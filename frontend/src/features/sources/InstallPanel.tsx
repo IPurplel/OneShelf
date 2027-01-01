@@ -8,7 +8,7 @@ import { toast } from "@/components/Toast";
 import { Panel } from "@/features/settings/Panel";
 import { useI18n } from "@/i18n/i18n";
 import { PackageReview } from "./PackageReview";
-import { plainName } from "./source";
+import { plainName } from "@/lib/sourceName";
 
 type Review = {
   upload_id: string; name: string; version: string; description: string | null; publisher: string | null;

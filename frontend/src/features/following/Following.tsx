@@ -11,6 +11,7 @@ import { workLink } from "@/features/reader/links";
 import { languageName } from "@/i18n/language";
 import { useI18n } from "@/i18n/i18n";
 import { useSince } from "@/lib/since";
+import { plainName } from "@/lib/sourceName";
 import { type Follow, isTroubled } from "./follows";
 import "./following.css";
 
@@ -55,7 +56,7 @@ export function Following({ resource: { data, error, loading, reload }, onDone }
       <li key={keyOf(follow)} className="follows__row">
         <div className="follows__text">
           <Link className="follows__work" to={workLink(follow.work_id, follow.track_id)}><bdi>{follow.work_title}</bdi></Link>
-          <p className="follows__from">{t("follow.from", { source: `\u2068${follow.source_name ?? follow.source_id}\u2069`, language: spoken })}</p>
+          <p className="follows__from">{t("follow.from", { source: `\u2068${follow.source_name ? plainName(follow.source_name) : follow.source_id}\u2069`, language: spoken })}</p>
           <p className="follows__when">
             {isTroubled(follow) ? t(`follow.state.${follow.state}` as "follow.state.degraded")
               : follow.state === "checking" ? t("follow.state.checking")

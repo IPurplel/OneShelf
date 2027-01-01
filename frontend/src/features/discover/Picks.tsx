@@ -10,6 +10,7 @@ import { WorkGrid } from "@/components/WorkGrid";
 import { ResultCard } from "@/features/search/ResultCard";
 import { useI18n } from "@/i18n/i18n";
 import { isolate } from "@/lib/format";
+import { plainName } from "@/lib/sourceName";
 import type { DiscoverItem, Feed } from "./SourceBrowser";
 
 type Mood = "continue" | "short" | "light" | "fresh";
@@ -83,7 +84,7 @@ function Why({ pick }: { pick: Pick }) {
   const { t } = useI18n();
   if (pick.kind === "sources") {
     const { item, reason } = pick.found;
-    return item === null || reason === null ? t("discover.none.sources") : t("discover.reason.sources", { source: isolate(reason.source_name), list: t(`discover.feed.${reason.kind}`) });
+    return item === null || reason === null ? t("discover.none.sources") : t("discover.reason.sources", { source: isolate(plainName(reason.source_name)), list: t(`discover.feed.${reason.kind}`) });
   }
   const { item, reason } = pick.found;
   if (item === null) return t(pick.kind === "fresh" ? "discover.none.library" : `discover.none.${pick.kind}`);

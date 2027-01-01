@@ -2,7 +2,7 @@ import type { Notification } from "@/api/types";
 import { useAccounts } from "@/app/accounts";
 import { reasonFor } from "@/features/downloads/reasons";
 import { useManagerNames } from "@/features/profiles/managers";
-import { plainName } from "@/features/sources/source";
+import { plainName } from "@/lib/sourceName";
 import { useI18n } from "@/i18n/i18n";
 import { bytes, isolate } from "@/lib/format";
 

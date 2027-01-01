@@ -1,7 +1,8 @@
 import { SearchField, Select } from "@/components/Field";
 import { categoryLabel, languageLabel } from "@/features/search/scopes";
 import { useI18n } from "@/i18n/i18n";
-import { choices, inLanguage, plainName } from "./source";
+import { plainName } from "@/lib/sourceName";
+import { choices, inLanguage } from "./source";
 
 export const ALL = "*";
 export type Filter = { name: string; kind: string; language: string };

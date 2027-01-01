@@ -26,7 +26,8 @@ export function useCardLine(): (work: CardWork) => string {
   return (work) => {
     if (work.fraction && work.fraction >= 1) return t("card.finished");
     if (work.fraction) return t("card.read", { percent: percent(work.fraction) });
-    const languages = Object.keys(work.availability ?? {});
+    // A source that does not say a work's language says nothing worth a line.
+    const languages = Object.keys(work.availability ?? {}).filter((code) => code !== "und");
     const kind = work.content_type ? typeLabel(work.content_type, t) : "";
     const spoken = languages.length === 1 ? languageName(languages[0]!, language) : languages.length > 1 ? tn("card.languages", languages.length) : "";
     return kind && spoken ? t("card.kindLanguage", { kind, language: spoken }) : kind || spoken;

@@ -13,7 +13,8 @@ import type { StringKey } from "@/i18n/strings";
 import { isolate } from "@/lib/format";
 import { Filters, matches, NO_FILTER } from "./Filters";
 import { PackageReview } from "./PackageReview";
-import { kindWords, plainName } from "./source";
+import { plainName } from "@/lib/sourceName";
+import { kindWords } from "./source";
 
 type Standing = "installed" | "available" | "update_available" | "pending_review" | "installed_newer" | "incompatible";
 type Card = {

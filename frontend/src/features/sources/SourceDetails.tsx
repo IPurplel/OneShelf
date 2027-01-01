@@ -7,7 +7,8 @@ import { RepairSource } from "@/features/generator/RepairSource";
 import { Advanced } from "@/features/settings/Advanced";
 import { useI18n } from "@/i18n/i18n";
 import { capabilityWords } from "@/i18n/sourceLabels";
-import { kindWords, originKey, plainName, standing, type Source } from "./source";
+import { plainName } from "@/lib/sourceName";
+import { kindWords, originKey, standing, type Source } from "./source";
 
 type HealthState = { capabilities: Record<string, { state: string; hint: string | null }> };
 

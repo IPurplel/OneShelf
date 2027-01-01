@@ -11,6 +11,7 @@ import { useCardLine, WorkCard } from "@/components/WorkCard";
 import { useI18n } from "@/i18n/i18n";
 import { languageName } from "@/i18n/language";
 import { isolate } from "@/lib/format";
+import { plainName } from "@/lib/sourceName";
 import "./search.css";
 
 type Downloaded = { work_id: string; track_id: string; queued: number; batch_ids: string[] };
@@ -126,7 +127,7 @@ function SourceChoice({ listings, onChoose, help }: {
 }) {
   const { t, language } = useI18n();
   const { data } = useResource<{ sources: { id: string; name: string }[] }>("/api/sources");
-  const names = new Map((data?.sources ?? []).map((source) => [source.id, source.name]));
+  const names = new Map((data?.sources ?? []).map((source) => [source.id, plainName(source.name)]));
   // Editions from one source can share a title exactly; their own ids are then what tells them apart.
   const seen = new Map<string, number>();
   for (const listing of listings) {
