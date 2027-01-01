@@ -619,9 +619,9 @@ export const STRINGS = {
     "first.sources.included.one": "One source is ready to use. You can switch it off or add others under Sources.",
     "first.sources.included.other": "{count} sources are ready to use. You can switch any of them off or add others under Sources.",
     "error.exportRefused": "The copy could not be made. Nothing in your library changed.",
-    "error.code.exportFolderMissing": "There is no such folder on the computer OneShelf runs on.",
-    "error.code.exportFolderClosed": "OneShelf is not allowed to write in this folder. Choose another one.",
-    "error.code.exportFolderFull": "There is not enough free space in this folder.",
+    "error.code.folderMissing": "There is no such folder on the computer OneShelf runs on.",
+    "error.code.folderClosed": "OneShelf is not allowed to write in this folder. Choose another one.",
+    "error.code.folderFull": "There is not enough free space in this folder.",
     "export.title": "Export",
     "export.open": "Export…",
     "export.content": "What to copy",
@@ -666,6 +666,8 @@ export const STRINGS = {
     "export.failed.gone": "The file is not in the library any more.",
 
     "settings.advanced.note": "Trusted networks, notes about problems",
+    "error.code.folderOverlaps": "This folder is inside one OneShelf uses already, or around it. Choose another one.",
+    "error.code.folderUsed": "This folder belongs to another OneShelf library. Choose another one.",
     // ACCOUNTS end.
     "app.name": "OneShelf",
     "nav.primary": "Primary",
@@ -2063,9 +2065,9 @@ export const STRINGS = {
     "first.sources.included.many": "هناك {count} مصدرًا جاهزًا. يمكنك إيقاف أي منها أو إضافة غيرها من المصادر.",
     "first.sources.included.other": "هناك {count} مصدر جاهز. يمكنك إيقاف أي منها أو إضافة غيرها من المصادر.",
     "error.exportRefused": "تعذّر النسخ. لم يتغيّر شيء في مكتبتك.",
-    "error.code.exportFolderMissing": "لا يوجد مجلد بهذا الاسم على الجهاز الذي يعمل عليه ون شيلف.",
-    "error.code.exportFolderClosed": "لا يُسمح لون شيلف بالكتابة في هذا المجلد. اختر مجلدًا آخر.",
-    "error.code.exportFolderFull": "لا توجد مساحة كافية في هذا المجلد.",
+    "error.code.folderMissing": "لا يوجد مجلد بهذا الاسم على الجهاز الذي يعمل عليه ون شيلف.",
+    "error.code.folderClosed": "لا يُسمح لون شيلف بالكتابة في هذا المجلد. اختر مجلدًا آخر.",
+    "error.code.folderFull": "لا توجد مساحة كافية في هذا المجلد.",
     "export.title": "تصدير",
     "export.open": "تصدير…",
     "export.content": "ما الذي يُنسخ",
@@ -2134,6 +2136,8 @@ export const STRINGS = {
     "export.failed.gone": "لم يعد الملف موجودًا في المكتبة.",
 
     "settings.advanced.note": "الشبكات الموثوقة وسجل المشكلات",
+    "error.code.folderOverlaps": "هذا المجلد داخل مجلد يستخدمه ون شيلف أو يحتويه. اختر مجلدًا آخر.",
+    "error.code.folderUsed": "هذا المجلد تابع لمكتبة ون شيلف أخرى. اختر مجلدًا آخر.",
     // ACCOUNTS end.
     "app.name": "ون شيلف",
     "nav.primary": "الرئيسي",

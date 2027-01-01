@@ -64,7 +64,7 @@ describe("Setting up", () => {
     expect(finish()).toBeDisabled();                          // without a network nothing could reach it
     await user.type(screen.getByRole("textbox", { name: /one network per line/i }), "home");
     await user.click(finish());
-    expect(await screen.findByText("That is not a network.")).toBeInTheDocument();
+    expect(await screen.findByText(/use a form like 192.168.1.0\/24/i)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /one network per line/i })).toHaveAttribute("aria-invalid", "true");
     await user.click(finish());
     await vi.waitFor(() => expect(sent(calls).filter(([part]) => part === "access-mode")).toHaveLength(2));

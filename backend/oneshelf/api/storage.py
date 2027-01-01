@@ -22,7 +22,7 @@ from oneshelf.importer.suggest import suggest_targets
 from oneshelf.profiles.current import CurrentProfile, require_profile
 from oneshelf.restore.service import RestoreBlocked, RestoreError
 from oneshelf.storage.migration import MigrationError
-from oneshelf.storage.roots import RootError, check_availability, get_root, list_roots, register_root, root_space, set_default_root
+from oneshelf.storage.roots import RootError, RootRefused, check_availability, get_root, list_roots, register_root, root_space, set_default_root
 from oneshelf.storage.scanner import reconcile
 
 router = APIRouter(prefix="/api")
@@ -115,8 +115,8 @@ class RootBody(BaseModel):
 async def add_root(request: Request, body: RootBody):
     try:
         root = register_root(services(request).conn, body.name, body.path)
-    except RootError as exc:
-        return error(422, "ROOT_REJECTED", str(exc))
+    except RootRefused as exc:
+        return error(422, "ROOT_REJECTED", str(exc), category=exc.category)
     return {"id": root.id, "name": root.name, "path": root.path, "is_default": root.is_default}
 
 

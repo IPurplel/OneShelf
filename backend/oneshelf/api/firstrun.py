@@ -17,7 +17,7 @@ from oneshelf.auth.policy import PolicyError
 from oneshelf.auth.service import RemoteAuthError
 from oneshelf.db.connection import transaction
 from oneshelf.domain.clock import utcnow_iso
-from oneshelf.storage.roots import RootError, list_roots, register_root, set_default_root
+from oneshelf.storage.roots import RootRefused, list_roots, register_root, set_default_root
 
 router = APIRouter(prefix="/api/first-run")
 
@@ -35,8 +35,8 @@ def services(request: Request):
     return request.app.state.services
 
 
-def error(status: int, code: str, message: str) -> Response:
-    return Response(content=json.dumps({"error": {"code": code, "message": message}}), status_code=status,
+def error(status: int, code: str, message: str, **extra) -> Response:
+    return Response(content=json.dumps({"error": {"code": code, "message": message, **extra}}), status_code=status,
                     media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
@@ -99,8 +99,8 @@ async def choose_storage(request: Request, body: StorageBody):
         created = register_root(s.conn, body.name, body.path)
         if len(list_roots(s.conn)) == 1:
             set_default_root(s.conn, created.id)
-    except RootError as exc:
-        return error(422, "STORAGE_REJECTED", str(exc))
+    except RootRefused as exc:
+        return error(422, "STORAGE_REJECTED", str(exc), category=exc.category)
     root = next(r for r in list_roots(s.conn) if r.id == created.id)
     return {"id": root.id, "name": root.name, "path": root.path, "default": root.is_default}
 

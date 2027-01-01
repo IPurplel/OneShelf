@@ -228,6 +228,28 @@ def test_export_preview_and_run(api):
     assert client.delete("/api/export/history").json()["removed"] == 0     # recent job is kept
 
 
+@pytest.mark.parametrize("route,code", [("/api/storage/roots", "ROOT_REJECTED"), ("/api/first-run/storage", "STORAGE_REJECTED")])
+def test_a_folder_that_cannot_hold_the_library_is_refused_with_the_reason(api, monkeypatch, route, code):
+    client, tmp_path, _ = api
+    before = client.get("/api/storage").json()["roots"]
+    inside = tmp_path / "library" / "inside"
+    inside.mkdir()
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    real_mkdir = Path.mkdir
+
+    def mkdir(self, *args, **kwargs):
+        if str(self).startswith(str(closed)):
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_mkdir(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    for path, category in ((tmp_path / "nowhere", "folder_missing"), (inside, "folder_overlaps"), (closed, "folder_closed")):
+        refused = client.post(route, json={"name": "New", "path": str(path)})
+        assert refused.status_code == 422, path
+        assert refused.json()["error"]["code"] == code and refused.json()["error"]["category"] == category
+    assert client.get("/api/storage").json()["roots"] == before      # and nothing half added
+
+
 def test_export_says_what_is_wrong_with_the_folder(api, monkeypatch):
     client, tmp_path, _ = api
     _, outcome = import_cbz(client, tmp_path)
