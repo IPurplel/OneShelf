@@ -1,5 +1,5 @@
 /** Quotes (asked for 2026-11-10): every highlight from every book on one page, to reread, copy and share. */
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -39,7 +39,7 @@ describe("Quotes", () => {
     mockApi([get("/api/highlights", QUOTES)]);
     const user = userEvent.setup();
     renderWithProviders(<QuotesScreen />);
-    await user.click(await screen.findByRole("button", { name: /الأمير/ }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Show quotes from" }), "الأمير (1)");
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(screen.getByText("كان الصمت أوله.")).toBeInTheDocument();
   });
@@ -55,13 +55,18 @@ describe("Quotes", () => {
     expect(writeText).toHaveBeenCalledWith("“Later words.”\n— The Stranger");
   });
 
-  it("deletes a quote", async () => {
+  it("deletes a quote only after saying that the mark in the book goes too", async () => {
     const calls = mockApi([get("/api/highlights", QUOTES), del("/api/reader/highlights/h2", { removed: true })]);
+    const gone = () => calls.filter((call) => call.method === "DELETE").map((call) => call.url);
     const user = userEvent.setup();
     renderWithProviders(<QuotesScreen />);
     const first = (await screen.findAllByRole("article"))[0]!;
-    await user.click(within(first).getByRole("button", { name: /delete/i }));
-    expect(calls.some((c) => c.url === "/api/reader/highlights/h2" && c.method === "DELETE")).toBe(true);
+    await user.click(within(first).getByRole("button", { name: "Delete" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Delete this quote?" }));
+    expect(dialog.getByText(/the highlight goes from the book too/i)).toBeInTheDocument();
+    expect(gone()).toEqual([]);
+    await user.click(dialog.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(gone()).toEqual(["/api/reader/highlights/h2"]));
   });
 
   it("says where quotes come from when there are none yet", async () => {

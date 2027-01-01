@@ -120,7 +120,7 @@ describe("on a phone", () => {
     const user = userEvent.setup();
     renderApp({ route: "/me" });
     const main = screen.getByRole("main");
-    expect(texts(within(main).getAllByRole("link"))).toEqual(["Statistics", "History", "Quotes", "Downloads", "Settings", "Sources"]);
+    expect(texts(await within(main).findAllByRole("link"))).toEqual(["Statistics", "History", "Quotes", "Downloads", "Settings", "Sources"]);
     await user.click(within(main).getByRole("link", { name: "Settings" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
   });

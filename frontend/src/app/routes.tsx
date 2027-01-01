@@ -3,7 +3,6 @@ import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 
 import { HomeScreen } from "@/features/home/HomeScreen";
 import { SearchScreen } from "@/features/search/SearchScreen";
-import { MeScreen } from "@/features/me/MeScreen";
 import { ShelfScreen } from "@/features/shelf/ShelfScreen";
 import { WorkScreen } from "@/features/work/WorkScreen";
 import { readerRoute } from "@/features/reader/preload";
@@ -18,6 +17,7 @@ const FollowingScreen = lazy(() => import("@/features/following/FollowingScreen"
 const SettingsScreen = lazy(() => import("@/features/settings/SettingsScreen").then(m => ({ default: m.SettingsScreen })));
 const SourcesScreen = lazy(() => import("@/features/sources/SourcesScreen").then(m => ({ default: m.SourcesScreen })));
 const ReadRoute = lazy(readerRoute);
+const MeScreen = lazy(() => import("@/features/me/MeScreen").then(m => ({ default: m.MeScreen })));
 const StatsScreen = lazy(() => import("@/features/stats/StatsScreen").then(m => ({ default: m.StatsScreen })));
 const CollectionScreen = lazy(() => import("@/features/shelf/CollectionScreen").then(m => ({ default: m.CollectionScreen })));
 const QuotesScreen = lazy(() => import("@/features/quotes/QuotesScreen").then(m => ({ default: m.QuotesScreen })));

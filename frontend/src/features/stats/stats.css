@@ -1,20 +1,23 @@
-.stats { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
-.stats__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); }
-.stats__card { display: grid; gap: 2px; align-content: start; padding: var(--space-4) 20px; border-radius: var(--radius-panel); background: var(--surface); }
-.stats__cardValue { font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
-.stats__cardLabel, .stats__caption, .stats__barCount { color: var(--muted); font-size: var(--text-s); }
-.stats__section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-.stats__heading { font-size: var(--text-l); }
-.stats__bar-group { display: grid; gap: var(--space-2); }
-.stats__barRow { display: grid; grid-template-columns: minmax(64px, 120px) minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
-.stats__barTrack { block-size: 14px; border-radius: 4px; background: var(--sunken); overflow: hidden; }
-.stats__barFill { block-size: 100%; }
-.stats__barCount { min-inline-size: 32px; }
-.stats__types { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-2); }
-.stats__type { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--surface); }
-.stats__typeCount { font-weight: 600; }
-.stats__chart { display: flex; align-items: flex-end; gap: 2px; block-size: 140px; border-block-end: 2px solid var(--ledge); }
-.stats__chartCol { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--space-1); min-inline-size: 0; block-size: 100%; }
-.stats__chartBar { inline-size: 100%; max-inline-size: 24px; min-block-size: 2px; border-radius: 3px 3px 0 0; background: var(--pine); }
-.stats__chartDay { max-inline-size: 100%; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 599px) { .stats__chart { block-size: 100px; } }
+.stats__part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.stats__part > h2 { margin: 0; }
+.stats__part > * + p, .stats__part > p + * { margin-block-start: 0; }
+.stats__note { color: var(--muted); }
+.stats__link { display: inline-flex; align-items: center; min-block-size: var(--target); color: var(--pine); font-weight: 500; }
+.stats__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
+.stats__facts > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-inline-size: 0; }
+.stats__facts dt { color: var(--muted); font-size: var(--text-s); }
+.stats__facts dd { font-size: var(--text-l); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* The last thirty days: what was read stands on the ledge. */
+.month { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 3px; block-size: 120px; border-block-end: var(--ledge-size) solid var(--ledge); }
+.month__day { display: flex; align-items: flex-end; block-size: 100%; }
+.month__book { inline-size: 100%; border-radius: 3px 3px 0 0; background: var(--pine); }
+.month__day:last-child > .month__book { background: var(--mark); }
+.stats__part > .month__ends { margin-block-start: calc(-1 * var(--space-2)); display: flex; justify-content: space-between; color: var(--muted); font-size: var(--text-s); }
+@media (max-width: 599px) { .month { gap: 2px; block-size: 96px; } }
+
+.kinds { display: grid; gap: var(--space-2); margin-block-start: var(--space-2); }
+.kinds__row { display: grid; grid-template-columns: minmax(72px, 120px) minmax(0, 1fr); align-items: center; gap: var(--space-3); }
+.kinds__row dd > span:last-child, .stats__facts dd { white-space: nowrap; }
+.kinds__row dd { display: flex; align-items: center; gap: var(--space-2); font-variant-numeric: tabular-nums; }
+.kinds__bar { flex: 0 1 auto; min-inline-size: 3px; block-size: 14px; border-radius: 3px; background: var(--ledge); }

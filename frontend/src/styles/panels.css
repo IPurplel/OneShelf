@@ -71,6 +71,6 @@
 .paper .bar, .batches__row .bar { background: var(--ground); }
 .bar > span { display: block; block-size: 100%; background: var(--mark); transition: inline-size var(--calm) var(--ease); }
 .paper__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
-.paper__head > h2 { margin-inline-end: auto; }
+.paper__head > :is(h1, h2) { margin-inline-end: auto; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .dialog__aside { margin-inline-end: auto; }

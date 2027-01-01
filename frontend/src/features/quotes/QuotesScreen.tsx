@@ -3,9 +3,16 @@ import { Link } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useResource } from "@/api/useApi";
+import { Button, IconButton, LinkButton } from "@/components/Button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Empty } from "@/components/Empty";
+import { Select } from "@/components/Field";
+import { Notice } from "@/components/Notice";
 import { Skeleton } from "@/components/Skeleton";
-import { useI18n } from "@/i18n/i18n";
+import { toast } from "@/components/Toast";
+import { BackToMe } from "@/features/me/BackToMe";
 import { readerLink } from "@/features/reader/links";
+import { useI18n } from "@/i18n/i18n";
 import { directionFromText } from "@/lib/textDirection";
 import { shareQuoteImage } from "./quoteImage";
 import "@/styles/reading-fonts.css";
@@ -17,81 +24,76 @@ export type Quote = {
 };
 
 /**
- * Quotes: every sentence you highlighted, in every book, newest first. Each one says where it came from and
- * opens the reader there; it can be copied with its source, saved as an image to share, or let go.
+ * Every sentence you highlighted, in every book, newest first. Each says where it came from and opens the book there;
+ * it can be copied with its source, saved as a picture to share, or let go.
  */
 export function QuotesScreen() {
-  const { t, language, errorText } = useI18n();
+  const { t, tn, number, date, errorText } = useI18n();
   const { data, error, reload } = useResource<{ highlights: Quote[] }>("/api/highlights");
-  const [book, setBook] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [book, setBook] = useState("");
+  const [leaving, setLeaving] = useState<Quote | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  if (error !== null) return <section className="screen"><p className="notice notice--problem" role="alert">{error}</p></section>;
-  if (data === null) return <section className="screen"><Skeleton /></section>;
-
-  const books = Array.from(new Map(data.highlights.map((q) => [q.work_id, q.work_title])).entries());
-  const shown = book === null ? data.highlights : data.highlights.filter((q) => q.work_id === book);
-  const dates = new Intl.DateTimeFormat(language, { dateStyle: "medium" });
+  const quotes = data?.highlights ?? [];
+  const count = (work: string) => quotes.filter((quote) => quote.work_id === work).length;
+  const books = [...new Map(quotes.map((quote) => [quote.work_id, quote.work_title]))];
+  // The book is gone from the list once its last quote is.
+  const only = books.some(([id]) => id === book) ? book : "";
 
   const copy = async (quote: Quote) => {
     try {
       await navigator.clipboard.writeText(`“${quote.text}”\n— ${quote.work_title}`);
-      setNotice(t("quotes.copied"));
-    } catch (failure) {
-      setNotice(errorText(failure));
+      toast.success(t("quotes.copied"));
+    } catch {
+      toast.error(t("quotes.copyFailed"));
     }
   };
   const remove = async (quote: Quote) => {
+    setBusy(true);
     try {
       await api.delete(`/api/reader/highlights/${quote.id}`);
+      toast.success(t("quotes.deleted"));
     } catch (failure) {
-      setNotice(errorText(failure));
-    } finally {
-      reload();
+      toast.error(errorText(failure));
     }
+    setBusy(false);
+    setLeaving(null);
+    reload();
   };
 
   return (
-    <section className="screen quotes">
-      <h1 className="screen__title">{t("quotes.title")}</h1>
-      <p className="screen__subtitle">{t("quotes.subtitle")}</p>
-      {notice !== null && <p className="notice" role="status">{notice}</p>}
-      {data.highlights.length === 0 && (
-        <div className="empty"><p className="empty__body">{t("quotes.empty")}</p></div>
+    <section className="screen screen--narrow">
+      <BackToMe />
+      <div className="paper__head">
+        <h1 className="screen__title">{t("quotes.title")}</h1>
+        {books.length > 1 && (
+          <div className="quotes__book">
+            <Select label={t("quotes.books")} hideLabel value={only} onChange={setBook}
+                    options={[{ value: "", label: tn("quotes.allBooks", quotes.length) }, ...books.map(([id, title]) => ({ value: id, label: `${title} (${number(count(id))})` }))]} />
+          </div>
+        )}
+      </div>
+      {data === null && error === null && <Skeleton count={6} />}
+      {error !== null && <Notice kind="problem" action={<Button onClick={reload}>{t("offline.retry")}</Button>}>{error}</Notice>}
+      {data !== null && quotes.length === 0 && (
+        <Empty title={t("quotes.empty.title")} action={<LinkButton variant="primary" to="/shelf">{t("history.empty.action")}</LinkButton>}>{t("quotes.empty")}</Empty>
       )}
-      {books.length > 1 && (
-        <div className="quotes__books" role="group" aria-label={t("quotes.books")}>
-          <button type="button" className="chip" aria-pressed={book === null} onClick={() => setBook(null)}>
-            {t("quotes.allBooks")} · {data.highlights.length}
-          </button>
-          {books.map(([id, title]) => (
-            <button key={id} type="button" className="chip" aria-pressed={book === id}
-                    onClick={() => setBook(book === id ? null : id)}>
-              <bdi>{title}</bdi> · {data.highlights.filter((q) => q.work_id === id).length}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="quotes__list">
-        {shown.map((quote) => (
-          <article key={quote.id} className={`quote quote--${quote.colour}`}>
-            <blockquote className="quote__text" dir={directionFromText(quote.text) ?? "auto"}>{quote.text}</blockquote>
+      {quotes.filter((quote) => only === "" || quote.work_id === only).map((quote) => (
+        <article key={quote.id} className="paper quote" data-colour={quote.colour}>
+          <blockquote className="quote__text" dir={directionFromText(quote.text) ?? "auto"}><mark>{quote.text}</mark></blockquote>
+          <div className="quote__foot">
             <p className="quote__source">
               <Link to={readerLink(quote.unit_id, quote.work_id)}><bdi>{quote.work_title}</bdi></Link>
-              {quote.unit_title && quote.unit_title !== quote.work_title && <> · <bdi>{quote.unit_title}</bdi></>}
-              {" · "}<time dateTime={quote.created_at}>{dates.format(new Date(quote.created_at))}</time>
+              <span className="quote__where">{quote.unit_title && quote.unit_title !== quote.work_title && <span><bdi>{quote.unit_title}</bdi></span>}<time dateTime={quote.created_at}>{date(quote.created_at)}</time></span>
             </p>
-            <div className="quote__actions">
-              <button type="button" className="chip" onClick={() => void copy(quote)}>{t("quotes.copy")}</button>
-              <button type="button" className="chip"
-                      onClick={() => void shareQuoteImage(quote, t("app.name")).catch(() => setNotice(t("quotes.imageFailed")))}>
-                {t("quotes.share")}
-              </button>
-              <button type="button" className="chip chip--danger" onClick={() => void remove(quote)}>{t("quotes.delete")}</button>
-            </div>
-          </article>
-        ))}
-      </div>
+            <IconButton icon="copy" label={t("quotes.copy")} onClick={() => void copy(quote)} />
+            <IconButton icon="share" label={t("quotes.share")} onClick={() => void shareQuoteImage(quote, t("app.name")).catch(() => toast.error(t("quotes.imageFailed")))} />
+            <IconButton icon="trash" label={t("quotes.delete")} onClick={() => setLeaving(quote)} />
+          </div>
+        </article>
+      ))}
+      {leaving && <ConfirmDialog danger title={t("quotes.delete.title")} body={t("quotes.delete.body")} confirmLabel={t("quotes.delete")} busy={busy}
+                                 onCancel={() => setLeaving(null)} onConfirm={() => void remove(leaving)} />}
     </section>
   );
 }
