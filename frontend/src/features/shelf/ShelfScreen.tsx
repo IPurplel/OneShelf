@@ -67,6 +67,9 @@ export function ShelfScreen() {
   // You can follow a work that is not on the shelf: its new chapters are new all the same.
   const entries = useMemo(() => works && [...works, ...freshOffShelf(follows ?? [], works)], [works, follows]);
 
+  // Nothing at all: nothing to find, sort, look at another way or count either.
+  const bare = entries?.length === 0;
+
   const change = (next: Partial<Choice>) => setParams(writeChoice({ ...choice, find, ...next }), { replace: true });
   const named = useOtherNames(find);
   useEffect(() => {
@@ -96,7 +99,7 @@ export function ShelfScreen() {
     <section className="screen shelf">
       <header className="shelf__head">
         <h1 className="screen__title">{t("shelf.title")}</h1>
-        {tab !== "shelves" && <ViewPicker view={view} onChange={setView} />}
+        {tab !== "shelves" && !bare && <ViewPicker view={view} onChange={setView} />}
         <MenuButton label={t("shelf.more")} title={t("shelf.title")} entries={[
           { label: t("shelf.batch.select"), icon: "check", disabled: !shown?.length, onSelect: () => setChosen(new Set()) },
           { label: t("tags.title"), icon: "tag", onSelect: () => setSheet("tags") },
@@ -105,15 +108,15 @@ export function ShelfScreen() {
 
       <div className="shelf__tools">
         <Tabs id="shelf" label={t("shelf.views")} value={tab} onChange={openTab}
-              tabs={TABS.map((id) => ({ id, label: t(`shelf.tab.${id}`), count: id === "shelves" ? undefined : counts?.[id] }))} />
-        <div className="shelf__find">
+              tabs={TABS.map((id) => ({ id, label: t(`shelf.tab.${id}`), count: id === "shelves" || bare ? undefined : counts?.[id] }))} />
+        {!bare && <div className="shelf__find">
           <SearchField label={t("shelf.search")} value={find} onChange={(next) => { if (!finding) setFoundTab("all"); setFind(next); }} />
           {tab !== "shelves" && (
             <Button icon="sliders" onClick={() => setSheet("filter")} aria-pressed={narrowed > 0 || undefined}>
               <span>{t("shelf.filter")}</span>
             </Button>
           )}
-        </div>
+        </div>}
       </div>
       {narrowed > 0 && tab !== "shelves" && <Suspense fallback={<div className="shelf__chosen" />}><Chosen choice={choice} onChange={change} /></Suspense>}
 
@@ -147,9 +150,8 @@ export function ShelfScreen() {
                 : <LinkButton to={`/discover?${new URLSearchParams({ q: find.trim() })}`}>{t("shelf.searchSources")}</LinkButton>} />
             : narrowed > 0 ? <Empty title={t("shelf.filterEmpty")} action={<Button onClick={() => change({ only: [], tags: [] })}>{t("shelf.filterClear")}</Button>} />
             : tab === "new" ? follows?.length !== 0 && <Empty title={t("shelf.empty.new")} />
-            : <Empty title={t(`shelf.empty.${tab}`)} action={tab === "all" && <LinkButton variant="primary" to="/discover">{t("shelf.empty.find")}</LinkButton>}>
-                {t(`shelf.empty.${tab}.body`)}
-              </Empty>)}
+            : bare || tab === "all" ? <Empty title={t("shelf.empty.all")} action={<LinkButton variant="primary" to="/discover">{t("shelf.empty.find")}</LinkButton>}>{t("shelf.empty.all.body")}</Empty>
+            : <Empty title={t(`shelf.empty.${tab}`)}>{t(`shelf.empty.${tab}.body`)}</Empty>)}
           {tab === "new" && !finding && <Suspense fallback={null}><Following resource={followed} onDone={settled} /></Suspense>}
         </>}
       </TabPanel>

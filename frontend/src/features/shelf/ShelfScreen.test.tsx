@@ -343,6 +343,11 @@ describe("what can go wrong", () => {
     open("/shelf", { entries: [], follows: [] });
     expect(await screen.findByRole("heading", { name: "Nothing on this shelf yet" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Find something to read" })).toHaveAttribute("href", "/discover");
+    // There is nothing to find, sort or look at in another way, and nobody needs five noughts.
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sort and filter" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "How works are shown" })).toBeNull();
+    expect(tab(/^Reading/)).toHaveTextContent(/^Reading$/);
   });
 });
 

@@ -20,7 +20,7 @@ const cases = [
   { name: "Shelf", path: "/api/shelf", component: ShelfScreen, empty: { view: "all", entries: [] },
     emptyText: { en: "Nothing on this shelf", ar: "الرف" } },
   { name: "Following", path: "/api/follows", component: WhatYouFollow, empty: { follows: [] },
-    emptyText: { en: "You are not following anything yet.", ar: "لا تتابع شيئًا بعد." } },
+    emptyText: { en: "You are not following anything yet", ar: "لا تتابع شيئًا بعد" } },
   { name: "Downloads", path: "/api/downloads", component: DownloadsScreen, empty: { batches: [] },
     emptyText: { en: "Nothing downloaded yet", ar: "لم تنزّل شيئًا" } },
   { name: "Sources", path: "/api/sources", component: SourcesScreen, empty: { sources: [] },
